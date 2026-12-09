@@ -75,7 +75,7 @@ def _try_set(obj, prop, value):
         return False
 
 
-def _import(path, destination, name=None):
+def _import(path, destination, name=None, replace=False):
     """Imports one file. Returns the list of created object paths."""
     task = unreal.AssetImportTask()
     task.set_editor_property("filename", path)
@@ -83,7 +83,7 @@ def _import(path, destination, name=None):
     if name:
         task.set_editor_property("destination_name", name)
     task.set_editor_property("automated", True)
-    task.set_editor_property("replace_existing", False)
+    task.set_editor_property("replace_existing", replace)
     task.set_editor_property("save", True)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     return [str(p) for p in task.get_editor_property("imported_object_paths")]
@@ -119,17 +119,38 @@ def import_audio():
 
 # -------------------------------------------------------------------- textures
 
-def _import_texture_set(folder, destination, prefix):
-    """Imports the *_diff / *_nor / *_arm maps in a folder. Returns {'D': tex, 'N': tex, 'ARM': tex} or None."""
+def _source_file(asset):
+    try:
+        return asset.get_editor_property("asset_import_data").get_first_filename()
+    except Exception:
+        return ""
+
+
+def _import_texture_set(folder, destination, prefix, asset_id=None):
+    """Imports the *_diff / *_nor / *_arm maps in a folder. Returns {'D': tex, 'N': tex, 'ARM': tex} or None.
+
+    asset_id is the manifest's id for the slot. When the manifest names a different texture
+    than the one imported before, the old maps are replaced, and only the named one's files
+    are used (a slot's folder keeps older downloads)."""
     result = {}
     for suffix, key in (("_diff", "D"), ("_nor", "N"), ("_arm", "ARM")):
         name = "T_{}_{}".format(prefix, key)
         asset_path = "{}/{}".format(destination, name)
-        if not _eal.does_asset_exist(asset_path):
+        replace = False
+        if asset_id and _eal.does_asset_exist(asset_path):
+            source = os.path.basename(_source_file(_eal.load_asset(asset_path)))
+            if source and not source.startswith(asset_id + "_"):
+                # Imported over the old texture in place: deleting it fails while the
+                # terrain material still uses it.
+                _note("{} changed to {}: replacing {}".format(prefix, asset_id, source))
+                replace = True
+        if replace or not _eal.does_asset_exist(asset_path):
             matches = [f for f in sorted(os.listdir(folder)) if os.path.splitext(f)[0].endswith(suffix)]
+            if asset_id:
+                matches = [f for f in matches if f.startswith(asset_id + "_")] or matches
             if not matches:
                 return None
-            if not _import(os.path.join(folder, matches[0]), destination, name):
+            if not _import(os.path.join(folder, matches[0]), destination, name, replace):
                 _warn("texture import failed: {}".format(matches[0]))
                 return None
             texture = _eal.load_asset(asset_path)
@@ -150,8 +171,10 @@ def _import_texture_set(folder, destination, prefix):
     return result
 
 
-def import_texture_sets(kind):
+def import_texture_sets(kind, manifest=None):
     """kind is 'Terrain' or 'Surfaces'. Returns {slot: maps}."""
+    section = {"Terrain": "terrain_layers", "Surfaces": "surfaces"}[kind]
+    ids = {entry["slot"]: entry["id"] for entry in (manifest or {}).get(section, [])}
     sets = {}
     for root in _source_roots():
         base = os.path.join(root, "PolyHaven", kind)
@@ -161,7 +184,7 @@ def import_texture_sets(kind):
             folder = os.path.join(base, slot)
             if not os.path.isdir(folder) or slot in sets:
                 continue
-            maps = _import_texture_set(folder, "{}/Textures/{}/{}".format(GAME_ROOT, kind, slot), slot)
+            maps = _import_texture_set(folder, "{}/Textures/{}/{}".format(GAME_ROOT, kind, slot), slot, ids.get(slot))
             if maps:
                 sets[slot] = maps
     _note("{} texture sets ready: {}".format(kind, ", ".join(sorted(sets)) or "none"))
@@ -233,6 +256,44 @@ def build_terrain_material(layers, manifest):
             "N": _sample(mat, maps["N"], unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, uv, -1400, row * 420 + 130),
             "ARM": _sample(mat, maps["ARM"], unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, uv, -1400, row * 420 + 260),
         }
+
+    # Meadow tint: scanned grass is dry, real-world grass; the manifest's "tint" greens it.
+    tint = next((entry.get("tint") for entry in manifest.get("terrain_layers", [])
+                 if entry["slot"] == "Meadow" and entry.get("tint")), None)
+    if tint and "Meadow" in layers:
+        param = _mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1400, -420)
+        param.set_editor_property("parameter_name", "MeadowTint")
+        param.set_editor_property("default_value", unreal.LinearColor(tint[0], tint[1], tint[2], 1.0))
+        tinted = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1150, 420)
+        _mel.connect_material_expressions(samples["Meadow"]["D"], "RGB", tinted, "A")
+        _mel.connect_material_expressions(param, "", tinted, "B")
+        samples["Meadow"]["D"] = tinted
+
+    # Second rock: blended into the cliffs in large, irregular patches (procedural noise in
+    # world space, features about 30 m across), so one rock does not repeat across a mountain.
+    if "RockAlt" in layers and "Rock" in layers:
+        alt_tiling = TERRAIN_UV_CM / sizes.get("RockAlt", 900.0)
+        uv_alt = _mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -2300, 2300)
+        uv_alt.set_editor_property("u_tiling", alt_tiling)
+        uv_alt.set_editor_property("v_tiling", alt_tiling)
+        noise = _mel.create_material_expression(mat, unreal.MaterialExpressionNoise, -2000, 2700)
+        _try_set(noise, "scale", 0.00033)
+        _try_set(noise, "levels", 3)
+        _try_set(noise, "output_min", 0.0)
+        _try_set(noise, "output_max", 1.0)
+        shifted = _mel.create_material_expression(mat, unreal.MaterialExpressionSubtract, -1800, 2700)
+        _mel.connect_material_expressions(noise, "", shifted, "A")
+        shifted.set_editor_property("const_b", 0.52)
+        sharpened = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1650, 2700)
+        _mel.connect_material_expressions(shifted, "", sharpened, "A")
+        sharpened.set_editor_property("const_b", 5.0)
+        patches = _mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, -1500, 2700)
+        _mel.connect_material_expressions(sharpened, "", patches, "")
+        for row, (key, sampler) in enumerate((("D", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR),
+                                               ("N", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL),
+                                               ("ARM", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS))):
+            alt = _sample(mat, layers["RockAlt"][key], sampler, uv_alt, -2000, 2300 + row * 130)
+            samples["Rock"][key] = _lerp(mat, samples["Rock"][key], alt, patches, "", -1150, 2300 + row * 130)
 
     blended = {}
     for column, key in enumerate(("D", "N", "ARM")):
@@ -377,8 +438,8 @@ def run():
     manifest = _manifest()
     steps = [
         ("audio", import_audio),
-        ("terrain textures", lambda: build_terrain_material(import_texture_sets("Terrain"), manifest)),
-        ("surface textures", lambda: build_surface_materials(import_texture_sets("Surfaces"), manifest)),
+        ("terrain textures", lambda: build_terrain_material(import_texture_sets("Terrain", manifest), manifest)),
+        ("surface textures", lambda: build_surface_materials(import_texture_sets("Surfaces", manifest), manifest)),
         ("models", import_models),
     ]
     with unreal.ScopedSlowTask(len(steps), "Arcane Realms: importing assets") as progress:

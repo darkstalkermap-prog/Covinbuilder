@@ -16,8 +16,9 @@ None of the Unreal import steps have been run by the author of this registry: th
 | Layer | Asset | Source | Licence | Installs to | Status |
 |---|---|---|---|---|---|
 | ForestFloor: Forest floor: leaf litter (terrain base layer) | [forest_leaves_03](https://polyhaven.com/a/forest_leaves_03) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/ForestFloor/` | Fetched by script |
-| Meadow: Meadow grass | [leafy_grass](https://polyhaven.com/a/leafy_grass) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Meadow/` | Fetched by script |
-| Rock: Cliffs and steep slopes | [rock_face_03](https://polyhaven.com/a/rock_face_03) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Rock/` | Fetched by script |
+| Meadow: Meadow grass (tinted greener in the terrain material: parameter MeadowTint) | [grass_ground](https://polyhaven.com/a/grass_ground) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Meadow/` | Fetched by script |
+| Rock: Cliffs and steep slopes | [mossy_rock](https://polyhaven.com/a/mossy_rock) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Rock/` | Fetched by script |
+| RockAlt: Second rock, blended into the cliffs in large patches to break up repetition | [rock_face_03](https://polyhaven.com/a/rock_face_03) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/RockAlt/` | Fetched by script |
 | Shore: River and lake shores, lake beds | [river_small_rocks](https://polyhaven.com/a/river_small_rocks) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Shore/` | Fetched by script |
 | Snow: High peaks | [snow_02](https://polyhaven.com/a/snow_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Snow/` | Fetched by script |
 
