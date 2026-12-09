@@ -1,0 +1,81 @@
+// Arcane Realms: The Worldweaver
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "Game/WWTypes.h"
+#include "WWGameMode.generated.h"
+
+class AWWTerrain;
+class AWWVegetationManager;
+class AWWEnvironment;
+class AWWAudioDirector;
+class UWWSaveGame;
+struct FWWStructureDef;
+
+/**
+ * Builds the world at startup (from the save if there is one, otherwise from a
+ * seed), owns the world systems, and handles save / load / new world.
+ */
+UCLASS()
+class ARCANEREALMS_API AWWGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	AWWGameMode();
+
+	static AWWGameMode* Get(const UObject* WorldContext);
+
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual void RestartPlayer(AController* NewPlayer) override;
+	virtual void StartPlay() override;
+
+	AWWTerrain* GetTerrain() const { return Terrain; }
+	AWWVegetationManager* GetVegetation() const { return Vegetation; }
+	AWWEnvironment* GetEnvironment() const { return Environment; }
+	AWWAudioDirector* GetAudio() const { return Audio; }
+
+	EWWRuleset GetRuleset() const { return Ruleset; }
+	void CycleRuleset();
+	bool HasUnlimitedMagic() const { return Ruleset == EWWRuleset::GodMode; }
+
+	bool SaveWorld();
+	bool LoadWorld();
+	/** Discards the current world and generates a new one from a random seed. */
+	void NewWorld();
+
+	/** Levels the ground, clears vegetation and places every piece of a structure. */
+	void SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw);
+
+	/** Shows a short notice on the HUD. */
+	void ShowMessage(const FString& Text, float Duration = 4.f);
+	bool GetActiveMessage(FString& OutText) const;
+
+	UPROPERTY(EditDefaultsOnly, Category = "World")
+	int32 DefaultSeed = 1337;
+
+	/** Continue from the save slot on startup when one exists. */
+	UPROPERTY(EditDefaultsOnly, Category = "World")
+	bool bAutoLoadOnStart = true;
+
+private:
+	void GenerateFreshWorld(int32 Seed);
+	void ApplySaveToWorld(const UWWSaveGame* Save);
+	void ApplySaveToPlayer(const UWWSaveGame* Save);
+	void DestroyAllPieces();
+	FTransform GetDefaultStartTransform() const;
+	UWWSaveGame* ReadSaveSlot() const;
+
+	UPROPERTY() TObjectPtr<AWWTerrain> Terrain;
+	UPROPERTY() TObjectPtr<AWWVegetationManager> Vegetation;
+	UPROPERTY() TObjectPtr<AWWEnvironment> Environment;
+	UPROPERTY() TObjectPtr<AWWAudioDirector> Audio;
+
+	/** Save loaded during InitGame, waiting for the wizard to spawn. */
+	UPROPERTY() TObjectPtr<UWWSaveGame> PendingSave;
+
+	EWWRuleset Ruleset = EWWRuleset::GodMode;
+	FString MessageText;
+	double MessageExpiry = 0.0;
+};

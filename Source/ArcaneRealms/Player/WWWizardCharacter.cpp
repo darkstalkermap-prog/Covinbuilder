@@ -1,0 +1,387 @@
+// Arcane Realms: The Worldweaver
+#include "Player/WWWizardCharacter.h"
+
+#include "Audio/WWAudioDirector.h"
+#include "Audio/WWFootstepComponent.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Game/WWAssets.h"
+#include "Game/WWGameMode.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "InputCoreTypes.h"
+#include "Magic/WWSpellbookComponent.h"
+#include "Magic/WWSpells.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "World/WWEnvironment.h"
+#include "World/WWTerrain.h"
+
+namespace
+{
+	const float GAimTraceLength = 30000.f;
+	const float GThirdPersonArm = 420.f;
+}
+
+UStaticMeshComponent* AWWWizardCharacter::MakeBodyPart(const TCHAR* Name)
+{
+	UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+	Part->SetupAttachment(GetCapsuleComponent());
+	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	return Part;
+}
+
+AWWWizardCharacter::AWWWizardCharacter()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	GetCapsuleComponent()->InitCapsuleSize(34.f, 90.f);
+
+	bUseControllerRotationYaw = true;
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationRoll = false;
+
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	Move->MaxWalkSpeed = WalkSpeed;
+	Move->MaxFlySpeed = FlySpeed;
+	Move->BrakingDecelerationFlying = 3000.f;
+	Move->JumpZVelocity = 520.f;
+	Move->AirControl = 0.5f;
+	Move->MaxStepHeight = 45.f;
+	Move->SetWalkableFloorAngle(50.f);
+
+	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	CameraBoom->SetupAttachment(GetCapsuleComponent());
+	CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 70.f));
+	CameraBoom->TargetArmLength = GThirdPersonArm;
+	CameraBoom->SocketOffset = FVector(0.f, 55.f, 20.f);
+	CameraBoom->bUsePawnControlRotation = true;
+	CameraBoom->bEnableCameraLag = true;
+	CameraBoom->CameraLagSpeed = 14.f;
+
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
+	Camera->bUsePawnControlRotation = false;
+	Camera->SetFieldOfView(80.f);
+
+	Spellbook = CreateDefaultSubobject<UWWSpellbookComponent>(TEXT("Spellbook"));
+	Footsteps = CreateDefaultSubobject<UWWFootstepComponent>(TEXT("Footsteps"));
+
+	CastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CastLight"));
+	CastLight->SetupAttachment(GetCapsuleComponent());
+	CastLight->Intensity = 0.f;
+	CastLight->AttenuationRadius = 2200.f;
+	CastLight->CastShadows = false;
+
+	// Placeholder body (engine shapes are 100 units across, centred on their origin).
+	Robe = MakeBodyPart(TEXT("Robe"));
+	Robe->SetRelativeLocation(FVector(0.f, 0.f, -20.f));
+	Robe->SetRelativeScale3D(FVector(0.72f, 0.72f, 1.4f));
+
+	Head = MakeBodyPart(TEXT("Head"));
+	Head->SetRelativeLocation(FVector(0.f, 0.f, 62.f));
+	Head->SetRelativeScale3D(FVector(0.27f));
+
+	HatBrim = MakeBodyPart(TEXT("HatBrim"));
+	HatBrim->SetRelativeLocation(FVector(0.f, 0.f, 76.f));
+	HatBrim->SetRelativeScale3D(FVector(0.62f, 0.62f, 0.03f));
+
+	Hat = MakeBodyPart(TEXT("Hat"));
+	Hat->SetRelativeLocation(FVector(-4.f, 0.f, 104.f));
+	Hat->SetRelativeRotation(FRotator(-10.f, 0.f, 0.f));
+	Hat->SetRelativeScale3D(FVector(0.34f, 0.34f, 0.58f));
+
+	Staff = MakeBodyPart(TEXT("Staff"));
+	Staff->SetRelativeLocation(FVector(22.f, 40.f, 5.f));
+	Staff->SetRelativeScale3D(FVector(0.045f, 0.045f, 1.9f));
+
+	StaffOrb = MakeBodyPart(TEXT("StaffOrb"));
+	StaffOrb->SetRelativeLocation(FVector(22.f, 40.f, 106.f));
+	StaffOrb->SetRelativeScale3D(FVector(0.14f));
+}
+
+void AWWWizardCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	Robe->SetStaticMesh(WWAssets::Cone());
+	Robe->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.045f, 0.04f, 0.14f), 0.9f));
+	Head->SetStaticMesh(WWAssets::Sphere());
+	Head->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.55f, 0.36f, 0.26f), 0.6f));
+	HatBrim->SetStaticMesh(WWAssets::Cylinder());
+	HatBrim->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.03f, 0.027f, 0.09f), 0.9f));
+	Hat->SetStaticMesh(WWAssets::Cone());
+	Hat->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.03f, 0.027f, 0.09f), 0.9f));
+	Staff->SetStaticMesh(WWAssets::Cylinder());
+	Staff->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.10f, 0.06f, 0.03f), 0.8f));
+	StaffOrb->SetStaticMesh(WWAssets::Sphere());
+	StaffOrb->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.4f, 0.7f, 1.f), 0.2f, 8.f));
+
+	if (Spellbook->GetSpells().Num() == 0)
+	{
+		Spellbook->LearnSpell(UWWSpell_Terraform::StaticClass());
+		Spellbook->LearnSpell(UWWSpell_Growth::StaticClass());
+		Spellbook->LearnSpell(UWWSpell_Conjure::StaticClass());
+		Spellbook->LearnSpell(UWWSpell_Levitate::StaticClass());
+		Spellbook->LearnSpell(UWWSpell_SummonStructure::StaticClass());
+	}
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->bShowMouseCursor = false;
+	}
+}
+
+void AWWWizardCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC)
+	{
+		return;
+	}
+
+	HandleLook(PC);
+	HandleMovement(PC);
+	HandleSystemKeys(PC);
+
+	FWWSpellContext Context;
+	BuildSpellContext(PC, Context);
+
+	if (PC->WasInputKeyJustPressed(EKeys::X))
+	{
+		Blink(Context);
+	}
+
+	bGlowThisFrame = false;
+	Spellbook->UpdateSelectedSpell(DeltaSeconds, Context);
+	if (!bGlowThisFrame)
+	{
+		CastLight->SetIntensity(FMath::FInterpTo(CastLight->Intensity, 0.f, DeltaSeconds, 8.f));
+	}
+
+	KeepInsideWorld();
+}
+
+void AWWWizardCharacter::HandleLook(APlayerController* PC)
+{
+	float DeltaX = 0.f, DeltaY = 0.f;
+	PC->GetInputMouseDelta(DeltaX, DeltaY);
+	if (DeltaX == 0.f && DeltaY == 0.f)
+	{
+		return;
+	}
+	FRotator Rotation = PC->GetControlRotation();
+	Rotation.Yaw += DeltaX * LookSensitivity * 10.f;
+	Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) + DeltaY * LookSensitivity * 10.f, -85.f, 85.f);
+	Rotation.Roll = 0.f;
+	PC->SetControlRotation(Rotation);
+}
+
+void AWWWizardCharacter::HandleMovement(APlayerController* PC)
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+
+	if (PC->WasInputKeyJustPressed(EKeys::F))
+	{
+		Move->SetMovementMode(Move->IsFlying() ? MOVE_Falling : MOVE_Flying);
+	}
+
+	const bool bFlying = Move->IsFlying();
+	const bool bSprint = PC->IsInputKeyDown(EKeys::LeftShift);
+	Move->MaxWalkSpeed = bSprint ? SprintSpeed : WalkSpeed;
+	Move->MaxFlySpeed = bSprint ? FlySprintSpeed : FlySpeed;
+
+	const FRotator Control = PC->GetControlRotation();
+	const FRotator YawOnly(0.f, Control.Yaw, 0.f);
+	const FVector Forward = bFlying ? Control.Vector() : YawOnly.Vector();
+	const FVector Right = FRotationMatrix(YawOnly).GetUnitAxis(EAxis::Y);
+
+	const float ForwardAxis = (PC->IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::S) ? 1.f : 0.f);
+	const float RightAxis = (PC->IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
+	if (ForwardAxis != 0.f) { AddMovementInput(Forward, ForwardAxis); }
+	if (RightAxis != 0.f) { AddMovementInput(Right, RightAxis); }
+
+	if (bFlying)
+	{
+		const float UpAxis = (PC->IsInputKeyDown(EKeys::SpaceBar) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::LeftControl) ? 1.f : 0.f);
+		if (UpAxis != 0.f) { AddMovementInput(FVector::UpVector, UpAxis); }
+	}
+	else
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::SpaceBar)) { Jump(); }
+		if (PC->WasInputKeyJustReleased(EKeys::SpaceBar)) { StopJumping(); }
+	}
+}
+
+void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
+{
+	static const FKey SpellKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
+	for (int32 I = 0; I < UE_ARRAY_COUNT(SpellKeys); ++I)
+	{
+		if (PC->WasInputKeyJustPressed(SpellKeys[I]))
+		{
+			Spellbook->SelectSpell(I);
+		}
+	}
+
+	if (PC->WasInputKeyJustPressed(EKeys::V))
+	{
+		SetFirstPerson(!bFirstPerson);
+	}
+
+	AWWGameMode* GameMode = AWWGameMode::Get(this);
+	if (!GameMode)
+	{
+		return;
+	}
+	if (AWWAudioDirector* Audio = GameMode->GetAudio())
+	{
+		// Sound mixer: O opens it, arrow keys pick a channel and set its volume.
+		if (PC->WasInputKeyJustPressed(EKeys::O)) { Audio->ToggleMixer(); }
+		if (Audio->IsMixerOpen())
+		{
+			if (PC->WasInputKeyJustPressed(EKeys::Up)) { Audio->MoveMixerRow(-1); }
+			if (PC->WasInputKeyJustPressed(EKeys::Down)) { Audio->MoveMixerRow(1); }
+			if (PC->WasInputKeyJustPressed(EKeys::Left)) { Audio->AdjustMixerRow(-0.05f); }
+			if (PC->WasInputKeyJustPressed(EKeys::Right)) { Audio->AdjustMixerRow(0.05f); }
+		}
+	}
+
+	if (PC->WasInputKeyJustPressed(EKeys::F5)) { GameMode->SaveWorld(); }
+	if (PC->WasInputKeyJustPressed(EKeys::F6)) { GameMode->LoadWorld(); }
+	if (PC->WasInputKeyJustPressed(EKeys::F7)) { GameMode->NewWorld(); }
+	if (PC->WasInputKeyJustPressed(EKeys::M)) { GameMode->CycleRuleset(); }
+
+	if (AWWEnvironment* Environment = GameMode->GetEnvironment())
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::T))
+		{
+			Environment->AdvanceTime(1.f);
+		}
+		if (PC->WasInputKeyJustPressed(EKeys::RightBracket))
+		{
+			Environment->TimeScale = FMath::Clamp(Environment->TimeScale <= 0.f ? 1.f : Environment->TimeScale * 2.f, 0.f, 256.f);
+			GameMode->ShowMessage(FString::Printf(TEXT("Time flows at x%.0f"), Environment->TimeScale), 2.f);
+		}
+		if (PC->WasInputKeyJustPressed(EKeys::LeftBracket))
+		{
+			Environment->TimeScale = Environment->TimeScale <= 1.f ? 0.f : Environment->TimeScale * 0.5f;
+			GameMode->ShowMessage(Environment->TimeScale <= 0.f ? FString(TEXT("Time stands still")) : FString::Printf(TEXT("Time flows at x%.0f"), Environment->TimeScale), 2.f);
+		}
+	}
+}
+
+void AWWWizardCharacter::BuildSpellContext(APlayerController* PC, FWWSpellContext& OutContext) const
+{
+	AWWGameMode* GameMode = AWWGameMode::Get(this);
+	OutContext.Caster = const_cast<AWWWizardCharacter*>(this);
+	OutContext.GameMode = GameMode;
+	OutContext.Terrain = GameMode ? GameMode->GetTerrain() : nullptr;
+	OutContext.Vegetation = GameMode ? GameMode->GetVegetation() : nullptr;
+	OutContext.Audio = GameMode ? GameMode->GetAudio() : nullptr;
+	OutContext.World = GetWorld();
+
+	OutContext.ViewLocation = Camera->GetComponentLocation();
+	OutContext.ViewDirection = PC->GetControlRotation().Vector();
+
+	// In third person, start the aim ray level with the wizard so it cannot hit things behind them.
+	const float Skip = bFirstPerson ? 0.f : FMath::Max(0.f, FVector::DotProduct(GetActorLocation() - OutContext.ViewLocation, OutContext.ViewDirection));
+	const FVector Start = OutContext.ViewLocation + OutContext.ViewDirection * Skip;
+	const FVector End = Start + OutContext.ViewDirection * GAimTraceLength;
+	FCollisionQueryParams Query(FName(TEXT("WizardAim")), false, this);
+	OutContext.bHasAim = GetWorld()->LineTraceSingleByChannel(OutContext.Aim, Start, End, ECC_Visibility, Query);
+
+	FWWSpellInput& In = OutContext.Input;
+	In.bPrimaryDown = PC->IsInputKeyDown(EKeys::LeftMouseButton);
+	In.bPrimaryPressed = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+	In.bPrimaryReleased = PC->WasInputKeyJustReleased(EKeys::LeftMouseButton);
+	In.bSecondaryDown = PC->IsInputKeyDown(EKeys::RightMouseButton);
+	In.bSecondaryPressed = PC->WasInputKeyJustPressed(EKeys::RightMouseButton);
+	In.bTertiaryPressed = PC->WasInputKeyJustPressed(EKeys::MiddleMouseButton);
+	const bool bShift = PC->IsInputKeyDown(EKeys::LeftShift);
+	const bool bTab = PC->WasInputKeyJustPressed(EKeys::Tab);
+	In.bNextMode = bTab && !bShift;
+	In.bPrevMode = bTab && bShift;
+	In.bToggleSnap = PC->WasInputKeyJustPressed(EKeys::G);
+	In.Wheel = (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) ? 1.f : 0.f) - (PC->WasInputKeyJustPressed(EKeys::MouseScrollDown) ? 1.f : 0.f);
+	In.Rotate = (PC->IsInputKeyDown(EKeys::E) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Q) ? 1.f : 0.f);
+	In.Scale = (PC->IsInputKeyDown(EKeys::C) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Z) ? 1.f : 0.f);
+}
+
+void AWWWizardCharacter::SetFirstPerson(bool bInFirstPerson)
+{
+	bFirstPerson = bInFirstPerson;
+	CameraBoom->TargetArmLength = bFirstPerson ? 0.f : GThirdPersonArm;
+	CameraBoom->SocketOffset = bFirstPerson ? FVector::ZeroVector : FVector(0.f, 55.f, 20.f);
+	CameraBoom->bDoCollisionTest = !bFirstPerson;
+	CameraBoom->bEnableCameraLag = !bFirstPerson;
+	for (UStaticMeshComponent* Part : { Robe.Get(), Head.Get(), HatBrim.Get(), Hat.Get() })
+	{
+		Part->SetOwnerNoSee(bFirstPerson);
+	}
+}
+
+void AWWWizardCharacter::Blink(const FWWSpellContext& Context)
+{
+	// Teleportation: step instantly to the spot being looked at.
+	if (!Context.bHasAim)
+	{
+		return;
+	}
+	if (!Spellbook->ConsumeMana(15.f))
+	{
+		if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Fizzle"), GetActorLocation()); }
+		return;
+	}
+	const FVector Target = Context.Aim.ImpactPoint + Context.Aim.ImpactNormal * 60.f + FVector(0.f, 0.f, 110.f);
+	if (Context.Audio)
+	{
+		// Heard at both ends: air rushing in where the wizard was, bursting out where they arrive.
+		Context.Audio->PlayAt(TEXT("Spell.Blink.Depart"), GetActorLocation());
+		Context.Audio->PlayAt(TEXT("Spell.Blink.Arrive"), Target);
+	}
+	SetActorLocation(Target, false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->StopMovementImmediately();
+	SetCastGlow(Target, FLinearColor(0.6f, 0.4f, 1.f));
+}
+
+void AWWWizardCharacter::SetCastGlow(const FVector& Location, const FLinearColor& GlowColor)
+{
+	bGlowThisFrame = true;
+	CastLight->SetWorldLocation(Location);
+	CastLight->SetLightColor(GlowColor);
+	CastLight->SetIntensity(60000.f);
+}
+
+void AWWWizardCharacter::KeepInsideWorld()
+{
+	const AWWGameMode* GameMode = AWWGameMode::Get(this);
+	const AWWTerrain* Terrain = GameMode ? GameMode->GetTerrain() : nullptr;
+	if (!Terrain)
+	{
+		return;
+	}
+	FVector Location = GetActorLocation();
+	const float Limit = Terrain->GetHalfExtent() - 300.f;
+	const float Ground = Terrain->GetHeightAt(Location.X, Location.Y);
+	const bool bOutside = FMath::Abs(Location.X) > Limit || FMath::Abs(Location.Y) > Limit;
+	const bool bBelowGround = Location.Z < Ground - 400.f;
+	if (bOutside || bBelowGround)
+	{
+		Location.X = FMath::Clamp(Location.X, -Limit, Limit);
+		Location.Y = FMath::Clamp(Location.Y, -Limit, Limit);
+		if (bBelowGround)
+		{
+			Location.Z = Terrain->GetHeightAt(Location.X, Location.Y) + 140.f;
+			GetCharacterMovement()->StopMovementImmediately();
+		}
+		SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}

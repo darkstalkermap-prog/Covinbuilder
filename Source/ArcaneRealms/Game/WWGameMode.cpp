@@ -1,0 +1,312 @@
+// Arcane Realms: The Worldweaver
+#include "Game/WWGameMode.h"
+
+#include "ArcaneRealms.h"
+#include "Audio/WWAudioDirector.h"
+#include "Building/WWBuildCatalog.h"
+#include "Building/WWBuildPiece.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Magic/WWSpellbookComponent.h"
+#include "Player/WWWizardCharacter.h"
+#include "Save/WWSaveGame.h"
+#include "UI/WWHUD.h"
+#include "World/WWEnvironment.h"
+#include "World/WWTerrain.h"
+#include "World/WWVegetationManager.h"
+
+namespace
+{
+	const TCHAR* GSaveSlot = TEXT("ArcaneRealmsWorld");
+	const int32 GSaveUserIndex = 0;
+}
+
+AWWGameMode::AWWGameMode()
+{
+	DefaultPawnClass = AWWWizardCharacter::StaticClass();
+	HUDClass = AWWHUD::StaticClass();
+}
+
+AWWGameMode* AWWGameMode::Get(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	return World ? Cast<AWWGameMode>(World->GetAuthGameMode()) : nullptr;
+}
+
+void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+
+	// The world is built here, before any player logs in, so the wizard spawns onto solid ground.
+	UWorld* World = GetWorld();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Environment = World->SpawnActor<AWWEnvironment>(AWWEnvironment::StaticClass(), FTransform::Identity, Params);
+	Terrain = World->SpawnActor<AWWTerrain>(AWWTerrain::StaticClass(), FTransform::Identity, Params);
+	Vegetation = World->SpawnActor<AWWVegetationManager>(AWWVegetationManager::StaticClass(), FTransform::Identity, Params);
+	Vegetation->Initialize(Terrain);
+	Audio = World->SpawnActor<AWWAudioDirector>(AWWAudioDirector::StaticClass(), FTransform::Identity, Params);
+	Audio->Initialize(this);
+
+	UWWSaveGame* Save = bAutoLoadOnStart ? ReadSaveSlot() : nullptr;
+	if (Save)
+	{
+		ApplySaveToWorld(Save);
+		PendingSave = Save;
+	}
+	else
+	{
+		GenerateFreshWorld(DefaultSeed);
+	}
+}
+
+void AWWGameMode::RestartPlayer(AController* NewPlayer)
+{
+	if (!NewPlayer || NewPlayer->IsPendingKillPending())
+	{
+		return;
+	}
+	FTransform Start = GetDefaultStartTransform();
+	if (PendingSave)
+	{
+		Start = FTransform(FRotator(0.f, PendingSave->PlayerControlRotation.Yaw, 0.f), PendingSave->PlayerLocation);
+	}
+	RestartPlayerAtTransform(NewPlayer, Start);
+}
+
+void AWWGameMode::StartPlay()
+{
+	Super::StartPlay();
+
+	if (PendingSave)
+	{
+		ApplySaveToPlayer(PendingSave);
+		PendingSave = nullptr;
+		ShowMessage(TEXT("World restored. Welcome back, Worldweaver."), 5.f);
+	}
+	else
+	{
+		ShowMessage(TEXT("A new world awaits. Shape it as you will."), 6.f);
+	}
+}
+
+void AWWGameMode::CycleRuleset()
+{
+	Ruleset = static_cast<EWWRuleset>((static_cast<int32>(Ruleset) + 1) % static_cast<int32>(EWWRuleset::Count));
+	ShowMessage(FString::Printf(TEXT("Mode: %s"), WWNames::Ruleset(Ruleset)));
+}
+
+// ----------------------------------------------------------------- World setup
+
+FTransform AWWGameMode::GetDefaultStartTransform() const
+{
+	// In the meadow, facing the cottage door.
+	const FVector2D Spot(0.f, -350.f);
+	const float Ground = Terrain ? Terrain->GetHeightAt(Spot.X, Spot.Y) : 0.f;
+	return FTransform(FRotator(0.f, 90.f, 0.f), FVector(Spot.X, Spot.Y, Ground + 140.f));
+}
+
+void AWWGameMode::GenerateFreshWorld(int32 Seed)
+{
+	DestroyAllPieces();
+	Terrain->GenerateFromSeed(Seed);
+	Vegetation->GenerateInitial(Seed);
+	Environment->SetTimeOfDay(9.5f);
+
+	const TArray<FWWStructureDef>& Structures = FWWBuildCatalog::Structures();
+	if (Structures.Num() > 0)
+	{
+		SummonStructure(Structures[0], FVector(0.f, 1500.f, 0.f), 0.f);
+	}
+	UE_LOG(LogArcane, Log, TEXT("Generated world from seed %d: %d plants."), Seed, Vegetation->GetPlantCount());
+}
+
+void AWWGameMode::SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw)
+{
+	if (!Terrain)
+	{
+		return;
+	}
+	const float Ground = FMath::Max(Terrain->GetHeightAt(Location.X, Location.Y), Terrain->GetWaterLevel() + 30.f);
+	const FVector Base(Location.X, Location.Y, Ground);
+
+	// Level a building plot. The brush falls off towards its edge, so use a wide radius and a few passes.
+	for (int32 Pass = 0; Pass < 5; ++Pass)
+	{
+		Terrain->ApplyBrush(EWWTerrainBrush::Flatten, Base, Structure.FootprintRadius * 2.2f, 1.f, Ground);
+	}
+	if (Vegetation)
+	{
+		Vegetation->RemovePlants(Base, Structure.FootprintRadius);
+	}
+	FWWBuildCatalog::SpawnStructure(GetWorld(), Structure, FTransform(FRotator(0.f, Yaw, 0.f), Base));
+}
+
+void AWWGameMode::DestroyAllPieces()
+{
+	TArray<AWWBuildPiece*> ToDestroy;
+	for (TActorIterator<AWWBuildPiece> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsGhost())
+		{
+			ToDestroy.Add(*It);
+		}
+	}
+	for (AWWBuildPiece* Piece : ToDestroy)
+	{
+		Piece->Destroy();
+	}
+}
+
+// ------------------------------------------------------------------ Save / load
+
+UWWSaveGame* AWWGameMode::ReadSaveSlot() const
+{
+	if (!UGameplayStatics::DoesSaveGameExist(GSaveSlot, GSaveUserIndex))
+	{
+		return nullptr;
+	}
+	UWWSaveGame* Save = Cast<UWWSaveGame>(UGameplayStatics::LoadGameFromSlot(GSaveSlot, GSaveUserIndex));
+	if (!Save || Save->Version != UWWSaveGame::CurrentVersion || Save->Resolution < 2
+		|| Save->Heights.Num() != Save->Resolution * Save->Resolution)
+	{
+		UE_LOG(LogArcane, Warning, TEXT("Save slot '%s' is missing, damaged or from another version; ignoring it."), GSaveSlot);
+		return nullptr;
+	}
+	return Save;
+}
+
+bool AWWGameMode::SaveWorld()
+{
+	UWWSaveGame* Save = Cast<UWWSaveGame>(UGameplayStatics::CreateSaveGameObject(UWWSaveGame::StaticClass()));
+	if (!Save || !Terrain || !Vegetation || !Environment)
+	{
+		return false;
+	}
+
+	Save->Version = UWWSaveGame::CurrentVersion;
+	Save->Seed = Terrain->GetSeed();
+	Save->Resolution = Terrain->GetResolution();
+	Save->CellSize = Terrain->GetCellSize();
+	Terrain->GetHeights(Save->Heights);
+	Vegetation->GetAllPlants(Save->Plants);
+	Save->TimeOfDay = Environment->GetTimeOfDay();
+	Save->Ruleset = static_cast<uint8>(Ruleset);
+
+	for (TActorIterator<AWWBuildPiece> It(GetWorld()); It; ++It)
+	{
+		if (It->IsGhost() || It->IsActorBeingDestroyed())
+		{
+			continue;
+		}
+		FWWSavedPiece& Saved = Save->Pieces.AddDefaulted_GetRef();
+		Saved.DefId = It->GetDefId();
+		Saved.Transform = It->GetActorTransform();
+		Saved.Colors = It->GetColors();
+	}
+
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		Save->PlayerControlRotation = PC->GetControlRotation();
+		if (AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(PC->GetPawn()))
+		{
+			Save->PlayerLocation = Wizard->GetActorLocation();
+			Save->bFlying = Wizard->GetCharacterMovement()->IsFlying();
+			Save->Mana = Wizard->GetSpellbook()->GetMana();
+			Save->SelectedSpell = Wizard->GetSpellbook()->GetSelectedIndex();
+		}
+	}
+
+	const bool bSaved = UGameplayStatics::SaveGameToSlot(Save, GSaveSlot, GSaveUserIndex);
+	ShowMessage(bSaved
+		? FString::Printf(TEXT("World saved (%d built pieces, %d plants)."), Save->Pieces.Num(), Save->Plants.Num())
+		: FString(TEXT("Saving failed - see the log.")));
+	return bSaved;
+}
+
+bool AWWGameMode::LoadWorld()
+{
+	UWWSaveGame* Save = ReadSaveSlot();
+	if (!Save)
+	{
+		ShowMessage(TEXT("No saved world to load."));
+		return false;
+	}
+	ApplySaveToWorld(Save);
+	ApplySaveToPlayer(Save);
+	ShowMessage(TEXT("World loaded."));
+	return true;
+}
+
+void AWWGameMode::NewWorld()
+{
+	const int32 Seed = FMath::RandRange(1, 999999);
+	GenerateFreshWorld(Seed);
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		const FTransform Start = GetDefaultStartTransform();
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			Pawn->SetActorLocation(Start.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		PC->SetControlRotation(Start.Rotator());
+	}
+	ShowMessage(FString::Printf(TEXT("New world woven from seed %d. (Not saved until you press F5.)"), Seed), 6.f);
+}
+
+void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
+{
+	DestroyAllPieces();
+
+	if (!Terrain->LoadHeights(Save->Seed, Save->Resolution, Save->CellSize, Save->Heights))
+	{
+		Terrain->GenerateFromSeed(Save->Seed);
+	}
+	Vegetation->SetAllPlants(Save->Plants);
+	Environment->SetTimeOfDay(Save->TimeOfDay);
+	Ruleset = static_cast<EWWRuleset>(FMath::Min<int32>(Save->Ruleset, static_cast<int32>(EWWRuleset::Count) - 1));
+
+	for (const FWWSavedPiece& Saved : Save->Pieces)
+	{
+		if (AWWBuildPiece* Piece = FWWBuildCatalog::SpawnPiece(GetWorld(), Saved.DefId, Saved.Transform))
+		{
+			Piece->SetColors(Saved.Colors);
+		}
+	}
+}
+
+void AWWGameMode::ApplySaveToPlayer(const UWWSaveGame* Save)
+{
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	AWWWizardCharacter* Wizard = PC ? Cast<AWWWizardCharacter>(PC->GetPawn()) : nullptr;
+	if (!Wizard)
+	{
+		return;
+	}
+	Wizard->SetActorLocation(Save->PlayerLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	PC->SetControlRotation(Save->PlayerControlRotation);
+	Wizard->GetCharacterMovement()->SetMovementMode(Save->bFlying ? MOVE_Flying : MOVE_Falling);
+	Wizard->GetSpellbook()->SetMana(Save->Mana);
+	Wizard->GetSpellbook()->SelectSpell(Save->SelectedSpell);
+}
+
+// --------------------------------------------------------------------- Notices
+
+void AWWGameMode::ShowMessage(const FString& Text, float Duration)
+{
+	MessageText = Text;
+	MessageExpiry = FPlatformTime::Seconds() + Duration;
+	UE_LOG(LogArcane, Log, TEXT("%s"), *Text);
+}
+
+bool AWWGameMode::GetActiveMessage(FString& OutText) const
+{
+	if (MessageText.IsEmpty() || FPlatformTime::Seconds() > MessageExpiry)
+	{
+		return false;
+	}
+	OutText = MessageText;
+	return true;
+}

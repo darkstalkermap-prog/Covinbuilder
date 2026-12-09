@@ -1,0 +1,48 @@
+// Arcane Realms: The Worldweaver
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/SaveGame.h"
+#include "World/WWVegetationManager.h"
+#include "WWSaveGame.generated.h"
+
+USTRUCT()
+struct FWWSavedPiece
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName DefId;
+	UPROPERTY() FTransform Transform;
+	UPROPERTY() TArray<FLinearColor> Colors;
+};
+
+/** Everything needed to restore a world exactly as the wizard left it. */
+UCLASS()
+class ARCANEREALMS_API UWWSaveGame : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	static const int32 CurrentVersion = 1;
+
+	UPROPERTY() int32 Version = 0;
+
+	// Terrain
+	UPROPERTY() int32 Seed = 0;
+	UPROPERTY() int32 Resolution = 0;
+	UPROPERTY() float CellSize = 0.f;
+	UPROPERTY() TArray<float> Heights;
+
+	// Living world
+	UPROPERTY() TArray<FWWPlant> Plants;
+	UPROPERTY() TArray<FWWSavedPiece> Pieces;
+	UPROPERTY() float TimeOfDay = 9.5f;
+
+	// Wizard
+	UPROPERTY() FVector PlayerLocation = FVector::ZeroVector;
+	UPROPERTY() FRotator PlayerControlRotation = FRotator::ZeroRotator;
+	UPROPERTY() bool bFlying = false;
+	UPROPERTY() float Mana = 100.f;
+	UPROPERTY() int32 SelectedSpell = 0;
+	UPROPERTY() uint8 Ruleset = 0;
+};
