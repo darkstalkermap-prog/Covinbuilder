@@ -16,8 +16,8 @@ follows from what they understand. See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.
 > **Build status.** The Unreal C++ and the editor Python in this repository were written without access to an
 > Unreal Engine install, so they **have not yet been compiled or run in the engine**. Expect compile errors on
 > the first build; send me the compiler output and I will fix them. What *is* tested, with a plain compiler, is
-> the engine-independent core: world generation, terrain sculpting, puzzle generation and solving, and the
-> knowledge rules (see [Tests](#tests)).
+> the engine-independent core: world generation, terrain sculpting, puzzle generation and solving, the
+> knowledge rules and the economy simulation (see [Tests](#tests)).
 
 ## What is in the prototype
 
@@ -179,7 +179,7 @@ drawings needs the UMG interface planned for phase 3).
 ```
 Source/ArcaneRealms/
   Core/       Engine-independent C++ (noise, heightfield, brushes, puzzle generation, knowledge rules and
-              catalogue). Unit tested without Unreal.
+              catalogue, economy simulation). Unit tested without Unreal.
   Knowledge/  The wizard's understanding and grimoire: what is known, how it was learned, mastery
   Puzzle/     Puzzle actor (five kinds built from parts), puzzle manager (placement, rewards, riddles, hints)
   Game/       Game mode (world bootstrap, save/load), shared types, asset access
@@ -219,6 +219,12 @@ The rules of the game that do not depend on Unreal are kept in `Source/ArcaneRea
 - **Knowledge**: the real catalogue has no duplicate ids, missing or circular prerequisites, and nothing that
   can be learned in only one way; practice cannot push mastery past what understanding allows; experiments
   give the same result in either order.
+- **Economy** (a simulation only; not yet connected to anything in the game): trade, barter and payment
+  conserve money and goods, checked every day of a four-year run; in ordinary years prices stay near their
+  base and no household goes hungry; a blight raises the grain price and a bumper harvest does not; a
+  business with customers pays its people and one without closes; a lasting shortage leads to a new business;
+  households buy necessities first and refuse goods priced beyond their means; a caravan narrows the price
+  gap between two towns; fixed-price and abundance settings behave as described.
 
 These pass. Nothing that depends on the engine (rendering, collision, input, audio, save files, the puzzle
 actors, the grimoire screen) has been run.

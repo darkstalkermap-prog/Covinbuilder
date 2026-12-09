@@ -191,10 +191,60 @@ building and decoration; gardening, alchemy and creatures; NPCs, relationships a
 and civilisations; twelve schools of magic; four game modes (God Mode, Wizard Life, Survival, Peaceful);
 realistic graphics with Nanite and Lumen; the dynamic audio system.
 
-## 7. Technical shape
+## 7. A living economy
+
+The economy is part of the world, not a duty. A wizard can live as a hermit and never touch a coin, live by
+barter and gifts, or run a trading house. Nothing in the game requires buying, selling, owning or paying.
+
+### How it works
+
+- **Goods are made, moved and used up.** Farms, bakeries, woodcutters, mines, smithies, herb gardens and potion
+  shops turn labour and inputs into goods; households eat, wear out and want things. Nothing appears from
+  nowhere and nothing vanishes except by being used.
+- **Prices come from scarcity.** Each settlement has its own price for each good, moving a few percent a day
+  toward what stock and demand justify, between a floor and a cap. When buyers turn goods down for being too
+  dear, the price comes down. Harvest goods are stored through the year, so grain is cheap after harvest and
+  dearer before it.
+- **Money is copper, silver and gold** (12 copper to a silver, 20 silver to a gold). Barter and gifts work
+  everywhere; knowledge and services can be traded like goods.
+- **People behave like people.** Households buy necessities first, then what they like and can afford. Workers
+  drift toward better pay and leave work that does not pay. Businesses that nobody works for close. A lasting
+  shortage leads a household with savings to open a new business.
+- **Regions differ and trade.** Settlements have different yields. Caravans buy what is cheap in one place and
+  sell it where it is dear, when the difference covers the road. Ships are planned on the same rule.
+- **Events** such as blight, bumper harvests, and later droughts, discoveries, wars and festivals change
+  yields or demand for a time, and prices follow.
+- **Knowledge has value, not rank.** What a healer, enchanter, teacher or builder can charge depends on how
+  useful, how good, how rare and how trusted the service is. There is no level in the sum.
+
+### The player's part, all optional
+
+Selling goods and services; opening a shop, farm, workshop, inn, school or trading company and hiring for it;
+buying or claiming land; founding a settlement that grows as people choose to move there; setting laws and
+taxes, or none. Each of these is a later phase built on the model above (see the roadmap).
+
+### Economy settings
+
+Fully simulated, relaxed (prices move a third as far), or fixed prices; an abundance multiplier for scarcity;
+sales tax on or off; and, planned with the game modes, unlimited creative resources and optional living
+expenses and hardship.
+
+### What exists today
+
+The simulation itself, as engine-independent code with automated tests: currency, atomic trade, barter and
+payment that conserve money and goods exactly; production, consumption, wages, prices, seasons, events, labour
+movement, business closure and founding, and caravans between two settlements; the three price settings,
+abundance and tax; the service-value rule. It is not yet connected to the game: there are no NPCs, shops, items
+or settlements in the Unreal project to attach it to until phases 3, 6 and 7.
+
+One known weakness, measured by the tests and not hidden: in a town with very poor farmland, the bakery is
+unsteady in the hungry months, and a caravan narrows the price gap without yet reliably reducing hunger.
+
+## 8. Technical shape
 
 - **Rules as plain data and plain C++** in `Source/ArcaneRealms/Core/`, with no engine dependency, so they can
-  be tested on any machine: terrain, puzzle generation and solving, the knowledge catalogue and its rules.
+  be tested on any machine: terrain, puzzle generation and solving, the knowledge catalogue and its rules,
+  the economy simulation.
 - **Unreal classes are thin** over those rules: `UWWKnowledgeComponent` (what is known, grimoire, saving),
   `AWWPuzzle` (parts and presentation), `AWWPuzzleManager` (placement, rewards, hints, riddles).
 - **Adding content is adding table rows**: a topic, a reaction, a riddle, a keepsake, a building piece, a
