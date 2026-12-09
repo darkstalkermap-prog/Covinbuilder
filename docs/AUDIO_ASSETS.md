@@ -1,9 +1,17 @@
 # Audio assets required
 
-The audio system is fully implemented in code (`Source/ArcaneRealms/Audio/`), but this repository ships **no audio
-recordings**. Realistic, properly licensed audio cannot be generated from code, and the game deliberately plays
-nothing rather than substituting synthesised tones. Until files are installed, each event below is silent; the
-in-game mixer (press **O**) shows how many events have audio.
+The audio system is fully implemented in code (`Source/ArcaneRealms/Audio/`). Every event below now has sound:
+six from the Kenney recordings committed in `BundledAssets/Audio/`, and the other 45 built by
+`python Tools/build_audio.py`, which downloads free recordings (CC0 from OpenGameArt.org, plus one CC BY 4.0 owl
+recording from Wikimedia Commons) and cuts, levels, filters, layers and loops them into `SourceAssets/Audio/`.
+Nothing is synthesised from tones. The editor imports the files the next time it starts (or run
+`Content/Python/ww_import_assets.py`). Sources and the required owl credit are in
+[`AUDIO_CREDITS.md`](AUDIO_CREDITS.md); a copy ships with the packaged game in `Content/Credits/`.
+The in-game mixer (press **O**) shows how many events have audio.
+
+The built sounds were checked by measurement (levels, clipping, loop seams) and spectrogram, not by ear. To
+replace any of them with better recordings, put WAV files in the event's folder as described below and delete
+the `cc_*.wav` files there.
 
 ## How to install
 

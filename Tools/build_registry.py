@@ -30,6 +30,7 @@ def main():
     w("")
     w("- **In repository**: the file is committed and is imported when the editor opens.")
     w("- **Fetched by script**: `python Tools/fetch_assets.py` downloads it to `SourceAssets/`; the editor imports it on its next start.")
+    w("- **Built by script**: `python Tools/build_audio.py` downloads free recordings and builds the sound files in `SourceAssets/Audio/`; the editor imports them on its next start.")
     w("- **Needs a key**: fetched by the same script once you pass `--freesound-key`.")
     w("- **Manual**: cannot be downloaded by a script; the steps are listed.")
     w("")
@@ -70,12 +71,21 @@ def main():
     events = re.findall(r'\{\s*TEXT\("([A-Za-z.]+)"\),\s*TEXT\("([A-Za-z/]+)"\),.*TEXT\("([^"]+)"\)\s*\},', cpp)
     bundled = {b["event"]: b for b in man["bundled_audio"]}
     queries = man["freesound_queries"]
-    counts = {"In repository": 0, "Needs a key": 0, "Missing": 0}
+    counts = {"In repository": 0, "Built by script": 0, "Needs a key": 0, "Missing": 0}
+    # Events built by Tools/build_audio.py, read from its recipe table (no audio libraries needed here).
+    builder = open(os.path.join(ROOT, "Tools", "build_audio.py"), encoding="utf-8").read()
+    built = {e: [x.strip().strip('"') for x in srcs.split(",") if x.strip()]
+             for e, srcs in re.findall(r'@recipe\("([A-Za-z.]+)", "[^"]+", \d, \[([^\]]*)\]\)', builder)}
+    licences = dict(re.findall(r'^    "([a-z0-9-]+)": \(.*?"(CC0|CC BY 4\.0)"', builder, re.M | re.S))
     rows = []
     for event, folder, desc in events:
         if event in bundled:
             status = "In repository"
             source = "%s (%s)" % (src[bundled[event]["source"]]["name"], src[bundled[event]["source"]]["license"])
+        elif event in built:
+            status = "Built by script"
+            kinds = sorted({licences.get(s, "?") for s in built[event]})
+            source = "%d recording(s) (%s), see `docs/AUDIO_CREDITS.md`" % (len(built[event]), " + ".join(kinds))
         elif event in queries:
             status = "Needs a key"
             source = "freesound.org, CC0 only, search \"%s\"" % queries[event]["query"]
@@ -86,11 +96,11 @@ def main():
         rows.append("| `%s` | %s | %s | `Audio/%s/` | %s |" % (event, desc, source, folder, status))
     w("## Sound events (%d)" % len(events))
     w("")
-    w("%d in the repository, %d fetched with a freesound key, %d with no source yet." % (
-        counts["In repository"], counts["Needs a key"], counts["Missing"]))
+    w("%d in the repository, %d built by `Tools/build_audio.py`, %d fetched with a freesound key, %d with no source yet." % (
+        counts["In repository"], counts["Built by script"], counts["Needs a key"], counts["Missing"]))
     w("")
     w("The files in the repository are short foley impacts from the Kenney \"Impact Sounds\" pack (CC0). They were converted to 48 kHz mono but have not been listened to by the author; replace any that do not suit.")
-    w("Sounds fetched from freesound are the top-rated CC0 results for each search, not hand-picked: listen to them before keeping them.")
+    w("The built sounds are cut, levelled, filtered, layered and looped from real recordings (CC0, plus one CC BY 4.0 owl recording that must be credited); they were checked by measurement and spectrogram, not by ear. The freesound searches remain as an alternative source.")
     w("")
     w("| Event | What it should be | Source | Folder under `/Game/ArcaneRealms/` | Status |")
     w("|---|---|---|---|---|")

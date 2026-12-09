@@ -6,6 +6,7 @@ Status meanings:
 
 - **In repository**: the file is committed and is imported when the editor opens.
 - **Fetched by script**: `python Tools/fetch_assets.py` downloads it to `SourceAssets/`; the editor imports it on its next start.
+- **Built by script**: `python Tools/build_audio.py` downloads free recordings and builds the sound files in `SourceAssets/Audio/`; the editor imports them on its next start.
 - **Needs a key**: fetched by the same script once you pass `--freesound-key`.
 - **Manual**: cannot be downloaded by a script; the steps are listed.
 
@@ -53,64 +54,64 @@ Used by `M_WW_TerrainPBR`, which the import script builds and the terrain picks 
 
 ## Sound events (51)
 
-6 in the repository, 45 fetched with a freesound key, 0 with no source yet.
+6 in the repository, 45 built by `Tools/build_audio.py`, 0 fetched with a freesound key, 0 with no source yet.
 
 The files in the repository are short foley impacts from the Kenney "Impact Sounds" pack (CC0). They were converted to 48 kHz mono but have not been listened to by the author; replace any that do not suit.
-Sounds fetched from freesound are the top-rated CC0 results for each search, not hand-picked: listen to them before keeping them.
+The built sounds are cut, levelled, filtered, layered and looped from real recordings (CC0, plus one CC BY 4.0 owl recording that must be credited); they were checked by measurement and spectrogram, not by ear. The freesound searches remain as an alternative source.
 
 | Event | What it should be | Source | Folder under `/Game/ArcaneRealms/` | Status |
 |---|---|---|---|---|
 | `Footstep.Grass` | Single leather-boot footstep on grass / soft earth | Kenney (CC0 1.0) | `Audio/Footsteps/Grass/` | In repository |
-| `Footstep.Mud` | Single footstep in wet mud, slight suction | freesound.org, CC0 only, search "footstep mud" | `Audio/Footsteps/Mud/` | Needs a key |
-| `Footstep.Gravel` | Single footstep on gravel / shingle | freesound.org, CC0 only, search "footstep gravel" | `Audio/Footsteps/Gravel/` | Needs a key |
-| `Footstep.Rock` | Single footstep on bare rock | freesound.org, CC0 only, search "footstep rock stone" | `Audio/Footsteps/Rock/` | Needs a key |
+| `Footstep.Mud` | Single footstep in wet mud, slight suction | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Footsteps/Mud/` | Built by script |
+| `Footstep.Gravel` | Single footstep on gravel / shingle | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Footsteps/Gravel/` | Built by script |
+| `Footstep.Rock` | Single footstep on bare rock | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Footsteps/Rock/` | Built by script |
 | `Footstep.Snow` | Single footstep in compacting snow | Kenney (CC0 1.0) | `Audio/Footsteps/Snow/` | In repository |
 | `Footstep.Wood` | Single footstep on wooden floorboards | Kenney (CC0 1.0) | `Audio/Footsteps/Wood/` | In repository |
 | `Footstep.Stone` | Single footstep on cobblestone / flagstone | Kenney (CC0 1.0) | `Audio/Footsteps/Stone/` | In repository |
-| `Footstep.Water` | Single wading step in shallow water | freesound.org, CC0 only, search "footstep water wading splash" | `Audio/Footsteps/Water/` | Needs a key |
+| `Footstep.Water` | Single wading step in shallow water | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Footsteps/Water/` | Built by script |
 | `Movement.Land` | Body landing from a jump: boots, cloth and gear | Kenney (CC0 1.0) | `Audio/Movement/Land/` | In repository |
-| `Movement.Jump` | Push-off: cloth movement and a short effort breath | freesound.org, CC0 only, search "cloth movement jump foley" | `Audio/Movement/Jump/` | Needs a key |
-| `Ambience.Forest.Day` | Temperate forest by day: leaves, distant birds, air | freesound.org, CC0 only, search "forest ambience birds day" | `Audio/Ambience/ForestDay/` | Needs a key |
-| `Ambience.Forest.Night` | Temperate forest at night: crickets, stillness | freesound.org, CC0 only, search "forest night crickets ambience" | `Audio/Ambience/ForestNight/` | Needs a key |
-| `Ambience.Meadow.Day` | Open meadow by day: grass in breeze, insects, larks | freesound.org, CC0 only, search "meadow field ambience summer insects" | `Audio/Ambience/MeadowDay/` | Needs a key |
-| `Ambience.Meadow.Night` | Open meadow at night: crickets, soft wind | freesound.org, CC0 only, search "night field crickets ambience" | `Audio/Ambience/MeadowNight/` | Needs a key |
-| `Ambience.Interior` | Quiet timber-house room tone: creaks, muffled outdoors | freesound.org, CC0 only, search "room tone old house wood creak" | `Audio/Ambience/Interior/` | Needs a key |
-| `Water.River.Loop` | Mono loop: steady flowing river, medium distance | freesound.org, CC0 only, search "river stream flowing" | `Audio/Water/River/` | Needs a key |
-| `Water.Shore.Loop` | Mono loop: gentle lake water lapping at a bank | freesound.org, CC0 only, search "lake water lapping shore" | `Audio/Water/Shore/` | Needs a key |
-| `Fire.Hearth.Loop` | Mono loop: log fire crackling in a stone hearth | freesound.org, CC0 only, search "fireplace crackling fire" | `Audio/Fire/Hearth/` | Needs a key |
-| `Alchemy.Cauldron.Loop` | Mono loop: thick liquid simmering and bubbling in iron | freesound.org, CC0 only, search "boiling bubbling pot thick" | `Audio/Alchemy/Cauldron/` | Needs a key |
-| `Wildlife.Birdsong` | One bird call or short phrase per file, European woodland species | freesound.org, CC0 only, search "bird song single call" | `Audio/Wildlife/Birdsong/` | Needs a key |
-| `Wildlife.Owl` | One owl call per file | freesound.org, CC0 only, search "owl hoot" | `Audio/Wildlife/Owl/` | Needs a key |
-| `Foliage.Rustle` | Short gust through leaves / small animal in undergrowth | freesound.org, CC0 only, search "leaves rustle bush" | `Audio/Foliage/Rustle/` | Needs a key |
+| `Movement.Jump` | Push-off: cloth movement and a short effort breath | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Movement/Jump/` | Built by script |
+| `Ambience.Forest.Day` | Temperate forest by day: leaves, distant birds, air | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Ambience/ForestDay/` | Built by script |
+| `Ambience.Forest.Night` | Temperate forest at night: crickets, stillness | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Ambience/ForestNight/` | Built by script |
+| `Ambience.Meadow.Day` | Open meadow by day: grass in breeze, insects, larks | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Ambience/MeadowDay/` | Built by script |
+| `Ambience.Meadow.Night` | Open meadow at night: crickets, soft wind | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Ambience/MeadowNight/` | Built by script |
+| `Ambience.Interior` | Quiet timber-house room tone: creaks, muffled outdoors | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Ambience/Interior/` | Built by script |
+| `Water.River.Loop` | Mono loop: steady flowing river, medium distance | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Water/River/` | Built by script |
+| `Water.Shore.Loop` | Mono loop: gentle lake water lapping at a bank | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Water/Shore/` | Built by script |
+| `Fire.Hearth.Loop` | Mono loop: log fire crackling in a stone hearth | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Fire/Hearth/` | Built by script |
+| `Alchemy.Cauldron.Loop` | Mono loop: thick liquid simmering and bubbling in iron | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Alchemy/Cauldron/` | Built by script |
+| `Wildlife.Birdsong` | One bird call or short phrase per file, European woodland species | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Wildlife/Birdsong/` | Built by script |
+| `Wildlife.Owl` | One owl call per file | 1 recording(s) (CC BY 4.0), see `docs/AUDIO_CREDITS.md` | `Audio/Wildlife/Owl/` | Built by script |
+| `Foliage.Rustle` | Short gust through leaves / small animal in undergrowth | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Foliage/Rustle/` | Built by script |
 | `Build.Settle.Wood` | Heavy timber set down: creak and thud | Kenney (CC0 1.0) | `Audio/Build/SettleWood/` | In repository |
-| `Build.Settle.Stone` | Stone block set down: grinding scrape and deep thud | freesound.org, CC0 only, search "stone block drop heavy thud" | `Audio/Build/SettleStone/` | Needs a key |
-| `Weather.Wind.Light` | Stereo loop: light steady breeze, no gusts | freesound.org, CC0 only, search "light wind breeze trees" | `Audio/Weather/WindLight/` | Needs a key |
-| `Weather.Wind.Strong` | Stereo loop: strong exposed mountain wind | freesound.org, CC0 only, search "strong wind mountain howling" | `Audio/Weather/WindStrong/` | Needs a key |
-| `Spell.Terraform.Cast` | Earth magic ignites: low stone groan with an airy swell | freesound.org, CC0 only, search "rock rumble crack start" | `Audio/Magic/Terraform/Cast/` | Needs a key |
-| `Spell.Terraform.Loop` | Mono loop: earth grinding and shifting, rock on rock | freesound.org, CC0 only, search "rocks grinding stone scrape" | `Audio/Magic/Terraform/Loop/` | Needs a key |
-| `Spell.Terraform.Rumble` | Mono loop: sub-bass tectonic rumble (30-80 Hz weighted) | freesound.org, CC0 only, search "earthquake rumble low" | `Audio/Magic/Terraform/Rumble/` | Needs a key |
-| `Spell.Terraform.Release` | Residual: ground settling, pebbles and dust falling | freesound.org, CC0 only, search "rocks falling debris pebbles" | `Audio/Magic/Terraform/Release/` | Needs a key |
-| `Spell.Growth.Cast` | Nature magic ignites: breathy organic swell | freesound.org, CC0 only, search "magic nature whoosh soft" | `Audio/Magic/Growth/Cast/` | Needs a key |
-| `Spell.Growth.Loop` | Mono loop: wood creaking as it grows, leaves unfurling | freesound.org, CC0 only, search "wood creaking stretching" | `Audio/Magic/Growth/Loop/` | Needs a key |
-| `Spell.Growth.Release` | Residual: leaves settling, soft exhale | freesound.org, CC0 only, search "leaves settle rustle short" | `Audio/Magic/Growth/Release/` | Needs a key |
-| `Spell.Growth.Clear` | Vegetation withering away: dry crackle and rush | freesound.org, CC0 only, search "dry leaves crunch crackle" | `Audio/Magic/Growth/Clear/` | Needs a key |
-| `Spell.Conjure.Place` | Matter snapping into existence: short airy implosion | freesound.org, CC0 only, search "magic appear whoosh" | `Audio/Magic/Conjure/Place/` | Needs a key |
-| `Spell.Conjure.Dismiss` | Matter dissolving: reversed shimmer into silence | freesound.org, CC0 only, search "magic disappear reverse" | `Audio/Magic/Conjure/Dismiss/` | Needs a key |
-| `Spell.Levitate.Grab` | Air magic taking hold: quick rising whoosh | freesound.org, CC0 only, search "whoosh rising air" | `Audio/Magic/Levitate/Grab/` | Needs a key |
-| `Spell.Levitate.Loop` | Mono loop: suspended object, soft turbulent air hum | freesound.org, CC0 only, search "air hum wind tunnel soft" | `Audio/Magic/Levitate/Loop/` | Needs a key |
-| `Spell.Levitate.Release` | Air magic letting go: falling whoosh | freesound.org, CC0 only, search "whoosh falling air" | `Audio/Magic/Levitate/Release/` | Needs a key |
-| `Spell.Summon.Cast` | Great working begins: deep building swell, 1-2 s | freesound.org, CC0 only, search "magic spell charge deep" | `Audio/Magic/Summon/Cast/` | Needs a key |
-| `Spell.Summon.Impact` | A building arriving: heavy bass impact, timber and stone | freesound.org, CC0 only, search "heavy impact boom wood stone" | `Audio/Magic/Summon/Impact/` | Needs a key |
-| `Spell.Summon.Echo` | Distant echo of the impact rolling off far hills | freesound.org, CC0 only, search "distant explosion echo mountains" | `Audio/Magic/Summon/Echo/` | Needs a key |
-| `Spell.Blink.Depart` | Teleport out: sharp inward rush of air | freesound.org, CC0 only, search "teleport whoosh in" | `Audio/Magic/Blink/Depart/` | Needs a key |
-| `Spell.Blink.Arrive` | Teleport in: outward burst of displaced air | freesound.org, CC0 only, search "teleport whoosh out" | `Audio/Magic/Blink/Arrive/` | Needs a key |
-| `Spell.Fizzle` | Spell failing for lack of mana: sputter and fading breath | freesound.org, CC0 only, search "fizzle sputter extinguish" | `Audio/Magic/Fizzle/` | Needs a key |
-| `Puzzle.Mechanism` | Heavy stone turning on stone: short grinding rotation and a click | freesound.org, CC0 only, search "stone grind mechanism" | `Audio/Puzzle/Mechanism/` | Needs a key |
-| `Puzzle.Activate` | An old enchantment waking: soft resonant chime with a breath of air | freesound.org, CC0 only, search "magic chime shimmer" | `Audio/Puzzle/Activate/` | Needs a key |
-| `Puzzle.Fail` | An enchantment collapsing: falling tone guttering out into silence | freesound.org, CC0 only, search "magic fail dissipate" | `Audio/Puzzle/Fail/` | Needs a key |
-| `Puzzle.Solve` | A sealed place opening: deep stone release under a rising, warm harmonic swell | freesound.org, CC0 only, search "stone door open rumble" | `Audio/Puzzle/Solve/` | Needs a key |
-| `Music.Explore.Day` | Sparse medieval-fantasy exploration score, daytime | freesound.org, CC0 only, search "medieval fantasy ambient music loop" | `Audio/Music/ExploreDay/` | Needs a key |
-| `Music.Explore.Night` | Sparse medieval-fantasy exploration score, night | freesound.org, CC0 only, search "dark fantasy ambient music calm" | `Audio/Music/ExploreNight/` | Needs a key |
+| `Build.Settle.Stone` | Stone block set down: grinding scrape and deep thud | 4 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Build/SettleStone/` | Built by script |
+| `Weather.Wind.Light` | Stereo loop: light steady breeze, no gusts | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Weather/WindLight/` | Built by script |
+| `Weather.Wind.Strong` | Stereo loop: strong exposed mountain wind | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Weather/WindStrong/` | Built by script |
+| `Spell.Terraform.Cast` | Earth magic ignites: low stone groan with an airy swell | 4 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Terraform/Cast/` | Built by script |
+| `Spell.Terraform.Loop` | Mono loop: earth grinding and shifting, rock on rock | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Terraform/Loop/` | Built by script |
+| `Spell.Terraform.Rumble` | Mono loop: sub-bass tectonic rumble (30-80 Hz weighted) | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Terraform/Rumble/` | Built by script |
+| `Spell.Terraform.Release` | Residual: ground settling, pebbles and dust falling | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Terraform/Release/` | Built by script |
+| `Spell.Growth.Cast` | Nature magic ignites: breathy organic swell | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Growth/Cast/` | Built by script |
+| `Spell.Growth.Loop` | Mono loop: wood creaking as it grows, leaves unfurling | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Growth/Loop/` | Built by script |
+| `Spell.Growth.Release` | Residual: leaves settling, soft exhale | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Growth/Release/` | Built by script |
+| `Spell.Growth.Clear` | Vegetation withering away: dry crackle and rush | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Growth/Clear/` | Built by script |
+| `Spell.Conjure.Place` | Matter snapping into existence: short airy implosion | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Conjure/Place/` | Built by script |
+| `Spell.Conjure.Dismiss` | Matter dissolving: reversed shimmer into silence | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Conjure/Dismiss/` | Built by script |
+| `Spell.Levitate.Grab` | Air magic taking hold: quick rising whoosh | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Levitate/Grab/` | Built by script |
+| `Spell.Levitate.Loop` | Mono loop: suspended object, soft turbulent air hum | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Levitate/Loop/` | Built by script |
+| `Spell.Levitate.Release` | Air magic letting go: falling whoosh | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Levitate/Release/` | Built by script |
+| `Spell.Summon.Cast` | Great working begins: deep building swell, 1-2 s | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Summon/Cast/` | Built by script |
+| `Spell.Summon.Impact` | A building arriving: heavy bass impact, timber and stone | 4 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Summon/Impact/` | Built by script |
+| `Spell.Summon.Echo` | Distant echo of the impact rolling off far hills | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Summon/Echo/` | Built by script |
+| `Spell.Blink.Depart` | Teleport out: sharp inward rush of air | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Blink/Depart/` | Built by script |
+| `Spell.Blink.Arrive` | Teleport in: outward burst of displaced air | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Blink/Arrive/` | Built by script |
+| `Spell.Fizzle` | Spell failing for lack of mana: sputter and fading breath | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Magic/Fizzle/` | Built by script |
+| `Puzzle.Mechanism` | Heavy stone turning on stone: short grinding rotation and a click | 4 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Puzzle/Mechanism/` | Built by script |
+| `Puzzle.Activate` | An old enchantment waking: soft resonant chime with a breath of air | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Puzzle/Activate/` | Built by script |
+| `Puzzle.Fail` | An enchantment collapsing: falling tone guttering out into silence | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Puzzle/Fail/` | Built by script |
+| `Puzzle.Solve` | A sealed place opening: deep stone release under a rising, warm harmonic swell | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Puzzle/Solve/` | Built by script |
+| `Music.Explore.Day` | Sparse medieval-fantasy exploration score, daytime | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Music/ExploreDay/` | Built by script |
+| `Music.Explore.Night` | Sparse medieval-fantasy exploration score, night | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Music/ExploreNight/` | Built by script |
 
 ## Needs manual installation
 
