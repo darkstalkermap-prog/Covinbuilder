@@ -10,6 +10,7 @@ class AWWTerrain;
 class AWWVegetationManager;
 class AWWEnvironment;
 class AWWAudioDirector;
+class AWWPuzzleManager;
 class UWWSaveGame;
 struct FWWStructureDef;
 
@@ -35,6 +36,7 @@ public:
 	AWWVegetationManager* GetVegetation() const { return Vegetation; }
 	AWWEnvironment* GetEnvironment() const { return Environment; }
 	AWWAudioDirector* GetAudio() const { return Audio; }
+	AWWPuzzleManager* GetPuzzles() const { return Puzzles; }
 
 	EWWRuleset GetRuleset() const { return Ruleset; }
 	void CycleRuleset();
@@ -71,6 +73,7 @@ private:
 	UPROPERTY() TObjectPtr<AWWVegetationManager> Vegetation;
 	UPROPERTY() TObjectPtr<AWWEnvironment> Environment;
 	UPROPERTY() TObjectPtr<AWWAudioDirector> Audio;
+	UPROPERTY() TObjectPtr<AWWPuzzleManager> Puzzles;
 
 	/** Save loaded during InitGame, waiting for the wizard to spawn. */
 	UPROPERTY() TObjectPtr<UWWSaveGame> PendingSave;

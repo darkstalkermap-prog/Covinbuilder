@@ -18,6 +18,10 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
+#include "Building/WWBuildPiece.h"
+#include "Knowledge/WWKnowledgeComponent.h"
+#include "Puzzle/WWPuzzle.h"
+#include "Puzzle/WWPuzzleManager.h"
 #include "Magic/WWSpellbookComponent.h"
 #include "Magic/WWSpells.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -73,6 +77,7 @@ AWWWizardCharacter::AWWWizardCharacter()
 
 	Spellbook = CreateDefaultSubobject<UWWSpellbookComponent>(TEXT("Spellbook"));
 	Footsteps = CreateDefaultSubobject<UWWFootstepComponent>(TEXT("Footsteps"));
+	Knowledge = CreateDefaultSubobject<UWWKnowledgeComponent>(TEXT("Knowledge"));
 
 	CastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CastLight"));
 	CastLight->SetupAttachment(GetCapsuleComponent());
@@ -122,7 +127,7 @@ void AWWWizardCharacter::BeginPlay()
 	if (Body)
 	{
 		bHasBody = true;
-		GetMesh()->SetSkeletalMesh(Body);
+		GetMesh()->SetSkeletalMeshAsset(Body);
 		GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.f, -90.f, 0.f));
 		UClass* Anim = Cast<UClass>(WWAssets::LoadFirstExisting(UClass::StaticClass(), {
 			TEXT("/Game/ArcaneRealms/Characters/Wizard/ABP_Wizard.ABP_Wizard_C"),
@@ -167,6 +172,7 @@ void AWWWizardCharacter::BeginPlay()
 		Spellbook->LearnSpell(UWWSpell_Conjure::StaticClass());
 		Spellbook->LearnSpell(UWWSpell_Levitate::StaticClass());
 		Spellbook->LearnSpell(UWWSpell_SummonStructure::StaticClass());
+		Spellbook->LearnSpell(UWWSpell_Elements::StaticClass());
 	}
 
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -197,6 +203,7 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 	{
 		Blink(Context);
 	}
+	HandleMysteries(PC, Context);
 
 	bGlowThisFrame = false;
 	Spellbook->UpdateSelectedSpell(DeltaSeconds, Context);
@@ -210,9 +217,9 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 
 void AWWWizardCharacter::HandleLook(APlayerController* PC)
 {
-	float DeltaX = 0.f, DeltaY = 0.f;
+	double DeltaX = 0.0, DeltaY = 0.0;
 	PC->GetInputMouseDelta(DeltaX, DeltaY);
-	if (DeltaX == 0.f && DeltaY == 0.f)
+	if (DeltaX == 0.0 && DeltaY == 0.0)
 	{
 		return;
 	}
@@ -262,12 +269,32 @@ void AWWWizardCharacter::HandleMovement(APlayerController* PC)
 void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 {
 	static const FKey SpellKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
+	AWWGameMode* Mode = AWWGameMode::Get(this);
+	AWWPuzzleManager* Mysteries = Mode ? Mode->GetPuzzles() : nullptr;
+	const bool bRiddleOpen = Mysteries && Mysteries->GetOpenRiddle();
 	for (int32 I = 0; I < UE_ARRAY_COUNT(SpellKeys); ++I)
 	{
 		if (PC->WasInputKeyJustPressed(SpellKeys[I]))
 		{
-			Spellbook->SelectSpell(I);
+			// While a speaking stone is waiting, the number keys give the answer instead.
+			if (bRiddleOpen)
+			{
+				if (I < 4) { Mysteries->AnswerRiddle(I); }
+			}
+			else
+			{
+				Spellbook->SelectSpell(I);
+			}
 		}
+	}
+
+	// Grimoire and learning.
+	if (PC->WasInputKeyJustPressed(EKeys::J)) { Knowledge->ToggleGrimoire(); }
+	if (PC->WasInputKeyJustPressed(EKeys::K)) { Knowledge->CycleMode(); }
+	if (Knowledge->IsGrimoireOpen() && !(Mode && Mode->GetAudio() && Mode->GetAudio()->IsMixerOpen()))
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::Left)) { Knowledge->TurnPage(-1); }
+		if (PC->WasInputKeyJustPressed(EKeys::Right)) { Knowledge->TurnPage(1); }
 	}
 
 	if (PC->WasInputKeyJustPressed(EKeys::V))
@@ -424,4 +451,108 @@ void AWWWizardCharacter::KeepInsideWorld()
 		}
 		SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
 	}
+}
+
+// ------------------------------------------------------- Mysteries and study
+
+void AWWWizardCharacter::HandleMysteries(APlayerController* PC, const FWWSpellContext& Context)
+{
+	AWWPuzzleManager* Mysteries = Context.GameMode ? Context.GameMode->GetPuzzles() : nullptr;
+	AimPrompt.Reset();
+	if (!Mysteries)
+	{
+		return;
+	}
+
+	const bool bClose = Context.bHasAim && FVector::Dist(GetActorLocation(), Context.Aim.ImpactPoint) < 700.f;
+	AWWPuzzle* Aimed = bClose ? Cast<AWWPuzzle>(Context.Aim.GetActor()) : nullptr;
+	if (Aimed)
+	{
+		Aimed->MarkDiscovered();
+		AimPrompt = Aimed->GetPrompt(Context.Aim.GetComponent());
+	}
+
+	// Walking away from a speaking stone ends the conversation.
+	if (AWWPuzzle* Riddle = Mysteries->GetOpenRiddle())
+	{
+		if (FVector::Dist(GetActorLocation(), Riddle->GetActorLocation()) > 900.f || PC->WasInputKeyJustPressed(EKeys::R))
+		{
+			Mysteries->CloseRiddle();
+		}
+	}
+	else if (Aimed && PC->WasInputKeyJustPressed(EKeys::R))
+	{
+		Aimed->Interact(Context.Aim.GetComponent());
+	}
+
+	if (PC->WasInputKeyJustPressed(EKeys::H))
+	{
+		if (PC->IsInputKeyDown(EKeys::LeftShift))
+		{
+			Mysteries->ToggleHints();
+		}
+		else
+		{
+			Mysteries->GiveHint(GetActorLocation(), Context.ViewDirection);
+		}
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::B))
+	{
+		StudySurroundings(Context);
+	}
+}
+
+void AWWWizardCharacter::StudySurroundings(const FWWSpellContext& Context)
+{
+	// Observation: the wizard learns from what is actually in front of them.
+	static const FName FireplaceId(TEXT("Fireplace"));
+	static const FName LanternId(TEXT("Lantern"));
+	const bool bNear = Context.bHasAim && FVector::Dist(GetActorLocation(), Context.Aim.ImpactPoint) < 900.f;
+	AActor* Seen = bNear ? Context.Aim.GetActor() : nullptr;
+	const FVector Here = GetActorLocation();
+	const float Ground = Context.Terrain ? Context.Terrain->GetHeightAt(Here.X, Here.Y) : Here.Z;
+
+	FName Topic;
+	if (const AWWBuildPiece* Piece = Cast<AWWBuildPiece>(Seen))
+	{
+		if (Piece->GetDefId() == FireplaceId || Piece->GetDefId() == LanternId)
+		{
+			Topic = TEXT("Element.Fire");
+		}
+	}
+	else if (const AWWPuzzle* Mystery = Cast<AWWPuzzle>(Seen))
+	{
+		if (Mystery->GetKind() == EWWPuzzleKind::RuneDoor || Mystery->GetKind() == EWWPuzzleKind::Elemental)
+		{
+			Topic = TEXT("Rune.Numerals");
+		}
+	}
+	if (Topic.IsNone() && Context.Terrain)
+	{
+		const bool bWaterAhead = bNear && Seen == Context.Terrain && Context.Aim.ImpactPoint.Z < Context.Terrain->GetWaterLevel() + 5.f;
+		const bool bWading = Ground < Context.Terrain->GetWaterLevel();
+		if (bWaterAhead || bWading)
+		{
+			Topic = TEXT("Element.Water");
+		}
+		else if (Here.Z - Ground > 1500.f)
+		{
+			Topic = TEXT("Element.Air");
+		}
+		else if (bNear && Seen == Context.Terrain && Context.Terrain->GetSurfaceAt(Context.Aim.ImpactPoint.X, Context.Aim.ImpactPoint.Y) == EWWSurface::Rock)
+		{
+			Topic = TEXT("Element.Earth");
+		}
+	}
+
+	if (Topic.IsNone() || Knowledge->Knows(Topic))
+	{
+		if (Context.GameMode)
+		{
+			Context.GameMode->ShowMessage(Topic.IsNone() ? TEXT("You study what is before you, and find nothing you can put into words yet.")
+				: TEXT("You watch a while. It is as you already understood."), 4.f);
+		}
+		return;
+	}
+	Knowledge->Learn(Topic, WWKnowledge::Observation);
 }

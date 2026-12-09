@@ -81,6 +81,10 @@
     "Spell.Blink.Depart":      { "query": "teleport whoosh in", "max_s": 3 },
     "Spell.Blink.Arrive":      { "query": "teleport whoosh out", "max_s": 3 },
     "Spell.Fizzle":            { "query": "fizzle sputter extinguish", "max_s": 3 },
+    "Puzzle.Mechanism":        { "query": "stone grind mechanism", "max_s": 4 },
+    "Puzzle.Activate":         { "query": "magic chime shimmer", "max_s": 4 },
+    "Puzzle.Fail":             { "query": "magic fail dissipate", "max_s": 4 },
+    "Puzzle.Solve":            { "query": "stone door open rumble", "max_s": 8 },
     "Music.Explore.Day":       { "query": "medieval fantasy ambient music loop", "min_s": 60, "max_s": 600 },
     "Music.Explore.Night":     { "query": "dark fantasy ambient music calm", "min_s": 60, "max_s": 600 }
   },

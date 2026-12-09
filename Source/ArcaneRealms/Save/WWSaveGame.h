@@ -3,6 +3,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
+#include "Knowledge/WWKnowledgeComponent.h"
+#include "Puzzle/WWPuzzleTypes.h"
 #include "World/WWVegetationManager.h"
 #include "WWSaveGame.generated.h"
 
@@ -37,6 +39,14 @@ public:
 	UPROPERTY() TArray<FWWPlant> Plants;
 	UPROPERTY() TArray<FWWSavedPiece> Pieces;
 	UPROPERTY() float TimeOfDay = 9.5f;
+
+	// Mysteries. bHasPuzzles is false in saves made before they existed.
+	UPROPERTY() bool bHasPuzzles = false;
+	UPROPERTY() TArray<FWWPuzzleSave> Puzzles;
+	UPROPERTY() bool bHintsEnabled = true;
+
+	// What the wizard understands
+	UPROPERTY() FWWGrimoireSave Grimoire;
 
 	// Wizard
 	UPROPERTY() FVector PlayerLocation = FVector::ZeroVector;

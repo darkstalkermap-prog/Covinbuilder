@@ -9,8 +9,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Knowledge/WWKnowledgeComponent.h"
 #include "Magic/WWSpellbookComponent.h"
 #include "Player/WWWizardCharacter.h"
+#include "Puzzle/WWPuzzleManager.h"
 #include "Save/WWSaveGame.h"
 #include "UI/WWHUD.h"
 #include "World/WWEnvironment.h"
@@ -49,6 +51,8 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Vegetation->Initialize(Terrain);
 	Audio = World->SpawnActor<AWWAudioDirector>(AWWAudioDirector::StaticClass(), FTransform::Identity, Params);
 	Audio->Initialize(this);
+	Puzzles = World->SpawnActor<AWWPuzzleManager>(AWWPuzzleManager::StaticClass(), FTransform::Identity, Params);
+	Puzzles->Initialize(Terrain, Vegetation);
 
 	UWWSaveGame* Save = bAutoLoadOnStart ? ReadSaveSlot() : nullptr;
 	if (Save)
@@ -110,6 +114,7 @@ FTransform AWWGameMode::GetDefaultStartTransform() const
 
 void AWWGameMode::GenerateFreshWorld(int32 Seed)
 {
+	Puzzles->ClearAll();
 	DestroyAllPieces();
 	Terrain->GenerateFromSeed(Seed);
 	Vegetation->GenerateInitial(Seed);
@@ -120,6 +125,7 @@ void AWWGameMode::GenerateFreshWorld(int32 Seed)
 	{
 		SummonStructure(Structures[0], FVector(0.f, 1500.f, 0.f), 0.f);
 	}
+	Puzzles->GenerateInitial(Seed);
 	UE_LOG(LogArcane, Log, TEXT("Generated world from seed %d: %d plants."), Seed, Vegetation->GetPlantCount());
 }
 
@@ -197,7 +203,8 @@ bool AWWGameMode::SaveWorld()
 
 	for (TActorIterator<AWWBuildPiece> It(GetWorld()); It; ++It)
 	{
-		if (It->IsGhost() || It->IsActorBeingDestroyed())
+		// Pieces that belong to a mystery are saved with it.
+		if (It->IsGhost() || It->IsActorBeingDestroyed() || AWWPuzzleManager::IsPuzzlePiece(*It))
 		{
 			continue;
 		}
@@ -206,6 +213,10 @@ bool AWWGameMode::SaveWorld()
 		Saved.Transform = It->GetActorTransform();
 		Saved.Colors = It->GetColors();
 	}
+
+	Save->bHasPuzzles = true;
+	Puzzles->Capture(Save->Puzzles);
+	Save->bHintsEnabled = Puzzles->AreHintsEnabled();
 
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
@@ -216,6 +227,7 @@ bool AWWGameMode::SaveWorld()
 			Save->bFlying = Wizard->GetCharacterMovement()->IsFlying();
 			Save->Mana = Wizard->GetSpellbook()->GetMana();
 			Save->SelectedSpell = Wizard->GetSpellbook()->GetSelectedIndex();
+			Wizard->GetKnowledge()->Capture(Save->Grimoire);
 		}
 	}
 
@@ -258,6 +270,7 @@ void AWWGameMode::NewWorld()
 
 void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 {
+	Puzzles->ClearAll();
 	DestroyAllPieces();
 
 	if (!Terrain->LoadHeights(Save->Seed, Save->Resolution, Save->CellSize, Save->Heights))
@@ -275,6 +288,17 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 			Piece->SetColors(Saved.Colors);
 		}
 	}
+
+	if (Save->bHasPuzzles)
+	{
+		Puzzles->Restore(Save->Puzzles);
+	}
+	else
+	{
+		// A world saved before mysteries existed gets them now.
+		Puzzles->GenerateInitial(Save->Seed);
+	}
+	Puzzles->SetHintsEnabled(Save->bHintsEnabled);
 }
 
 void AWWGameMode::ApplySaveToPlayer(const UWWSaveGame* Save)
@@ -290,6 +314,7 @@ void AWWGameMode::ApplySaveToPlayer(const UWWSaveGame* Save)
 	Wizard->GetCharacterMovement()->SetMovementMode(Save->bFlying ? MOVE_Flying : MOVE_Falling);
 	Wizard->GetSpellbook()->SetMana(Save->Mana);
 	Wizard->GetSpellbook()->SelectSpell(Save->SelectedSpell);
+	Wizard->GetKnowledge()->Restore(Save->Grimoire);
 }
 
 // --------------------------------------------------------------------- Notices

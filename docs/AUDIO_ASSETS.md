@@ -84,6 +84,10 @@ in a game before a Steam release.
 | `Spell.Blink.Depart` | `Magic/Blink/Depart/` | 5 | one-shot, mono, positional | Teleport out: sharp inward rush of air |
 | `Spell.Blink.Arrive` | `Magic/Blink/Arrive/` | 5 | one-shot, mono, positional | Teleport in: outward burst of displaced air |
 | `Spell.Fizzle` | `Magic/Fizzle/` | 5 | one-shot, mono, positional | Spell failing for lack of mana: sputter and fading breath |
+| `Puzzle.Activate` | `Puzzle/Activate/` | 4 | one-shot, mono, positional | An old enchantment waking: soft resonant chime with a breath of air |
+| `Puzzle.Fail` | `Puzzle/Fail/` | 3 | one-shot, mono, positional | An enchantment collapsing: falling tone guttering out into silence |
+| `Puzzle.Solve` | `Puzzle/Solve/` | 3 | one-shot, mono, positional | A sealed place opening: deep stone release under a rising, warm harmonic swell |
+| `Puzzle.Mechanism` (Environment channel) | `Puzzle/Mechanism/` | 5 | one-shot, mono, positional | Heavy stone turning on stone: short grinding rotation and a click |
 
 ### Music channel
 
@@ -92,7 +96,9 @@ in a game before a Steam release.
 | `Music.Explore.Day` | `Music/ExploreDay/` | 1 | loop, stereo, 2D | Sparse medieval-fantasy exploration score, daytime |
 | `Music.Explore.Night` | `Music/ExploreNight/` | 1 | loop, stereo, 2D | Sparse medieval-fantasy exploration score, night |
 
-Total: 47 events, 194 files recommended.
+Total: 51 events, 209 files recommended. Six events already have files in the repository; the rest are listed with
+their sources in [`ASSET_REGISTRY.md`](ASSET_REGISTRY.md). WAV files can also be dropped into `SourceAssets/Audio/<Folder>/`
+or `BundledAssets/Audio/<Folder>/` and are imported the next time the editor starts.
 
 ## Not yet in the game
 

@@ -251,7 +251,7 @@ void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
 		}
 	}
 
-	Chunks[ChunkIndex]->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, Tangents, true);
+	Chunks[ChunkIndex]->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, Tangents, true, !bLayerWeights);
 }
 
 void AWWTerrain::UpdateWater()

@@ -89,6 +89,7 @@ void AWWEnvironment::ApplySun()
 	Sun->SetWorldRotation((-ToSun).Rotation());
 	Moon->SetWorldRotation(ToSun.Rotation());
 
-	Sun->SetIntensity(10.f * FMath::SmoothStep(-0.06f, 0.10f, ToSun.Z));
-	Moon->SetIntensity(0.25f * FMath::SmoothStep(-0.06f, 0.10f, -ToSun.Z));
+	const float SunHeight = static_cast<float>(ToSun.Z);
+	Sun->SetIntensity(10.f * FMath::SmoothStep(-0.06f, 0.10f, SunHeight));
+	Moon->SetIntensity(0.25f * FMath::SmoothStep(-0.06f, 0.10f, -SunHeight));
 }

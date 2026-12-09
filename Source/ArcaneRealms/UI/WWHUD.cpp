@@ -9,7 +9,10 @@
 #include "Game/WWGameMode.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Magic/WWSpellbookComponent.h"
+#include "Knowledge/WWKnowledgeComponent.h"
 #include "Player/WWWizardCharacter.h"
+#include "Puzzle/WWPuzzle.h"
+#include "Puzzle/WWPuzzleManager.h"
 #include "World/WWEnvironment.h"
 
 namespace
@@ -78,7 +81,9 @@ void AWWHUD::DrawHUD()
 	static const TCHAR* Controls[] = {
 		TEXT("WASD move   Shift sprint   Space jump"),
 		TEXT("F fly (Space / Ctrl up, down)   X blink"),
-		TEXT("V first / third person   1-5 spells"),
+		TEXT("V first / third person   1-6 spells"),
+		TEXT("R interact   B study   J grimoire   K learning mode"),
+		TEXT("H hint   Shift+H hints on / off"),
 		TEXT("T +1 hour   [ ] time speed   M game mode"),
 		TEXT("O sound mixer   F5 save   F6 load   F7 new world"),
 	};
@@ -101,6 +106,20 @@ void AWWHUD::DrawHUD()
 	if (GameMode && GameMode->GetActiveMessage(Message))
 	{
 		DrawCentered(Message, CX, H * 0.16f, GHudGold, UI * 1.25f);
+	}
+
+	// What the interact key would do, just under the crosshair.
+	if (Wizard && !Wizard->GetAimPrompt().IsEmpty())
+	{
+		DrawCentered(Wizard->GetAimPrompt(), CX, CY + 26.f * UI, GHudText, UI * 1.1f);
+	}
+	if (GameMode && GameMode->GetPuzzles() && GameMode->GetPuzzles()->GetOpenRiddle())
+	{
+		DrawRiddle(GameMode->GetPuzzles()->GetOpenRiddle(), UI);
+	}
+	if (Wizard && Wizard->GetKnowledge()->IsGrimoireOpen())
+	{
+		DrawGrimoire(Wizard->GetKnowledge(), UI);
 	}
 
 	// Spellbook, bottom centre.
@@ -182,4 +201,93 @@ void AWWHUD::DrawMixer(float Right, float Top)
 			? FString::Printf(TEXT("All %d sound events have audio installed."), Total)
 			: FString::Printf(TEXT("%d of %d sound events have audio. See docs/AUDIO_ASSETS.md"), Installed, Total),
 		Left + 12.f * UI, InfoY + RowH * 0.9f, Installed >= Total ? GHudDim : FLinearColor(1.f, 0.55f, 0.35f), UI * 0.9f);
+}
+
+float AWWHUD::DrawWrapped(const FString& Text, float X, float Y, float MaxWidth, const FLinearColor& TextColor, float Scale)
+{
+	TArray<FString> Words;
+	Text.ParseIntoArray(Words, TEXT(" "), false);
+	FString Line;
+	float LineHeight = 16.f * Scale;
+	auto Flush = [&]()
+	{
+		if (!Line.IsEmpty())
+		{
+			DrawLabel(Line, X, Y, TextColor, Scale);
+			Y += LineHeight;
+			Line.Reset();
+		}
+	};
+	for (const FString& Word : Words)
+	{
+		const FString Candidate = Line.IsEmpty() ? Word : Line + TEXT(" ") + Word;
+		float Width = 0.f, Height = 0.f;
+		GetTextSize(Candidate, Width, Height, GEngine->GetSmallFont(), Scale);
+		LineHeight = FMath::Max(LineHeight, Height + 2.f);
+		if (Width > MaxWidth && !Line.IsEmpty())
+		{
+			Flush();
+			// Keep the indent of a wrapped entry.
+			Line = (Text.StartsWith(TEXT("   ")) ? TEXT("   ") : TEXT("")) + Word;
+		}
+		else
+		{
+			Line = Candidate;
+		}
+	}
+	Flush();
+	return Y;
+}
+
+void AWWHUD::DrawRiddle(const AWWPuzzle* Stone, float UI)
+{
+	const FWWRiddle* Riddle = Stone ? Stone->GetRiddle() : nullptr;
+	if (!Riddle)
+	{
+		return;
+	}
+	const float PanelW = FMath::Min(Canvas->ClipX - 80.f, 760.f * UI);
+	const float Left = (Canvas->ClipX - PanelW) * 0.5f, Top = Canvas->ClipY * 0.24f;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.78f), Left, Top, PanelW, 230.f * UI);
+	float Y = Top + 14.f * UI;
+	DrawLabel(TEXT("THE STONE SPEAKS"), Left + 18.f * UI, Y, GHudGold, UI);
+	Y = DrawWrapped(Riddle->Question, Left + 18.f * UI, Y + 26.f * UI, PanelW - 36.f * UI, GHudText, UI * 1.15f) + 12.f * UI;
+	TArray<FString> Options;
+	Stone->GetRiddleOptions(Options);
+	for (int32 I = 0; I < Options.Num(); ++I)
+	{
+		DrawLabel(FString::Printf(TEXT("[%d]  %s"), I + 1, *Options[I]), Left + 34.f * UI, Y, GHudText, UI * 1.1f);
+		Y += 24.f * UI;
+	}
+	DrawLabel(TEXT("[R] or walk away to leave it unanswered"), Left + 18.f * UI, Y + 6.f * UI, GHudDim, UI * 0.9f);
+}
+
+void AWWHUD::DrawGrimoire(const UWWKnowledgeComponent* Knowledge, float UI)
+{
+	FString Title;
+	TArray<FString> Lines;
+	int32 Chapter = 0, NumChapters = 0;
+	Knowledge->GetOpenChapter(Title, Lines, Chapter, NumChapters);
+
+	const float PanelW = FMath::Min(Canvas->ClipX * 0.42f, 720.f * UI), PanelH = Canvas->ClipY * 0.62f;
+	const float Left = 20.f, Top = Canvas->ClipY * 0.14f;
+	DrawRect(FLinearColor(0.035f, 0.025f, 0.015f, 0.88f), Left, Top, PanelW, PanelH);
+	float Y = Top + 12.f * UI;
+	DrawLabel(TEXT("GRIMOIRE"), Left + 16.f * UI, Y, GHudGold, UI);
+	DrawLabel(Title, Left + 16.f * UI, Y + 22.f * UI, GHudText, UI * 1.25f);
+	Y += 56.f * UI;
+	for (const FString& Line : Lines)
+	{
+		if (Y > Top + PanelH - 60.f * UI)
+		{
+			DrawLabel(TEXT("..."), Left + 16.f * UI, Y, GHudDim, UI);
+			break;
+		}
+		const bool bBody = Line.StartsWith(TEXT("   "));
+		Y = DrawWrapped(Line, Left + 16.f * UI, Y, PanelW - 32.f * UI, bBody ? GHudDim : GHudText, bBody ? UI * 0.95f : UI * 1.05f) + (bBody ? 8.f * UI : 2.f * UI);
+	}
+	// Which chapter is open, without any count of what remains unknown.
+	const FString Footer = NumChapters > 1 ? TEXT("Left / Right turn to another chapter     [J] close") : TEXT("[J] close");
+	DrawLabel(Footer, Left + 16.f * UI, Top + PanelH - 44.f * UI, GHudDim, UI * 0.9f);
+	DrawLabel(FString::Printf(TEXT("Learning: %s   [K] change"), UWWKnowledgeComponent::ModeName(Knowledge->GetMode())), Left + 16.f * UI, Top + PanelH - 24.f * UI, GHudDim, UI * 0.9f);
 }

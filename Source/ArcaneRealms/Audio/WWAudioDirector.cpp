@@ -1,5 +1,6 @@
 // Arcane Realms: The Worldweaver
 #include "Audio/WWAudioDirector.h"
+#include "GameFramework/Pawn.h"
 
 #include "ArcaneRealms.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -87,6 +88,12 @@ namespace
 		{ TEXT("Spell.Blink.Depart"),      TEXT("Magic/Blink/Depart"),      Mag, false, true, 200.f, 6000.f,  0.80f, 0.05f, 0.10f, 0.f,  5, TEXT("Teleport out: sharp inward rush of air") },
 		{ TEXT("Spell.Blink.Arrive"),      TEXT("Magic/Blink/Arrive"),      Mag, false, true, 200.f, 6000.f,  0.80f, 0.05f, 0.10f, 0.f,  5, TEXT("Teleport in: outward burst of displaced air") },
 		{ TEXT("Spell.Fizzle"),            TEXT("Magic/Fizzle"),            Mag, false, true, 100.f, 3000.f,  0.60f, 0.06f, 0.10f, 0.f,  5, TEXT("Spell failing for lack of mana: sputter and fading breath") },
+
+		// --- Mysteries.
+		{ TEXT("Puzzle.Mechanism"), TEXT("Puzzle/Mechanism"), Env, false, true, 150.f, 4000.f, 0.80f, 0.05f, 0.12f, 0.f, 5, TEXT("Heavy stone turning on stone: short grinding rotation and a click") },
+		{ TEXT("Puzzle.Activate"),  TEXT("Puzzle/Activate"),  Mag, false, true, 200.f, 5000.f, 0.75f, 0.04f, 0.10f, 0.f, 4, TEXT("An old enchantment waking: soft resonant chime with a breath of air") },
+		{ TEXT("Puzzle.Fail"),      TEXT("Puzzle/Fail"),      Mag, false, true, 200.f, 4000.f, 0.65f, 0.04f, 0.10f, 0.f, 3, TEXT("An enchantment collapsing: falling tone guttering out into silence") },
+		{ TEXT("Puzzle.Solve"),     TEXT("Puzzle/Solve"),     Mag, false, true, 400.f, 12000.f, 0.90f, 0.02f, 0.05f, 0.f, 3, TEXT("A sealed place opening: deep stone release under a rising, warm harmonic swell") },
 
 		// --- Music: seamless stereo loops, 2 minutes or longer.
 		{ TEXT("Music.Explore.Day"),   TEXT("Music/ExploreDay"),   Mus, true, false, 0.f, 0.f, 0.40f, 0.f, 0.f, 6.f, 1, TEXT("Sparse medieval-fantasy exploration score, daytime") },
@@ -516,7 +523,8 @@ void AWWAudioDirector::UpdateAmbience(const FVector& Listener)
 	const float Meadow = WWCore::MeadowMask(Listener.X * 0.01f, Listener.Y * 0.01f);
 	const float Ground = Terrain ? Terrain->GetHeightAt(Listener.X, Listener.Y) : 0.f;
 	// Exposure rises with altitude and with height above the ground (flying).
-	const float Exposure = FMath::Max(FMath::SmoothStep(3000.f, 9000.f, Listener.Z), FMath::SmoothStep(1500.f, 8000.f, Listener.Z - Ground));
+	const float ListenerZ = static_cast<float>(Listener.Z);
+	const float Exposure = FMath::Max(FMath::SmoothStep(3000.f, 9000.f, ListenerZ), FMath::SmoothStep(1500.f, 8000.f, ListenerZ - Ground));
 	ForestWeight = (1.f - Meadow) * (1.f - Exposure);
 	const float MeadowWeight = Meadow * (1.f - Exposure);
 

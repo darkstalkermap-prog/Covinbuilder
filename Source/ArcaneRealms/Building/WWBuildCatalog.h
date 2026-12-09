@@ -6,6 +6,7 @@
 #include "Game/WWTypes.h"
 
 class AWWBuildPiece;
+class UWorld;
 
 /**
  * The catalogue of everything that can be conjured: structural pieces,

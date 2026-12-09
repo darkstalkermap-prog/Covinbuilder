@@ -3,12 +3,21 @@
 An open-world wizard life simulator and world-building sandbox for Windows PC, built in Unreal Engine 5 (C++).
 You live in the world as a wizard, and you are also the one who shapes it.
 
-This repository (Covinbuilder) holds the game project. It is at **prototype 0.1**: a small playable slice that
-proves the core loop of walking the land, reshaping it, growing it and building on it.
+This repository (Covinbuilder) holds the game project. It is at **prototype 0.2**: a small playable slice that
+proves the core loop of walking the land, reshaping it, growing it, building on it, and uncovering what the
+people before you left behind.
 
-> **Build status.** The Unreal C++ in this repository was written without access to an Unreal Engine install, so
-> it **has not yet been compiled or run in the engine**. Expect to fix a small number of compile errors on first
-> build. The engine-independent world-generation and terrain-sculpting core *is* tested (see [Tests](#tests)).
+> You are not rewarded for following a path. You are empowered to create your own.
+
+There are no levels, experience points, classes, skill trees or required quests. What your wizard can do
+follows from what they understand. See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md) and
+[`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+> **Build status.** The Unreal C++ and the editor Python in this repository were written without access to an
+> Unreal Engine install, so they **have not yet been compiled or run in the engine**. Expect compile errors on
+> the first build; send me the compiler output and I will fix them. What *is* tested, with a plain compiler, is
+> the engine-independent core: world generation, terrain sculpting, puzzle generation and solving, and the
+> knowledge rules (see [Tests](#tests)).
 
 ## What is in the prototype
 
@@ -23,6 +32,8 @@ proves the core loop of walking the land, reshaping it, growing it and building 
 | Levitate | Pick up anything built, carry, rotate, resize, set down |
 | Summon Structure | Summon a complete furnished cottage or herb garden; the ground levels itself; every piece stays editable |
 | Save / load | Terrain edits, every plant, every piece, time of day and the wizard persist; the world auto-loads on start |
+| Mysteries | Thirteen optional puzzles per world, five kinds: rune vaults (number sequences in an old numeral script), elemental circles, scattered rune blocks moved by levitation, speaking stones with riddles, halls of mirrors. Generated from a seed and checked to be solvable; four difficulties; hints you can turn off; progress saved |
+| Knowledge | No levels or XP. Elements and lore are learned by observing the world, experimenting, solving mysteries or being taught, and are recorded in a grimoire. Practice improves efficiency only up to what you understand |
 | Game modes | God Mode (unlimited mana), Wizard Life, Survival, Peaceful. Only mana rules differ so far |
 | Audio | 3D positional playback, occlusion through walls, dynamic reverb, surface footsteps, layered ambience, per-spell sounds, 6-channel mixer. **Needs audio files, see below** |
 
@@ -39,7 +50,9 @@ that supports DirectX 12.
 4. On first launch the editor runs `Content/Python/init_unreal.py`, which creates four small materials in
    `Content/ArcaneRealms/Materials/`. If the in-game HUD says materials are missing, run it by hand:
    **Tools > Execute Python Script**, pick that file.
-5. Press **Play**. The editor viewport itself is empty by design: the world is generated when the game starts.
+5. For realistic ground, building surfaces, trees and rocks, follow [Realistic assets](#realistic-assets) below.
+   The game runs without this step, using plain stand-in shapes.
+6. Press **Play**. The editor viewport itself is empty by design: the world is generated when the game starts.
    Click the viewport once to capture the mouse.
 
 Plugins used (all ship with the engine, already enabled in the `.uproject`): Procedural Mesh Component,
@@ -54,26 +67,62 @@ Python Editor Script Plugin, Editor Scripting Utilities.
 | F | Toggle flight (Space up, Ctrl down, Shift fast) |
 | X | Blink to where you are looking |
 | V | First / third person |
-| 1 to 5 | Select spell: Shape the Land, Verdant Growth, Conjure, Levitate, Summon Structure |
+| 1 to 6 | Select spell: Shape the Land, Verdant Growth, Conjure, Levitate, Summon Structure, Elements |
+| R | Interact with a puzzle part (turn a pillar or mirror, listen to a speaking stone) |
+| B | Study what is in front of you (a hearth, water, bare rock, the high air, old carvings) |
+| J, then Left / Right | Open the grimoire, turn chapters |
+| K | Learning mode: Natural discovery, Guided, Creative |
+| H / Shift+H | Ask the journal for a hint / turn hints on or off |
 | LMB / RMB | Cast / secondary cast (reverse, clear, dismiss) |
 | Mouse wheel | Brush radius, piece selection, or hold distance |
 | Tab / Shift+Tab | Next / previous spell mode or piece |
 | Q E / Z C | Rotate / resize |
 | G | Toggle snapping (Conjure) |
-| MMB | Recolour the aimed piece (Conjure) |
+| MMB | Recolour the aimed piece (Conjure); weave two elements together (Elements) |
 | T, `[` `]` | Advance one hour, slow / speed time |
 | M | Cycle game mode |
 | O, then arrows | Sound mixer |
 | F5 / F6 / F7 | Save / load / new world |
 
+## Realistic assets
+
+The repository does not contain large art files. One script downloads them and the editor imports them.
+
+1. Install Python 3 if you do not have it, then in the project folder run:
+
+   ```bash
+   python Tools/fetch_assets.py
+   ```
+
+   This downloads about 850 MB of scanned textures and 3D models from Poly Haven (all CC0, free for commercial
+   use) into `SourceAssets/`. Add `--skip-large` to leave out the 0.5 GB fir tree, or `--resolution 4k` for
+   sharper textures.
+2. Open the project in the editor. On start it imports everything in `SourceAssets/` and `BundledAssets/`,
+   builds the terrain and surface materials, and turns on Nanite for the meshes. The result is written to
+   `Saved/ArcaneRealms/import_report.txt`.
+3. For an animated human body: in the Content Browser choose **Add > Add Feature or Content Pack > Third
+   Person > Add to Project**. The wizard uses the mannequin and its animations automatically.
+4. Press **Play**. Terrain, cottage surfaces, trees, plants, rocks and the wizard switch to the imported
+   assets with no further setup.
+
+Optional: `python Tools/fetch_assets.py --freesound-key YOUR_KEY` also downloads CC0 sounds for the events that
+have none (a free key comes from freesound.org > API). The results are the top search hits, not hand-picked.
+
+[`docs/ASSET_REGISTRY.md`](docs/ASSET_REGISTRY.md) lists every asset: source, licence, where it installs and
+its status, including the items that have to be added by hand (MetaHuman, robes, Niagara effects, a medieval
+building kit) with links and steps.
+
+The download script was run and checked. The import script and the code that uses the imported assets have
+not been run in Unreal Engine.
+
 ## Audio
 
-The audio system is implemented, but **the repository contains no recordings**, so the game is silent until
-you add them. That is deliberate: realistic audio has to be recorded and licensed, and the game plays nothing
-rather than falling back to synthetic tones.
+The audio system is implemented. The repository includes 30 short CC0 foley recordings (footsteps on grass,
+snow, wood and stone, landings, timber impacts) that I converted but could not listen to; every other event is
+silent until files are added. The game plays nothing rather than falling back to synthetic tones.
 
 [`docs/AUDIO_ASSETS.md`](docs/AUDIO_ASSETS.md) lists every sound event, the exact folder its files go in, how
-many variations are wanted and what each recording should be (47 events, 194 files). Drop WAV files into those
+many variations are wanted and what each recording should be (51 events, 209 files). Drop WAV files into those
 folders and they are picked up automatically, with no wiring.
 
 What the system does once files exist:
@@ -104,34 +153,39 @@ engine version; without one the engine uses standard panning.
 
 ## What needs external assets or manual work
 
-The prototype runs with no imported assets, which means it is **not photorealistic yet**. Everything visual
-below is a functional stand-in built from generated geometry and engine basic shapes.
+Without the steps in [Realistic assets](#realistic-assets) everything visual is a stand-in built from generated
+geometry and engine basic shapes. With them, the rows marked *fetched* are replaced automatically.
 
 | Stand-in today | Replace with |
 |---|---|
-| Wizard made of a cone, sphere and cylinders, no animation | MetaHuman or a rigged character, animation set, cloth |
-| Trees as cylinders with cone or sphere canopies | Nanite foliage (for example Megascans trees), PCG scattering, wind |
-| Terrain coloured per vertex, no textures | Layered landscape material with scanned surfaces and displacement |
+| Wizard made of a cone, sphere and cylinders, no animation | Third Person mannequin (auto-detected once added); MetaHuman and robes by hand |
+| Trees as cylinders with cone or sphere canopies | *Fetched*: scanned trees, shrubs, ferns, flowers and boulders with Nanite. Wind and PCG scattering to do |
+| Terrain coloured per vertex, no textures | *Fetched*: five scanned ground layers blended by slope, height and shoreline |
 | Flat translucent water plane | The engine Water plugin or a custom water shader with flow, foam and caustics |
-| Building pieces as flat-shaded coloured prisms | Modular medieval kit meshes and materials |
+| Building pieces as flat-shaded coloured prisms | *Fetched*: scanned plaster, timber, plank, stone, slate and iron surfaces on the generated geometry. Sculpted kit meshes by hand |
+| Puzzle parts (pillars, pedestals, mirrors, standing stones) built from basic shapes | Scanned stone surface is *fetched*; sculpted meshes by hand |
 | Brush rings and box outlines drawn with debug lines (hidden in Shipping builds) | Niagara spell effects and decals |
 | Canvas text HUD | UMG widgets, spell wheel, inventory and build menus |
-| No sound files | See `docs/AUDIO_ASSETS.md` |
+| Sound files for 6 of 51 events | See `docs/AUDIO_ASSETS.md` and `docs/ASSET_REGISTRY.md` |
 
 Other known limits: one fixed-size world on the engine's empty map (no World Partition yet); the water is a
 single level, so rivers do not flow downhill; the terrain is a procedural mesh rather than a Nanite landscape,
 which limits Lumen quality; input is polled from fixed keys (no rebinding yet); character creation, familiars,
-inventory, crafting, NPCs and weather are not started.
+inventory, crafting, NPCs and weather are not started; the grimoire is read-only (typing your own notes and
+drawings needs the UMG interface planned for phase 3).
 
 ## Architecture
 
 ```
 Source/ArcaneRealms/
-  Core/       Engine-independent C++ (noise, heightfield, brushes). Unit tested without Unreal.
+  Core/       Engine-independent C++ (noise, heightfield, brushes, puzzle generation, knowledge rules and
+              catalogue). Unit tested without Unreal.
+  Knowledge/  The wizard's understanding and grimoire: what is known, how it was learned, mastery
+  Puzzle/     Puzzle actor (five kinds built from parts), puzzle manager (placement, rewards, riddles, hints)
   Game/       Game mode (world bootstrap, save/load), shared types, asset access
   World/      Terrain (chunked, editable), vegetation (instanced, growing), sky and time
   Building/   Piece and structure catalogue, placed-piece actor with generated mesh and collision
-  Magic/      Spell base class, spellbook (mana, selection), the five starting spells
+  Magic/      Spell base class, spellbook (mana, selection), the six starting spells
   Audio/      Audio director (events, mix, ambience, reverb), footsteps
   Player/     Wizard character, camera, input
   UI/         HUD
@@ -151,30 +205,27 @@ Design choices that matter for extending it:
 
 ## Tests
 
-The world-generation and sculpting core has no Unreal dependency and is tested with a plain compiler:
+The rules of the game that do not depend on Unreal are kept in `Source/ArcaneRealms/Core/` and tested with a plain compiler:
 
 ```bash
 ./Tests/Core/run_tests.sh
 ```
 
-It covers determinism, the world layout (dry spawn and cottage site, submerged river and lake, mountain rim),
-every brush, border safety and height clamping. These pass. Nothing that depends on the engine (rendering,
-collision, input, audio, save files) has been run.
+- **World**: determinism, the layout (dry spawn and cottage site, submerged river and lake, mountain rim),
+  every brush, border safety and height clamping.
+- **Puzzles**: every rune sequence generated across 12,000 seeds has exactly one answer under the known rules
+  and fits its dials; every light grid across 6,000 seeds starts unsolved and has a solution found by
+  exhaustive search; beams always terminate; element orders are valid.
+- **Knowledge**: the real catalogue has no duplicate ids, missing or circular prerequisites, and nothing that
+  can be learned in only one way; practice cannot push mastery past what understanding allows; experiments
+  give the same result in either order.
+
+These pass. Nothing that depends on the engine (rendering, collision, input, audio, save files, the puzzle
+actors, the grimoire screen) has been run.
 
 ## Roadmap
 
-| Phase | Scope | State |
-|---|---|---|
-| 1 | Realistic world, wizard character and movement | Movement, terrain, sky done. Realistic art and character not started |
-| 2 | Magic, spellcasting and environmental interaction | Five spells across Earth, Nature, Creation, Air, plus blink. Seven schools to go |
-| 3 | Resource gathering, inventory and crafting | Not started |
-| 4 | Building, decorating and terrain manipulation | Core done. Needs real meshes, menus, doors, interiors, underground |
-| 5 | Gardening, alchemy and magical creatures | Not started (vegetation growth simulation exists) |
-| 6 | NPCs, relationships and family life | Not started |
-| 7 | Villages, economies and civilizations | Not started |
-| 8 | Procedural world expansion | Seeded generation exists. World Partition and streaming to do |
-| 9 | Advanced graphics, sound and optimization | Audio system done, awaiting assets. Graphics pass to do |
-| 10 | Playtesting and game distribution | Not started |
+The full plan, including the puzzle and knowledge systems, is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-Recommended next step: compile and play the prototype, fix what the first build turns up, then bring in a
-character, a foliage set and a landscape material so phase 1 looks the way it should before the systems grow.
+Next step: build the project in Unreal Engine 5.5 and send back the compiler output and what you see on Play.
+Phase 3 (gathering, inventory, crafting) starts once this foundation is confirmed to build and run.

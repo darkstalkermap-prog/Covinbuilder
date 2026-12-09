@@ -249,6 +249,16 @@ namespace
 			Out.Add(D);
 		}
 
+		{
+			// Carried to its ring in the "scattered runes" mysteries; also free to build with.
+			FWWPieceDef D = Make(TEXT("RuneBlock"), TEXT("Rune Block"), TEXT("Furniture"), Stone, Stone, FLinearColor(0.35f, 0.85f, 1.f));
+			D.Box(FVector(0.f, 0.f, 40.f), FVector(80.f, 80.f, 80.f));
+			D.Box(FVector(0.f, 0.f, 40.f), FVector(82.f, 82.f, 10.f), WWBuildSlot::Accent);
+			D.Box(FVector(0.f, 0.f, 81.f), FVector(40.f, 40.f, 3.f), WWBuildSlot::Accent);
+			D.Emissive[WWBuildSlot::Accent] = 4.f;
+			Out.Add(D);
+		}
+
 		// ---------------------------------------------------------------- Garden
 		{
 			FWWPieceDef D = Make(TEXT("Lantern"), TEXT("Lantern Post"), TEXT("Garden"), Iron, Iron, FLinearColor(1.f, 0.62f, 0.22f));

@@ -50,9 +50,9 @@ Used by `M_WW_TerrainPBR`, which the import script builds and the terrain picks 
 | Boulder: Mossy forest rocks | [rock_moss_set_01](https://polyhaven.com/a/rock_moss_set_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Boulder/rock_moss_set_01/` | Fetched by script |
 | Boulder: Mossy forest rocks | [rock_moss_set_02](https://polyhaven.com/a/rock_moss_set_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Boulder/rock_moss_set_02/` | Fetched by script |
 
-## Sound events (47)
+## Sound events (51)
 
-6 in the repository, 41 fetched with a freesound key, 0 with no source yet.
+6 in the repository, 45 fetched with a freesound key, 0 with no source yet.
 
 The files in the repository are short foley impacts from the Kenney "Impact Sounds" pack (CC0). They were converted to 48 kHz mono but have not been listened to by the author; replace any that do not suit.
 Sounds fetched from freesound are the top-rated CC0 results for each search, not hand-picked: listen to them before keeping them.
@@ -104,6 +104,10 @@ Sounds fetched from freesound are the top-rated CC0 results for each search, not
 | `Spell.Blink.Depart` | Teleport out: sharp inward rush of air | freesound.org, CC0 only, search "teleport whoosh in" | `Audio/Magic/Blink/Depart/` | Needs a key |
 | `Spell.Blink.Arrive` | Teleport in: outward burst of displaced air | freesound.org, CC0 only, search "teleport whoosh out" | `Audio/Magic/Blink/Arrive/` | Needs a key |
 | `Spell.Fizzle` | Spell failing for lack of mana: sputter and fading breath | freesound.org, CC0 only, search "fizzle sputter extinguish" | `Audio/Magic/Fizzle/` | Needs a key |
+| `Puzzle.Mechanism` | Heavy stone turning on stone: short grinding rotation and a click | freesound.org, CC0 only, search "stone grind mechanism" | `Audio/Puzzle/Mechanism/` | Needs a key |
+| `Puzzle.Activate` | An old enchantment waking: soft resonant chime with a breath of air | freesound.org, CC0 only, search "magic chime shimmer" | `Audio/Puzzle/Activate/` | Needs a key |
+| `Puzzle.Fail` | An enchantment collapsing: falling tone guttering out into silence | freesound.org, CC0 only, search "magic fail dissipate" | `Audio/Puzzle/Fail/` | Needs a key |
+| `Puzzle.Solve` | A sealed place opening: deep stone release under a rising, warm harmonic swell | freesound.org, CC0 only, search "stone door open rumble" | `Audio/Puzzle/Solve/` | Needs a key |
 | `Music.Explore.Day` | Sparse medieval-fantasy exploration score, daytime | freesound.org, CC0 only, search "medieval fantasy ambient music loop" | `Audio/Music/ExploreDay/` | Needs a key |
 | `Music.Explore.Night` | Sparse medieval-fantasy exploration score, night | freesound.org, CC0 only, search "dark fantasy ambient music calm" | `Audio/Music/ExploreNight/` | Needs a key |
 

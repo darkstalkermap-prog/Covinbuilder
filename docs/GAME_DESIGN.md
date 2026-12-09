@@ -1,0 +1,201 @@
+# Arcane Realms: The Worldweaver — game design
+
+> You are not rewarded for following a path. You are empowered to create your own.
+
+This document states the rules the design holds itself to. Where it says a thing is **in the prototype**, the
+code exists in this repository (written but not yet run in Unreal Engine unless stated). Everything else is
+planned and is scheduled in [`ROADMAP.md`](ROADMAP.md).
+
+## 1. What the game is
+
+A realistic, open-world wizard life simulator and world-building sandbox for Windows PC. You live in the world
+as a wizard and you also shape it: land, water, forests, buildings, settlements. The game is about becoming
+whoever you want to be, not about becoming the most powerful character.
+
+A player may spend an entire life in a woodland cottage growing herbs and brewing potions and never see a
+fight. Another may found an academy, raise dragons, dig up ruins, build a kingdom or study the stars. Each of
+these is a complete way to play, with its own depth, and none is the "real" game.
+
+## 2. What the game does not have
+
+These are design constraints, not omissions.
+
+- No character levels and no experience points.
+- No classes and no mandatory skill trees.
+- No forced tutorials, quests, storyline or final boss.
+- No level-gated equipment or locations.
+- No mandatory combat. Where a danger exists there is a way past it that is not fighting.
+- No artificial progression barriers, and no penalty for a peaceful or simple life.
+- No completion percentages. The game never tells you how much you have not found.
+
+**Audit of the existing code against this list:** there was no XP, level or skill-tree code to remove. Two
+things did not fit and were changed: puzzle rewards were going to raise maximum mana (a statistic) and now give
+knowledge and objects instead; and elements in the Elements spell are available only once understood, rather
+than being unlocked by any counter. Mana remains as a short-term resource that limits how much can be done at
+once in the non-creative game modes; nothing increases it.
+
+## 3. Knowledge is the only progression
+
+Every ability exists because the wizard understands something. Understanding is gained by one of seven routes:
+
+| Route | Meaning | In the prototype |
+|---|---|---|
+| Observation | Studying something in the world | Yes: `B` studies a hearth, water, bare rock, the high air, old carvings |
+| Experiment | Combining things and seeing what happens | Yes: weaving two elements |
+| Puzzle | Solving one of the old mysteries | Yes |
+| Instruction | Being taught by someone or something | Partly: an answered speaking stone teaches an element. NPC teachers come with phase 6 |
+| Practice | Working with a thing until its nature is clear | Rules exist; not yet a source of new topics |
+| Book | Reading | Phase 3 (books are items) |
+| Translation | Working out an old text | Phase 5a |
+
+Rules the catalogue must obey, enforced by automated tests on the real data:
+
+1. **Several routes to everything.** Any topic that is not known from the start lists at least two routes. No
+   knowledge is locked behind a single quest, teacher, puzzle or place.
+2. **Prerequisites only where one idea rests on another.** You cannot follow why the vaults were locked with
+   questions before you can read the numerals the questions are written in. There are no numeric requirements.
+3. **No dead ends.** Prerequisites never form a loop, and no choice ever closes off a discipline.
+
+An idea met before its prerequisite is understood is not lost: it is written into the grimoire as an open
+question and resolves itself when the missing idea is learned.
+
+### Disciplines
+
+Twenty disciplines, none required, any combination allowed: elemental magic; ancient languages and runes;
+archaeology and history; astronomy and celestial magic; alchemy and potion brewing; herbalism and botany;
+architecture and magical construction; healing and medicine; enchanting and artifact creation; magical
+zoology; necromancy and spirit magic; illusion and transformation; weather manipulation; dimensional and
+portal magic; divination; farming and animal husbandry; cooking and baking; blacksmithing and jewelry making;
+music and enchanted instruments; commerce and settlement management.
+
+The prototype's catalogue has 17 topics across elemental magic, runes, archaeology, astronomy, alchemy and
+weather. The grimoire shows a chapter for a discipline only once something has been written in it.
+
+### Mastery
+
+Mastery of a technique is a value from untried to effortless. It is described in words in the grimoire, never
+as a number.
+
+- It rises only from **meaningful use**: use that achieved something. Casting at nothing teaches nothing.
+- It is **capped by understanding**. With no related theory, practice stalls at about a third of the way.
+  Each related idea understood raises the ceiling. Casting a basic spell five thousand times does not teach
+  advanced magic (this exact case is a test).
+- It changes **efficiency, precision, control and reliability**, not raw power. In the prototype a mastered
+  element costs half the effort to call.
+
+### Experimental magic
+
+Experiments follow fixed rules. The same combination always gives the same result, in either order, so results
+can be reasoned about, written down and taught. In the prototype: fire with air gives lightning, fire with
+water steam, fire with earth molten stone, water with earth clay, water with air mist, earth with air dust;
+lightning does not bind with anything yet, and each failure says why in the world's own terms. Every attempt is
+recorded in the grimoire's Experiments chapter.
+
+Planned extensions use the same rule table: ingredients (alchemy), symbols and gestures (spell-making),
+environmental conditions (time, weather, moon), and combining three or more aspects. Discovered spells and
+recipes become entries that can be named, annotated and taught to apprentices.
+
+### The grimoire
+
+The grimoire replaces the skill tree. In the prototype (`J`) it shows, by chapter: what is understood, how it
+was learned, how practised it is, the wizard's open questions, every experiment and its outcome, and keepsakes.
+Planned: free-text notes, drawings, reordering and custom chapters, creature and plant observations, recipes,
+language notes, maps (needs the UMG interface in phase 3).
+
+### Sandbox settings
+
+| Setting | In the prototype |
+|---|---|
+| Natural discovery (nothing is pointed out) | Yes (`K`) |
+| Guided learning (the grimoire suggests where an idea might be met) | Yes, the default |
+| Creative (everything understood) | Yes |
+| Custom starting knowledge | Supported by the data (`bStarting`); no menu yet |
+| Optional experimental failures, survival needs, learning complexity | Planned with the settings menu |
+
+## 4. Natural consequences, not restrictions
+
+The world runs on consistent physical and magical rules. A forest is dangerous because of what lives in it and
+what the weather does there, not because of a number on the player. Any challenge can be met by more than one
+of: understanding, preparation, building, diplomacy, magic, stealth, going around, or coming back at another
+time. Combat is never the only answer where a reasonable alternative exists.
+
+## 5. Mysteries: puzzles, riddles and hidden places
+
+Mysteries are always optional. Nothing else in the game waits on one being solved. They pay in understanding
+and objects, never in power.
+
+### In the prototype: five kinds
+
+| Kind | What you do | Generated and checked how |
+|---|---|---|
+| Rune vault | Read a number sequence carved in the builders' numerals (bar = five, dot = one, upright stroke = nothing) and dial the next term on stone pillars. The door sinks into the ground | Six sequence rules; a sequence is used only if exactly one known rule fits it |
+| Elemental circle | Wake pedestals in ascending order of their numbers, each with the element its gem shows | Order and elements from the seed; validated |
+| Scattered runes | Carry each glowing rune block to the ring of its colour with the Levitate spell | Positions from the seed |
+| Speaking stone | Answer a riddle. A wrong answer silences the stone for a while, nothing worse | 16 original riddles on nature, the sky, alchemy and myth, by difficulty |
+| Hall of mirrors | Turn mirrors so a beam reaches the dark crystal. Some mirrors are decoys | A path is laid out first, then scrambled; solvability confirmed by exhaustive search |
+
+Each new world places thirteen: one gentle example of each kind near the start and eight harder ones further
+out. Four difficulties (beginner to legendary) change size and rule set. Some vault tablets can only be read at
+night. Many puzzles have more than one solution (any mirror arrangement that delivers the beam counts).
+
+**Hints** come from the enchanted journal (`H`): three steps from vague to explicit for the nearest mystery,
+or a direction if none is near. `Shift+H` turns them off entirely.
+
+**Framework.** A puzzle is a set of parts (dial, pedestal, socket, mirror, speaker), a solved condition, a
+reward and saved state. Parts respond to three kinds of input: interaction, an element cast at them, and an
+object brought to them. New kinds reuse the parts. Generation and validation live in engine-independent code
+with tests.
+
+### Planned puzzle types
+
+Rotating symbol pillars; brazier sequences; crystal prisms that split and colour light; repairing broken
+statues, bridges and mechanisms; puzzles needing each of the five elements in combination; constellation
+alignment; musical puzzles with enchanted instruments; magical chess and board games; gravity and floating
+platforms; linked portals.
+
+### Planned riddles and old knowledge
+
+Enchanted books with hidden messages; an ancient language learned word by word (the numerals are its first
+piece); logic puzzles; cryptic treasure maps; inscriptions revealed by spells; passwords found by exploring;
+sphinxes and guardians.
+
+### Planned hidden places
+
+Underground temples, abandoned towers, forgotten academies, forest labyrinths, hidden libraries, underwater
+ruins, chambers behind waterfalls, tombs, caves that open at certain moon phases, doorways that appear in
+particular seasons or weather, rooms larger inside than out, pocket dimensions reached through objects.
+
+### Environmental mysteries
+
+Clues in shadows, animal behaviour, plant growth, weather, the sky and magical disturbances; mysteries that
+need several visits, different spells, particular ingredients or a time of day. The night-only tablets are the
+first of these.
+
+### Rewards
+
+Forgotten spells, rare ingredients, artifacts, staffs and wands, building blueprints, enchanted furniture,
+creature eggs, seeds, knowledge, hidden realms, new techniques. In the prototype a solved mystery gives lore,
+sometimes the numerals or an element, and a named keepsake held in the grimoire until the inventory exists.
+
+### Player-made puzzles
+
+Players will build their own secret rooms, enchanted locks, password doors, traps, moving stairs, illusory
+walls, rune vaults, labyrinths and teleport chambers, wiring triggers to conditions to mechanisms to rewards in
+a visual editor with no programming. The part/condition/reward structure of the framework is the basis for
+this; rune blocks are already a buildable piece.
+
+## 6. World building, life simulation and the rest
+
+Unchanged from the original brief and scheduled in the roadmap: terrain, water and forest shaping; free-form
+building and decoration; gardening, alchemy and creatures; NPCs, relationships and family; villages, economies
+and civilisations; twelve schools of magic; four game modes (God Mode, Wizard Life, Survival, Peaceful);
+realistic graphics with Nanite and Lumen; the dynamic audio system.
+
+## 7. Technical shape
+
+- **Rules as plain data and plain C++** in `Source/ArcaneRealms/Core/`, with no engine dependency, so they can
+  be tested on any machine: terrain, puzzle generation and solving, the knowledge catalogue and its rules.
+- **Unreal classes are thin** over those rules: `UWWKnowledgeComponent` (what is known, grimoire, saving),
+  `AWWPuzzle` (parts and presentation), `AWWPuzzleManager` (placement, rewards, hints, riddles).
+- **Adding content is adding table rows**: a topic, a reaction, a riddle, a keepsake, a building piece, a
+  sound event. The tests then check the new rows against the design rules.

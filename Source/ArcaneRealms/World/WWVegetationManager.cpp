@@ -428,7 +428,7 @@ int32 AWWVegetationManager::PickVariant(const FWWPlant& Plant) const
 	{
 		return 0;
 	}
-	const uint32 Hash = WWCore::Hash2(FMath::RoundToInt(Plant.Position.X), FMath::RoundToInt(Plant.Position.Y), 7717u);
+	const uint32 Hash = WWCore::Hash2(FMath::RoundToInt32(Plant.Position.X), FMath::RoundToInt32(Plant.Position.Y), 7717u);
 	return static_cast<int32>(Hash % static_cast<uint32>(Count));
 }
 

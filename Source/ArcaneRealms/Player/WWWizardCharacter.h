@@ -12,6 +12,7 @@ class UPointLightComponent;
 class UStaticMeshComponent;
 class UWWSpellbookComponent;
 class UWWFootstepComponent;
+class UWWKnowledgeComponent;
 
 /**
  * The player's wizard: walking, sprinting, flying, blink teleport, first/third
@@ -34,6 +35,10 @@ public:
 
 	UWWSpellbookComponent* GetSpellbook() const { return Spellbook; }
 	UWWFootstepComponent* GetFootsteps() const { return Footsteps; }
+	UWWKnowledgeComponent* GetKnowledge() const { return Knowledge; }
+
+	/** What the interact key would do to whatever is being looked at; empty if nothing. */
+	const FString& GetAimPrompt() const { return AimPrompt; }
 	bool IsFirstPerson() const { return bFirstPerson; }
 
 	/** Lights the spell's target for this frame. Spells call it while casting. */
@@ -53,12 +58,15 @@ private:
 	void SetFirstPerson(bool bInFirstPerson);
 	void Blink(const FWWSpellContext& Context);
 	void KeepInsideWorld();
+	void HandleMysteries(APlayerController* PC, const FWWSpellContext& Context);
+	void StudySurroundings(const FWWSpellContext& Context);
 	UStaticMeshComponent* MakeBodyPart(const TCHAR* Name);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWSpellbookComponent> Spellbook;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWFootstepComponent> Footsteps;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWKnowledgeComponent> Knowledge;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> CastLight;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Robe;
@@ -68,6 +76,7 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Staff;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> StaffOrb;
 
+	FString AimPrompt;
 	bool bFirstPerson = false;
 	/** True when an installed humanoid mesh replaced the stand-in body. */
 	bool bHasBody = false;

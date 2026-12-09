@@ -110,3 +110,25 @@ private:
 	int32 StructureIndex = 0;
 	float Yaw = 0.f;
 };
+
+/**
+ * Elemental: calls on whichever elements the wizard understands. Cast at the
+ * old pedestals to wake them, or weave two elements together to see what they make.
+ */
+UCLASS()
+class ARCANEREALMS_API UWWSpell_Elements : public UWWSpell
+{
+	GENERATED_BODY()
+
+public:
+	UWWSpell_Elements();
+	virtual void TickSpell(float DeltaSeconds, const FWWSpellContext& Context) override;
+	virtual FString GetStatusText() const override;
+	virtual FString GetHelpText() const override;
+
+private:
+	/** Element indices (EWWElement) the wizard understood last frame. */
+	TArray<int32> Understood;
+	int32 Current = 0;
+	int32 Previous = INDEX_NONE;
+};

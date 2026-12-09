@@ -1,12 +1,16 @@
 // Arcane Realms: The Worldweaver
 #include "Magic/WWSpells.h"
+#include "Magic/WWSpellbookComponent.h"
 
 #include "Audio/WWAudioDirector.h"
 #include "Building/WWBuildCatalog.h"
 #include "Building/WWBuildPiece.h"
 #include "DrawDebugHelpers.h"
 #include "Game/WWGameMode.h"
+#include "Knowledge/WWKnowledgeComponent.h"
 #include "Player/WWWizardCharacter.h"
+#include "Puzzle/WWPuzzle.h"
+#include "Puzzle/WWPuzzleManager.h"
 #include "World/WWTerrain.h"
 #include "World/WWVegetationManager.h"
 
@@ -292,7 +296,11 @@ void UWWSpell_Conjure::TickSpell(float DeltaSeconds, const FWWSpellContext& Cont
 	// Editing what already exists.
 	if (AimedPiece && AimWithin(Context, GBuildReach))
 	{
-		if (In.bSecondaryPressed)
+		if (In.bSecondaryPressed && AWWPuzzleManager::IsPuzzlePiece(AimedPiece))
+		{
+			if (Context.GameMode) { Context.GameMode->ShowMessage(TEXT("This belongs to something older. It will not be unmade."), 3.f); }
+		}
+		else if (In.bSecondaryPressed)
 		{
 			if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Conjure.Dismiss"), AimedPiece->GetActorLocation()); }
 			AimedPiece->Destroy();
@@ -323,9 +331,9 @@ void UWWSpell_Conjure::TickSpell(float DeltaSeconds, const FWWSpellContext& Cont
 			const float BaseYaw = AimedPiece->GetActorRotation().Yaw;
 			const FTransform Frame(FRotator(0.f, BaseYaw, 0.f), AimedPiece->GetActorLocation());
 			FVector Local = Frame.InverseTransformPosition(Location);
-			Local.X = FMath::GridSnap(Local.X, 50.f);
-			Local.Y = FMath::GridSnap(Local.Y, 50.f);
-			Local.Z = FMath::GridSnap(Local.Z, 10.f);
+			Local.X = FMath::GridSnap(Local.X, 50.0);
+			Local.Y = FMath::GridSnap(Local.Y, 50.0);
+			Local.Z = FMath::GridSnap(Local.Z, 10.0);
 			Location = Frame.TransformPosition(Local);
 			FinalYaw += BaseYaw;
 		}
@@ -552,4 +560,104 @@ FString UWWSpell_SummonStructure::GetStatusText() const
 FString UWWSpell_SummonStructure::GetHelpText() const
 {
 	return TEXT("LMB summon (levels the ground)   Wheel/Tab structure   Q/E rotate   then edit it with Conjure and Levitate");
+}
+
+// -------------------------------------------------------------------- Elements
+
+namespace
+{
+	FName ElementTopic(int32 Element)
+	{
+		return FName(*FString::Printf(TEXT("Element.%s"), WWPuzzleNames::Element(static_cast<EWWElement>(Element))));
+	}
+}
+
+UWWSpell_Elements::UWWSpell_Elements()
+{
+	DisplayName = TEXT("Elements");
+	School = EWWMagicSchool::Fire;
+	Color = FLinearColor(1.f, 0.55f, 0.2f);
+}
+
+void UWWSpell_Elements::TickSpell(float DeltaSeconds, const FWWSpellContext& Context)
+{
+	UWWKnowledgeComponent* Knowledge = Context.Caster ? Context.Caster->GetKnowledge() : nullptr;
+	if (!Knowledge)
+	{
+		return;
+	}
+	// Only elements that are understood can be called on.
+	Understood.Reset();
+	for (int32 Element = 0; Element < static_cast<int32>(EWWElement::Count); ++Element)
+	{
+		if (Knowledge->Knows(ElementTopic(Element)))
+		{
+			Understood.Add(Element);
+		}
+	}
+	if (Understood.Num() == 0)
+	{
+		return;
+	}
+
+	const FWWSpellInput& In = Context.Input;
+	int32 Slot = FMath::Max(0, Understood.Find(Current));
+	const int32 Step = (In.bNextMode || In.Wheel < 0.f ? 1 : 0) - (In.bPrevMode || In.Wheel > 0.f ? 1 : 0);
+	if (Step != 0 && Understood.Num() > 1)
+	{
+		Previous = Understood[Slot];
+		Slot = WrapIndex(Slot + Step, Understood.Num());
+	}
+	Current = Understood[Slot];
+	const FName Topic = ElementTopic(Current);
+	const FLinearColor Tint = WWPuzzleNames::ElementColor(static_cast<EWWElement>(Current));
+
+	if (In.bTertiaryPressed)
+	{
+		// Experiment: weave this element with the one held before it.
+		if (Previous == INDEX_NONE || Previous == Current)
+		{
+			if (Context.GameMode) { Context.GameMode->ShowMessage(TEXT("Choose one element, then another, and weave them together."), 4.f); }
+		}
+		else if (Spend(12.f))
+		{
+			Knowledge->Experiment(ElementTopic(Previous), Topic);
+		}
+		return;
+	}
+
+	if (In.bPrimaryPressed && AimWithin(Context, 2500.f))
+	{
+		// Understanding and practice make the working cheaper, never stronger.
+		if (!Spend(10.f * WWKnowledge::EffortFactor(Knowledge->GetMastery(Topic))))
+		{
+			if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Fizzle"), Context.ViewLocation); }
+			return;
+		}
+		Context.Caster->SetCastGlow(Context.Aim.ImpactPoint + Context.Aim.ImpactNormal * 40.f, Tint);
+		AWWPuzzle* Puzzle = Cast<AWWPuzzle>(Context.Aim.GetActor());
+		if (Puzzle && Puzzle->ApplyElement(Context.Aim.GetComponent(), static_cast<EWWElement>(Current)))
+		{
+			// Only use that achieves something counts as practice.
+			Knowledge->Practise(Topic);
+		}
+	}
+}
+
+FString UWWSpell_Elements::GetStatusText() const
+{
+	if (Understood.Num() == 0)
+	{
+		return TEXT("You do not yet understand any element");
+	}
+	return FString::Printf(TEXT("%s"), WWPuzzleNames::Element(static_cast<EWWElement>(Current)));
+}
+
+FString UWWSpell_Elements::GetHelpText() const
+{
+	if (Understood.Num() == 0)
+	{
+		return TEXT("Study a hearth fire, open water, bare rock or the high air with [B]. A speaking stone may also teach you.");
+	}
+	return TEXT("LMB cast at what you are looking at   Wheel / Tab choose element   MMB weave it with the element chosen before");
 }

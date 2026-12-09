@@ -1,0 +1,35 @@
+# Roadmap
+
+State words used below: **written** means the code is in the repository but has not been compiled or run in
+Unreal Engine; **tested** means it is covered by the automated tests in `Tests/Core` and they pass;
+**verified in engine** is reserved for things someone has actually seen working in Unreal. Nothing has that
+state yet.
+
+Every phase follows the design rules in [`GAME_DESIGN.md`](GAME_DESIGN.md): no levels or experience, knowledge
+as the only progression, several routes to everything, nothing mandatory.
+
+| Phase | Scope | State |
+|---|---|---|
+| 0 | **First build.** Compile in UE 5.5, fix what the compiler and first play session turn up | Waiting on a build. Blocks phase 3 |
+| 1 | Realistic world, wizard character and movement | Movement, terrain, sky written. Asset pipeline for scanned ground, trees, rocks written; download script run and checked. Mannequin auto-detect written. MetaHuman and robes are manual |
+| 2 | Magic, spellcasting and environmental interaction | Six spells written (earth, nature, creation, air, summoning, elements) plus blink. Element availability follows knowledge |
+| 2a | **Knowledge framework** | Rules and catalogue tested. Component, grimoire screen, study, experiments and saving written |
+| 2b | **Mysteries, first five types** | Generators and solvers tested. Actors, manager, hints, riddles and saving written |
+| 3 | Resource gathering, inventory and crafting | Not started. Includes: books as items (the Book route), keepsakes becoming real items, UMG interface with an editable grimoire (notes, drawings, custom chapters), custom starting knowledge menu |
+| 4 | Building, decorating and terrain manipulation | Core written. To do: sculpted meshes, menus, doors, interiors, underground. **Player-made puzzles**: secret rooms, enchanted and password locks, traps, moving stairs, illusory walls, rune vaults, teleport chambers, and the visual editor that wires triggers, conditions, mechanisms and rewards |
+| 5 | Gardening, alchemy and magical creatures | Not started (plant growth exists). Ingredient experiments on the same rule table as the elements; plant and creature observation as knowledge; original potions as named, teachable entries |
+| 5a | **Languages and deeper mysteries** | Not started. The ancient language beyond numerals and the Translation route; hidden inscriptions; enchanted books; treasure maps; passwords; puzzle types: symbol pillars, braziers, prisms, repair, constellations, music, board games, gravity, portals |
+| 6 | NPCs, relationships and family life | Not started. Teachers and apprentices (the Instruction route in both directions); sphinxes and guardians; diplomacy as an alternative to every conflict |
+| 7 | Villages, economies and civilisations | Not started. Trade as a route to knowledge; academies the player can found |
+| 8 | Procedural world expansion | Seeded generation exists. To do: World Partition and streaming; **hidden places**: temples, towers, academies, labyrinths, libraries, underwater ruins, waterfall chambers, tombs, moon-phase caves, seasonal doorways, larger-inside rooms, pocket dimensions; environmental mysteries tied to shadows, animals, weather and sky; seasons and moon phases |
+| 9 | Advanced graphics, sound and optimisation | Audio system written, 6 of 51 events have files. To do: Niagara effects, Water plugin, Landscape migration, LOD and streaming budgets |
+| 10 | Playtesting and distribution | Not started. Includes a pass that every lifestyle (hermit, scholar, builder, explorer, ruler) is fully playable without the others, and without combat |
+
+## Order of work
+
+1. **You:** build and run the project (see the README), and send back the compiler output and what you see.
+2. **Me:** fix whatever that turns up until phases 1 to 2b run in the engine.
+3. Phase 3.
+
+Running `python Tools/fetch_assets.py` and adding the Third Person content pack can happen at any point and
+does not block the build.
