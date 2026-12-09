@@ -22,7 +22,7 @@ private:
 	void DrawCentered(const FString& Text, float CenterX, float Y, const FLinearColor& TextColor, float Scale = 1.f);
 	void DrawMixer(float Right, float Top);
 	void DrawGrimoire(const class UWWKnowledgeComponent* Knowledge, float UI);
-	void DrawRiddle(const class AWWPuzzle* Stone, float UI);
+	void DrawRiddle(const class AWWPuzzle* SpeakingStone, float UI);
 	/** Draws text wrapped to a width; returns the Y below it. */
 	float DrawWrapped(const FString& Text, float X, float Y, float MaxWidth, const FLinearColor& TextColor, float Scale);
 };

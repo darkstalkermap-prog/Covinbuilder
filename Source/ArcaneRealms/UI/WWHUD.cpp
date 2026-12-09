@@ -239,9 +239,9 @@ float AWWHUD::DrawWrapped(const FString& Text, float X, float Y, float MaxWidth,
 	return Y;
 }
 
-void AWWHUD::DrawRiddle(const AWWPuzzle* Stone, float UI)
+void AWWHUD::DrawRiddle(const AWWPuzzle* SpeakingStone, float UI)
 {
-	const FWWRiddle* Riddle = Stone ? Stone->GetRiddle() : nullptr;
+	const FWWRiddle* Riddle = SpeakingStone ? SpeakingStone->GetRiddle() : nullptr;
 	if (!Riddle)
 	{
 		return;
@@ -253,7 +253,7 @@ void AWWHUD::DrawRiddle(const AWWPuzzle* Stone, float UI)
 	DrawLabel(TEXT("THE STONE SPEAKS"), Left + 18.f * UI, Y, GHudGold, UI);
 	Y = DrawWrapped(Riddle->Question, Left + 18.f * UI, Y + 26.f * UI, PanelW - 36.f * UI, GHudText, UI * 1.15f) + 12.f * UI;
 	TArray<FString> Options;
-	Stone->GetRiddleOptions(Options);
+	SpeakingStone->GetRiddleOptions(Options);
 	for (int32 I = 0; I < Options.Num(); ++I)
 	{
 		DrawLabel(FString::Printf(TEXT("[%d]  %s"), I + 1, *Options[I]), Left + 34.f * UI, Y, GHudText, UI * 1.1f);

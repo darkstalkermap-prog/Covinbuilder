@@ -202,4 +202,15 @@ def _on_tick(_delta):
         unreal.log_error("ArcaneRealms asset import failed: {}".format(error))
 
 
-_handle = unreal.register_slate_post_tick_callback(_on_tick)
+def _in_editor():
+    """True only in the full editor. The Python plugin also loads when the project runs as a
+    standalone game (-game), where the editor's asset tools do not exist and calling them crashes."""
+    is_editor = getattr(unreal, "is_editor", None)
+    if is_editor is not None and not is_editor():
+        return False
+    command_line = unreal.SystemLibrary.get_command_line().lower()
+    return not any(flag in command_line.split() for flag in ("-game", "-server"))
+
+
+if _in_editor():
+    _handle = unreal.register_slate_post_tick_callback(_on_tick)
