@@ -361,6 +361,10 @@ def import_models():
                     asset = _eal.load_asset(asset_path)
                     if isinstance(asset, unreal.StaticMesh):
                         _configure_mesh(asset)
+                # The glTF importer (Interchange) leaves some of what it creates, such as the
+                # materials, unsaved: the game, which reads only what is on disk, then drew the
+                # trees without their leaves. Save everything under the model's folder.
+                _eal.save_directory(destination, True, True)
                 imported += 1
     _note("imported {} model(s)".format(imported))
     return imported
@@ -386,6 +390,13 @@ def run():
             except Exception as error:  # one failed step must not block the others
                 _warn("{} step failed: {}".format(label, error))
 
+    # Some imported materials are marked unsaved again after their folder was saved
+    # (the editor then asks on exit, and a standalone game would not see them).
+    try:
+        unreal.EditorLoadingAndSavingUtils.save_dirty_packages(False, True)
+    except Exception as error:
+        _warn("could not save imported content: {}".format(error))
+
     report_dir = os.path.join(_project_dir(), "Saved", "ArcaneRealms")
     try:
         os.makedirs(report_dir, exist_ok=True)
@@ -394,6 +405,129 @@ def run():
     except IOError:
         pass
     return list(_log)
+
+
+# The game draws plants, rocks and build pieces through Nanite and instanced meshes. The
+# editor adds a material's usage flags for those on the fly, but a standalone game cannot,
+# and drew such meshes with the default material instead (trees without their leaves).
+_USAGE_FLAGS = ("used_with_nanite", "used_with_instanced_static_meshes")
+
+
+def _project_copy(material, copies):
+    """Returns a copy of an engine material or material instance inside the project, made once.
+    A copied instance is itself pointed at a copy of its own parent, up to the base material."""
+    source = material.get_path_name().split(".")[0]
+    if source in copies:
+        return copies[source]
+    target = "{}/Materials/Imported/{}".format(GAME_ROOT, material.get_name())
+    if not _eal.does_asset_exist(target) and not _eal.duplicate_asset(source, target):
+        _warn("could not copy {} into the project".format(source))
+        copies[source] = None
+        return None
+    copy = _eal.load_asset(target)
+    copies[source] = copy
+    if isinstance(copy, unreal.MaterialInstanceConstant):
+        parent = copy.get_editor_property("parent")
+        if parent is not None and not parent.get_path_name().startswith("/Game/"):
+            parent_copy = _project_copy(parent, copies)
+            if parent_copy is not None:
+                _mel.set_material_instance_parent(copy, parent_copy)
+                _mel.update_material_instance(copy)
+    _eal.save_loaded_asset(copy)
+    return copy
+
+
+def _own_parent_materials():
+    """Imported models' materials are instances of the glTF importer's materials, which live in
+    the engine (/InterchangeAssets). Usage flags belong on the base material and the engine's
+    files must not be changed, so the importer's materials are copied into the project once
+    and the instances are pointed at the copies."""
+    copies = {}
+    moved = 0
+    for asset_path in _eal.list_assets(GAME_ROOT, True, False):
+        if str(_eal.find_asset_data(asset_path).asset_class_path.asset_name) != "MaterialInstanceConstant":
+            continue
+        instance = _eal.load_asset(asset_path)
+        parent = instance.get_editor_property("parent")
+        if parent is None or parent.get_path_name().startswith("/Game/"):
+            continue
+        parent_copy = _project_copy(parent, copies)
+        if parent_copy is None:
+            continue
+        _mel.set_material_instance_parent(instance, parent_copy)
+        _mel.update_material_instance(instance)
+        _eal.save_loaded_asset(instance)
+        moved += 1
+    if moved:
+        _note("pointed {} imported material(s) at project copies of {}".format(moved, ", ".join(sorted(copies))))
+
+
+def ensure_material_usages():
+    """Sets the Nanite and instanced-mesh usage flags on every material under the game's folder."""
+    fixed = []
+    # At editor start-up the asset registry is still being filled in the background:
+    # scan the game's folder first or the imported materials are not listed yet.
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([GAME_ROOT], True)
+    _own_parent_materials()
+    for asset_path in _eal.list_assets(GAME_ROOT, True, False):
+        data = _eal.find_asset_data(asset_path)
+        if str(data.asset_class_path.asset_name) != "Material":
+            continue
+        material = _eal.load_asset(asset_path)
+        changed = False
+        for flag in _USAGE_FLAGS:
+            try:
+                if not material.get_editor_property(flag):
+                    material.set_editor_property(flag, True)
+                    changed = True
+            except Exception as error:
+                _warn("could not set {} on {}: {}".format(flag, material.get_name(), error))
+        if changed:
+            _mel.recompile_material(material)
+            _eal.save_loaded_asset(material)
+            fixed.append(material.get_name())
+    if fixed:
+        _note("set Nanite / instanced usage on {} material(s)".format(len(fixed)))
+    return fixed
+
+
+def ensure_plant_nanite():
+    """Turns on Nanite's Preserve Area for every imported plant (everything but boulders).
+    Without it Nanite drops thin leaf cards as it simplifies a distant tree, and trees further
+    than a few dozen metres away showed bare branches."""
+    changed = []
+    root = GAME_ROOT + "/Nature"
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([root], True)
+    subsystem = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    for asset_path in _eal.list_assets(root, True, False):
+        if "/Nature/Boulder/" in asset_path:
+            continue
+        if str(_eal.find_asset_data(asset_path).asset_class_path.asset_name) != "StaticMesh":
+            continue
+        mesh = _eal.load_asset(asset_path)
+        settings = mesh.get_editor_property("nanite_settings")
+        try:
+            # Unreal 5.4 to 5.6 call it "preserve_area"; 5.7 and later "shape_preservation".
+            if hasattr(unreal, "NaniteShapePreservation"):
+                wanted = unreal.NaniteShapePreservation.PRESERVE_AREA
+                if settings.get_editor_property("shape_preservation") == wanted:
+                    continue
+                settings.set_editor_property("shape_preservation", wanted)
+            else:
+                if settings.get_editor_property("preserve_area"):
+                    continue
+                settings.set_editor_property("preserve_area", True)
+            if subsystem is not None:
+                subsystem.set_nanite_settings(mesh, settings, True)
+            else:  # no editor subsystems when run as a commandlet: set it on the mesh (rebuilds it)
+                mesh.set_editor_property("nanite_settings", settings)
+            _eal.save_loaded_asset(mesh)
+            changed.append(mesh.get_name())
+        except Exception as error:
+            _warn("could not set Preserve Area on {}: {}".format(mesh.get_name(), error))
+    if changed:
+        _note("Nanite Preserve Area on {} plant mesh(es)".format(len(changed)))
+    return changed
 
 
 def has_pending_sources():

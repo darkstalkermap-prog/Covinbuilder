@@ -200,6 +200,14 @@ def _on_tick(_delta):
             ww_import_assets.run()
     except Exception as error:
         unreal.log_error("ArcaneRealms asset import failed: {}".format(error))
+    # Every start: materials made here, by the import or by hand need these flags to draw in a
+    # standalone game (see ensure_material_usages).
+    try:
+        import ww_import_assets
+        ww_import_assets.ensure_material_usages()
+        ww_import_assets.ensure_plant_nanite()
+    except Exception as error:
+        unreal.log_error("ArcaneRealms material usage check failed: {}".format(error))
 
 
 def _in_editor():

@@ -128,6 +128,17 @@ def model_jobs(asset_id, slot, resolution):
     jobs = [Job(entry["url"], os.path.join(base, asset_id + ".gltf"), entry.get("md5"), entry.get("size"))]
     for relative, info in entry.get("include", {}).items():
         jobs.append(Job(info["url"], os.path.join(base, *relative.split("/")), info.get("md5"), info.get("size")))
+    # The glTF package carries cut-out maps (leaves, twigs, petals) as JPG, which has no
+    # transparency, so Unreal draws nothing of them. Poly Haven's PNG of the same map has the
+    # cut-out in its alpha channel: fetch it too; write_import_gltf points the model at it.
+    for map_name in files:
+        if not map_name.endswith("_alpha"):
+            continue
+        diff = files.get(map_name[:-len("_alpha")] + "_diff", {})
+        if res in diff and "png" in diff[res]:
+            info = diff[res]["png"]
+            name = info["url"].rsplit("/", 1)[-1]
+            jobs.append(Job(info["url"], os.path.join(base, "textures", name), info.get("md5"), info.get("size")))
     return jobs
 
 
@@ -141,12 +152,24 @@ def write_import_gltf(source):
     with open(source, encoding="utf-8") as handle:
         gltf = json.load(handle)
     changed = 0
+    folder = os.path.dirname(source)
     for material in gltf.get("materials", []):
         if material.get("alphaMode") == "BLEND":
             material["alphaMode"] = "MASK"
             material.setdefault("alphaCutoff", 0.4)
             material["doubleSided"] = True
             changed += 1
+        if material.get("alphaMode") == "MASK":
+            # Use the PNG base colour (it holds the cut-out) where model_jobs fetched one.
+            texture = material.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+            if texture is None:
+                continue
+            image = gltf["images"][gltf["textures"][texture["index"]]["source"]]
+            uri = image.get("uri", "")
+            if uri.lower().endswith(".jpg") and os.path.exists(os.path.join(folder, uri[:-4] + ".png")):
+                image["uri"] = uri[:-4] + ".png"
+                image["mimeType"] = "image/png"
+                changed += 1
     target = source[:-len(".gltf")] + ".import.gltf"
     with open(target, "w", encoding="utf-8") as handle:
         json.dump(gltf, handle)
