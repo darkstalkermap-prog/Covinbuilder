@@ -16,6 +16,7 @@
 #include "Game/WWGameMode.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
 #include "Building/WWBuildPiece.h"
@@ -320,6 +321,15 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 		}
 	}
 
+	// F5-F7 are the game's save keys. In non-shipping builds the engine also binds F5 to the
+	// shader-complexity debug view, which turned the screen green and red on every save.
+	if (PC->PlayerInput)
+	{
+		PC->PlayerInput->DebugExecBindings.RemoveAll([](const FKeyBind& Bind)
+		{
+			return Bind.Key == EKeys::F5 || Bind.Key == EKeys::F6 || Bind.Key == EKeys::F7;
+		});
+	}
 	if (PC->WasInputKeyJustPressed(EKeys::F5)) { GameMode->SaveWorld(); }
 	if (PC->WasInputKeyJustPressed(EKeys::F6)) { GameMode->LoadWorld(); }
 	if (PC->WasInputKeyJustPressed(EKeys::F7)) { GameMode->NewWorld(); }
