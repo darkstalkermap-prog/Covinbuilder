@@ -9,7 +9,7 @@ Status meanings:
 - **Needs a key**: fetched by the same script once you pass `--freesound-key`.
 - **Manual**: cannot be downloaded by a script; the steps are listed.
 
-None of the Unreal import steps have been run by the author of this registry: the download script was run and verified, the import script and the game code that uses the results have not been run in Unreal Engine.
+None of the Unreal import steps have been run by the author of this registry: the download script was run and verified, the game code that uses the results compiles in Unreal Engine 5.8, but the import script has not been run in the editor.
 
 ## Ground textures
 

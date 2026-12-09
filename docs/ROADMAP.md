@@ -1,16 +1,16 @@
 # Roadmap
 
-State words used below: **written** means the code is in the repository but has not been compiled or run in
-Unreal Engine; **tested** means it is covered by the automated tests in `Tests/Core` and they pass;
-**verified in engine** is reserved for things someone has actually seen working in Unreal. Nothing has that
-state yet.
+State words used below: **written** means the code is in the repository and compiles in Unreal Engine 5.8, but
+has not been checked in play; **tested** means it is covered by the automated tests in `Tests/Core` and they
+pass; **verified in engine** is reserved for things someone has actually seen working in Unreal. So far that
+covers the build itself and the game starting and drawing the world.
 
 Every phase follows the design rules in [`GAME_DESIGN.md`](GAME_DESIGN.md): no levels or experience, knowledge
 as the only progression, several routes to everything, nothing mandatory.
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | **First build.** Compile in UE 5.5, fix what the compiler and first play session turn up | Waiting on a build. Blocks phase 3 |
+| 0 | **First build.** Compile, fix what the compiler and first play session turn up | Done for the build: Unreal Engine 5.8 with Visual Studio 2022, no errors or warnings; the game starts and draws the world. One compile error and one start-up crash were fixed. Still to do: play through each feature |
 | 1 | Realistic world, wizard character and movement | Movement, terrain, sky written. Asset pipeline for scanned ground, trees, rocks written; download script run and checked. Mannequin auto-detect written. MetaHuman and robes are manual |
 | 2 | Magic, spellcasting and environmental interaction | Six spells written (earth, nature, creation, air, summoning, elements) plus blink. Element availability follows knowledge |
 | 2a | **Knowledge framework** | Rules and catalogue tested. Component, grimoire screen, study, experiments and saving written |
@@ -28,8 +28,9 @@ as the only progression, several routes to everything, nothing mandatory.
 
 ## Order of work
 
-1. **You:** build and run the project (see the README), and send back the compiler output and what you see.
-2. **Me:** fix whatever that turns up until phases 1 to 2b run in the engine.
+1. Done: the project builds in Unreal Engine 5.8 and starts.
+2. Play through phases 1 to 2b (movement, spells, building, puzzles, grimoire, saving, audio) and fix what
+   misbehaves.
 3. Phase 3.
 
 Running `python Tools/fetch_assets.py` and adding the Third Person content pack can happen at any point and

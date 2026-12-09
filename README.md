@@ -13,11 +13,12 @@ There are no levels, experience points, classes, skill trees or required quests.
 follows from what they understand. See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md) and
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-> **Build status.** The Unreal C++ and the editor Python in this repository were written without access to an
-> Unreal Engine install, so they **have not yet been compiled or run in the engine**. Expect compile errors on
-> the first build; send me the compiler output and I will fix them. What *is* tested, with a plain compiler, is
-> the engine-independent core: world generation, terrain sculpting, puzzle generation and solving, the
-> knowledge rules and the economy simulation (see [Tests](#tests)).
+> **Build status.** The project targets **Unreal Engine 5.8** and builds with **Visual Studio 2022** (17.14,
+> MSVC 19.44) with no errors or warnings. The game starts and draws the world. That is as far as engine
+> verification goes: the individual features (spells, building, puzzles, grimoire, audio, saving) have been
+> compiled but not yet played through one by one. The engine-independent core (world generation, terrain
+> sculpting, puzzle generation and solving, the knowledge rules and the economy simulation) is covered by
+> automated tests, which pass with both g++ and MSVC (see [Tests](#tests)).
 
 ## What is in the prototype
 
@@ -39,8 +40,8 @@ follows from what they understand. See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.
 
 ## Setup
 
-Requirements: Windows 10/11, **Unreal Engine 5.5** (5.4 to 5.7 should work: right-click the `.uproject` >
-*Switch Unreal Engine version*), Visual Studio 2022 with the *Game development with C++* workload, and a GPU
+Requirements: Windows 10/11, **Unreal Engine 5.8** (for another version, right-click the `.uproject` >
+*Switch Unreal Engine version*; only 5.8 has been built), Visual Studio 2022 with the *Game development with C++* workload, and a GPU
 that supports DirectX 12.
 
 1. Clone the repository.
@@ -226,12 +227,12 @@ The rules of the game that do not depend on Unreal are kept in `Source/ArcaneRea
   households buy necessities first and refuse goods priced beyond their means; a caravan narrows the price
   gap between two towns; fixed-price and abundance settings behave as described.
 
-These pass. Nothing that depends on the engine (rendering, collision, input, audio, save files, the puzzle
-actors, the grimoire screen) has been run.
+These pass. What depends on the engine compiles, and the game starts and draws the world, but collision,
+input, audio, save files, the puzzle actors and the grimoire screen have not yet been checked in play.
 
 ## Roadmap
 
 The full plan, including the puzzle and knowledge systems, is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-Next step: build the project in Unreal Engine 5.5 and send back the compiler output and what you see on Play.
-Phase 3 (gathering, inventory, crafting) starts once this foundation is confirmed to build and run.
+The first build is done (Unreal Engine 5.8, Visual Studio 2022). Next: a play-through of the existing features
+to find what misbehaves at run time, then Phase 3 (gathering, inventory, crafting).
