@@ -80,4 +80,7 @@ private:
 	WWCore::FHeightField Field;
 	int32 Seed = 1337;
 	int32 ChunksPerSide = 0;
+
+	/** True when the scanned multi-layer material is in use; vertex colours then carry layer weights. */
+	bool bLayerWeights = false;
 };

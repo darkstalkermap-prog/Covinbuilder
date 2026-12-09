@@ -7,6 +7,7 @@
 #include "WWBuildPiece.generated.h"
 
 class UProceduralMeshComponent;
+class UPointLightComponent;
 
 /**
  * A placed building piece or piece of furniture. Geometry and collision are
@@ -37,11 +38,20 @@ public:
 	/** Tints a ghost to show whether it can be placed. */
 	void SetGhostValid(bool bValid);
 
+	virtual void Tick(float DeltaSeconds) override;
+
 private:
 	void ApplyMaterials();
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UProceduralMeshComponent> Mesh;
+
+	/** Firelight for pieces with a flame (fireplace, lantern); flickers. */
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> Glow;
+
+	float GlowBase = 0.f;
+	float GlowPhase = 0.f;
 
 	FName DefId;
 	TArray<FLinearColor> Colors;

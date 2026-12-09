@@ -5,6 +5,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include <initializer_list>
 
 class UStaticMesh;
 class UMaterialInterface;
@@ -25,6 +26,19 @@ namespace WWAssets
 	UMaterialInterface* TerrainMaterial();
 	UMaterialInterface* WaterMaterial();
 	UMaterialInterface* GlowMaterial();
+
+	/** Scanned multi-layer terrain material, or null until terrain textures are imported. */
+	UMaterialInterface* TerrainPBRMaterial();
+
+	/** Scanned building surface (Plaster, Timber, Oak, Stone, Slate, Iron), or null if not imported. */
+	UMaterialInterface* SurfaceMaterial(const TCHAR* Slot);
+	UMaterialInstanceDynamic* MakeSurface(UObject* Outer, const TCHAR* Slot, const FLinearColor& Tint);
+
+	/** Every static mesh imported under /Game/ArcaneRealms/Nature/<Slot>/, in a stable order. */
+	void FindNatureMeshes(const TCHAR* Slot, TArray<UStaticMesh*>& OutMeshes);
+
+	/** Loads the first of several candidate object paths whose package exists. */
+	UObject* LoadFirstExisting(UClass* Class, std::initializer_list<const TCHAR*> ObjectPaths);
 
 	UMaterialInstanceDynamic* MakeTint(UObject* Outer, const FLinearColor& Color, float Roughness = 0.85f, float Emissive = 0.f);
 	UMaterialInstanceDynamic* MakeGlow(UObject* Outer, const FLinearColor& Color, float Opacity = 0.35f, float Emissive = 2.f);

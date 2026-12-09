@@ -69,5 +69,7 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> StaffOrb;
 
 	bool bFirstPerson = false;
+	/** True when an installed humanoid mesh replaced the stand-in body. */
+	bool bHasBody = false;
 	bool bGlowThisFrame = false;
 };

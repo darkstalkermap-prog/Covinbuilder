@@ -6,7 +6,10 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Game/WWAssets.h"
@@ -107,6 +110,42 @@ AWWWizardCharacter::AWWWizardCharacter()
 void AWWWizardCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// A real animated body replaces the stand-in shapes as soon as one is installed
+	// (the engine's Third Person content pack, or any mesh/anim blueprint at these paths).
+	USkeletalMesh* Body = Cast<USkeletalMesh>(WWAssets::LoadFirstExisting(USkeletalMesh::StaticClass(), {
+		TEXT("/Game/ArcaneRealms/Characters/Wizard/SKM_Wizard.SKM_Wizard"),
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"),
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"),
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn.SKM_Quinn"),
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny") }));
+	if (Body)
+	{
+		bHasBody = true;
+		GetMesh()->SetSkeletalMesh(Body);
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.f, -90.f, 0.f));
+		UClass* Anim = Cast<UClass>(WWAssets::LoadFirstExisting(UClass::StaticClass(), {
+			TEXT("/Game/ArcaneRealms/Characters/Wizard/ABP_Wizard.ABP_Wizard_C"),
+			TEXT("/Game/Characters/Mannequins/Animations/ABP_Quinn.ABP_Quinn_C"),
+			TEXT("/Game/Characters/Mannequins/Animations/ABP_Manny.ABP_Manny_C"),
+			TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C") }));
+		if (Anim && Anim->IsChildOf(UAnimInstance::StaticClass()))
+		{
+			GetMesh()->SetAnimInstanceClass(Anim);
+		}
+		Robe->SetVisibility(false);
+		Head->SetVisibility(false);
+		// The hat sits on the head; the staff is carried in the right hand when the skeleton has one.
+		HatBrim->SetRelativeLocation(FVector(0.f, 0.f, 82.f));
+		Hat->SetRelativeLocation(FVector(-4.f, 0.f, 110.f));
+		if (GetMesh()->DoesSocketExist(TEXT("hand_r")))
+		{
+			Staff->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
+			Staff->SetRelativeLocation(FVector(0.f, 0.f, 35.f));
+			StaffOrb->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
+			StaffOrb->SetRelativeLocation(FVector(0.f, 0.f, 136.f));
+		}
+	}
 
 	Robe->SetStaticMesh(WWAssets::Cone());
 	Robe->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.045f, 0.04f, 0.14f), 0.9f));
@@ -326,6 +365,7 @@ void AWWWizardCharacter::SetFirstPerson(bool bInFirstPerson)
 	{
 		Part->SetOwnerNoSee(bFirstPerson);
 	}
+	GetMesh()->SetOwnerNoSee(bFirstPerson);
 }
 
 void AWWWizardCharacter::Blink(const FWWSpellContext& Context)

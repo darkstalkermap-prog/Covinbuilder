@@ -138,7 +138,12 @@ void AWWTerrain::EnsureChunks()
 
 	if (!TerrainMaterial)
 	{
-		if (WWAssets::HasProjectMaterials())
+		if (UMaterialInterface* Scanned = WWAssets::TerrainPBRMaterial())
+		{
+			TerrainMaterial = Scanned;
+			bLayerWeights = true;
+		}
+		else if (WWAssets::HasProjectMaterials())
 		{
 			TerrainMaterial = WWAssets::TerrainMaterial();
 		}
@@ -206,6 +211,8 @@ void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
 	TArray<FVector2D> UVs;
 	TArray<FLinearColor> Colors;
 	TArray<int32> Triangles;
+	TArray<FProcMeshTangent> Tangents;
+	Tangents.Reserve(Stride * Stride);
 	Vertices.Reserve(Stride * Stride);
 	Normals.Reserve(Stride * Stride);
 	UVs.Reserve(Stride * Stride);
@@ -224,6 +231,8 @@ void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
 
 			Vertices.Add(FVector(Wx, Wy, H));
 			Normals.Add(FVector(Nx, Ny, Nz));
+			// Tangent along world +X, kept perpendicular to the normal (needed by normal maps).
+			Tangents.Add(FProcMeshTangent(FVector(Nz, 0.f, -Nx).GetSafeNormal(), false));
 			UVs.Add(FVector2D(Wx / 400.f, Wy / 400.f));
 			Colors.Add(SurfaceColor(Wx, Wy, H, Nz));
 		}
@@ -242,7 +251,7 @@ void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
 		}
 	}
 
-	Chunks[ChunkIndex]->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, TArray<FProcMeshTangent>(), true);
+	Chunks[ChunkIndex]->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, Tangents, true);
 }
 
 void AWWTerrain::UpdateWater()
@@ -267,6 +276,20 @@ void AWWTerrain::UpdateWater()
 
 FLinearColor AWWTerrain::SurfaceColor(float X, float Y, float Height, float NormalZ) const
 {
+	if (bLayerWeights)
+	{
+		// Layer weights for M_WW_TerrainPBR: R meadow grass, G rock, B shore, A snow; the rest is forest floor.
+		const float LayerSlope = 1.f - NormalZ;
+		const float LayerAboveWater = Height - GetWaterLevel();
+		const float Breakup = WWCore::ValueNoise(X / 700.f, Y / 700.f, static_cast<uint32>(Seed) + 31u);
+		FLinearColor Weights;
+		Weights.R = FMath::Clamp(WWCore::MeadowMask(X * 0.01f, Y * 0.01f) * 1.25f + (Breakup - 0.5f) * 0.5f, 0.f, 1.f);
+		Weights.G = FMath::SmoothStep(0.14f, 0.34f, LayerSlope + (Breakup - 0.5f) * 0.08f);
+		Weights.B = 1.f - FMath::SmoothStep(15.f, 140.f, LayerAboveWater + (Breakup - 0.5f) * 60.f);
+		Weights.A = FMath::SmoothStep(8500.f, 10500.f, Height + Breakup * 900.f) * (1.f - FMath::SmoothStep(0.2f, 0.45f, LayerSlope));
+		return Weights;
+	}
+
 	const uint32 NoiseSeed = static_cast<uint32>(Seed) + 977u;
 	const float Patch = WWCore::Fbm(X / 2600.f, Y / 2600.f, NoiseSeed, 3);
 	const float Detail = WWCore::ValueNoise(X / 310.f, Y / 310.f, NoiseSeed + 5u);

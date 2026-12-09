@@ -20,15 +20,26 @@ struct FWWPlant
 	UPROPERTY() float MaxScale = 1.f;
 	/** 0 = seedling, 1 = fully grown. */
 	UPROPERTY() float Growth = 1.f;
+
+	// Runtime only (not saved): which imported mesh shows this plant, and its instance there.
+	int32 Variant = 0;
+	int32 VisualIndex = INDEX_NONE;
 };
 
-enum class EWWSpecies : uint8 { Pine, Oak, Bush, Wildflower, Count };
+enum class EWWSpecies : uint8 { Pine, Oak, Bush, Wildflower, Boulder, Count };
 
-/** Static description of a species. Placeholder shapes until real foliage assets are added. */
+/**
+ * Static description of a species. Each species is drawn with the meshes imported
+ * under /Game/ArcaneRealms/Nature/<Name>/ when there are any; otherwise with a
+ * stand-in built from basic shapes. The shapes always provide the collision.
+ */
 struct FWWSpeciesDef
 {
 	const TCHAR* Name;
 	bool bTrunkCollision;
+	bool bCanopyCollision;
+	bool bGrows;           // false: appears fully formed (rocks)
+	float MeshScale;       // size multiplier applied to imported meshes
 	float TrunkHeight;     // cm at scale 1
 	float TrunkDiameter;
 	bool bConeCanopy;      // cone (conifer) or sphere (broadleaf)
@@ -75,10 +86,17 @@ public:
 	void SetAllPlants(const TArray<FWWPlant>& In);
 	int32 GetPlantCount() const;
 
+	/** How many species are drawn with imported meshes rather than stand-in shapes. */
+	int32 GetRealisticSpeciesCount() const;
+
 private:
 	bool IsPlantable(float X, float Y) const;
 	bool HasNeighbourWithin(float X, float Y, float Distance) const;
-	void MakeTransforms(const FWWPlant& Plant, FTransform& OutTrunk, FTransform& OutCanopy) const;
+	void MakeTransforms(const FWWPlant& Plant, FTransform& OutTrunk, FTransform& OutCanopy, FTransform& OutVisual) const;
+	int32 NumVariants(int32 Species) const;
+	int32 PickVariant(const FWWPlant& Plant) const;
+	bool IsPlantableFor(int32 Species, float X, float Y) const;
+	void AddPlantInstance(FWWPlant& Plant);
 	void RebuildSpecies(int32 Species);
 	void UpdateInstance(int32 Species, int32 Index);
 	void HandleTerrainEdited(const FVector2D& Center, float Radius);
@@ -91,6 +109,15 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> CanopyMeshes;
+
+	/** Imported meshes, flattened; VariantStart[s] .. VariantStart[s+1] belong to species s. */
+	UPROPERTY()
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> VariantMeshes;
+
+	TArray<int32> VariantStart;
+	/** Per variant: bottom-centre of the mesh bounds and its height, in mesh space. */
+	TArray<FVector> VariantBase;
+	TArray<float> VariantHeight;
 
 	/** Plants per species; array index == instance index in that species' meshes. */
 	TArray<TArray<FWWPlant>> Plants;

@@ -13,3 +13,6 @@ Saved/
 *.VC.opendb
 *.xcworkspace
 *.xcodeproj
+
+# Third-party assets downloaded by Tools/fetch_assets.py
+SourceAssets/

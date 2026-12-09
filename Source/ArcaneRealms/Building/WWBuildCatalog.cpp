@@ -410,6 +410,17 @@ const TArray<FWWStructureDef>& FWWBuildCatalog::Structures()
 	return Catalog;
 }
 
+const TCHAR* FWWBuildCatalog::SurfaceNameOf(const FLinearColor& Color)
+{
+	if (Color.Equals(Plaster)) { return TEXT("Plaster"); }
+	if (Color.Equals(Timber))  { return TEXT("Timber"); }
+	if (Color.Equals(Oak))     { return TEXT("Oak"); }
+	if (Color.Equals(Stone))   { return TEXT("Stone"); }
+	if (Color.Equals(Slate))   { return TEXT("Slate"); }
+	if (Color.Equals(Iron))    { return TEXT("Iron"); }
+	return nullptr;
+}
+
 const TArray<FLinearColor>& FWWBuildCatalog::Palette()
 {
 	static const TArray<FLinearColor> Colors = {

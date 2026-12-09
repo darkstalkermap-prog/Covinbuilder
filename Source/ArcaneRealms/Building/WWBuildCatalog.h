@@ -23,6 +23,9 @@ public:
 	/** Stone or wood - what a piece sounds like underfoot and when set down. */
 	static EWWSurface SurfaceOf(FName Id);
 
+	/** Name of the scanned surface (Plaster, Timber, Oak, Stone, Slate, Iron) a stock colour stands for, or null. */
+	static const TCHAR* SurfaceNameOf(const FLinearColor& Color);
+
 	/** Colours offered when recolouring a piece. */
 	static const TArray<FLinearColor>& Palette();
 

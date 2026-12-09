@@ -76,18 +76,69 @@ def _make_terrain():
     _finish(mat)
 
 
+# Engine-supplied tiling normal maps that can serve as water ripples. The first one found is used.
+_RIPPLE_CANDIDATES = [
+    "/Engine/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n",
+    "/Engine/EngineMaterials/WaterNormal",
+    "/Engine/EngineMaterials/DefaultNormal_Uncompressed",
+]
+
+
 def _make_water():
-    """Translucent, glossy water surface."""
+    """Translucent water: depth-based clarity, glancing-angle reflectivity, two drifting ripple layers."""
     mat = _new_material("M_WW_Water")
     _try_set(mat, "blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     _try_set(mat, "translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
     _try_set(mat, "two_sided", True)
     color = _vector_param(mat, "Color", (0.010, 0.045, 0.060, 1.0), 0)
-    opacity = _scalar_param(mat, "Opacity", 0.82, 250)
     _mel.connect_material_property(color, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    _mel.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
     _mel.connect_material_property(_constant(mat, 0.04, 400), "", unreal.MaterialProperty.MP_ROUGHNESS)
     _mel.connect_material_property(_constant(mat, 0.0, 500), "", unreal.MaterialProperty.MP_METALLIC)
+
+    # Shallow water is clear, deep water is opaque; edges fade out against the shore.
+    try:
+        depth = _mel.create_material_expression(mat, unreal.MaterialExpressionDepthFade, -700, 250)
+        depth.set_editor_property("fade_distance_default", 220.0)
+        fresnel = _mel.create_material_expression(mat, unreal.MaterialExpressionFresnel, -700, 600)
+        base = _scalar_param(mat, "Opacity", 0.78, 700)
+        glance = _mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -400, 600)
+        _mel.connect_material_expressions(base, "", glance, "A")
+        _mel.connect_material_expressions(_constant(mat, 1.0, 800), "", glance, "B")
+        _mel.connect_material_expressions(fresnel, "", glance, "Alpha")
+        opacity = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, 450)
+        _mel.connect_material_expressions(depth, "", opacity, "A")
+        _mel.connect_material_expressions(glance, "", opacity, "B")
+        _mel.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+    except Exception as error:
+        unreal.log_warning("ArcaneRealms setup: simple water opacity used ({})".format(error))
+        _mel.connect_material_property(_scalar_param(mat, "Opacity", 0.82, 250), "", unreal.MaterialProperty.MP_OPACITY)
+
+    # Ripples: two copies of a tiling normal map drifting in different directions.
+    ripple = next((path for path in _RIPPLE_CANDIDATES if _eal.does_asset_exist(path)), None)
+    if ripple:
+        try:
+            texture = _eal.load_asset(ripple)
+            layers = []
+            for index, (tiling, speed_x, speed_y) in enumerate(((60.0, 0.010, 0.006), (23.0, -0.007, 0.009))):
+                coords = _mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1300, 1000 + index * 300)
+                coords.set_editor_property("u_tiling", tiling)
+                coords.set_editor_property("v_tiling", tiling)
+                panner = _mel.create_material_expression(mat, unreal.MaterialExpressionPanner, -1050, 1000 + index * 300)
+                panner.set_editor_property("speed_x", speed_x)
+                panner.set_editor_property("speed_y", speed_y)
+                _mel.connect_material_expressions(coords, "", panner, "Coordinate")
+                sample = _mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -800, 1000 + index * 300)
+                sample.set_editor_property("texture", texture)
+                sample.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+                _mel.connect_material_expressions(panner, "", sample, "UVs")
+                layers.append(sample)
+            mixed = _mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -500, 1100)
+            _mel.connect_material_expressions(layers[0], "RGB", mixed, "A")
+            _mel.connect_material_expressions(layers[1], "RGB", mixed, "B")
+            _mel.connect_material_expressions(_constant(mat, 0.5, 1300), "", mixed, "Alpha")
+            _mel.connect_material_property(mixed, "", unreal.MaterialProperty.MP_NORMAL)
+        except Exception as error:
+            unreal.log_warning("ArcaneRealms setup: water ripples skipped ({})".format(error))
     _finish(mat)
 
 
@@ -142,6 +193,13 @@ def _on_tick(_delta):
         setup_materials()
     except Exception as error:
         unreal.log_error("ArcaneRealms setup failed: {}".format(error))
+    # Import any third-party assets that have been downloaded (see Tools/fetch_assets.py).
+    try:
+        import ww_import_assets
+        if ww_import_assets.has_pending_sources():
+            ww_import_assets.run()
+    except Exception as error:
+        unreal.log_error("ArcaneRealms asset import failed: {}".format(error))
 
 
 _handle = unreal.register_slate_post_tick_callback(_on_tick)

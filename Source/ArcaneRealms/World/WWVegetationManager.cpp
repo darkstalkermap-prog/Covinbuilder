@@ -10,15 +10,23 @@
 
 namespace
 {
+	// Name, TrunkCollision, CanopyCollision, Grows, MeshScale, TrunkHeight, TrunkDiameter, ConeCanopy, CanopySize, CanopyCenterZ, TrunkColor, CanopyColor, GrowSeconds, Spacing
 	const FWWSpeciesDef GSpecies[] =
 	{
-		{ TEXT("Pine"),       true,  520.f, 42.f, true,  FVector(430.f, 430.f, 950.f), 690.f, FLinearColor(0.085f, 0.055f, 0.035f), FLinearColor(0.020f, 0.070f, 0.030f), 240.f, 330.f },
-		{ TEXT("Oak"),        true,  360.f, 60.f, false, FVector(680.f, 680.f, 540.f), 560.f, FLinearColor(0.090f, 0.065f, 0.045f), FLinearColor(0.055f, 0.130f, 0.030f), 300.f, 420.f },
-		{ TEXT("Bush"),       false, 30.f,  10.f, false, FVector(170.f, 170.f, 115.f), 50.f,  FLinearColor(0.080f, 0.060f, 0.040f), FLinearColor(0.045f, 0.110f, 0.035f), 90.f,  150.f },
-		{ TEXT("Wildflower"), false, 26.f,  2.f,  false, FVector(13.f, 13.f, 10.f),    29.f,  FLinearColor(0.090f, 0.200f, 0.050f), FLinearColor(0.750f, 0.520f, 0.080f), 45.f,  45.f },
+		{ TEXT("Pine"),       true,  false, true,  1.0f, 520.f, 42.f, true,  FVector(430.f, 430.f, 950.f), 690.f, FLinearColor(0.085f, 0.055f, 0.035f), FLinearColor(0.020f, 0.070f, 0.030f), 240.f, 330.f },
+		{ TEXT("Oak"),        true,  false, true,  1.8f, 360.f, 60.f, false, FVector(680.f, 680.f, 540.f), 560.f, FLinearColor(0.090f, 0.065f, 0.045f), FLinearColor(0.055f, 0.130f, 0.030f), 300.f, 420.f },
+		{ TEXT("Bush"),       false, false, true,  1.0f, 30.f,  10.f, false, FVector(170.f, 170.f, 115.f), 50.f,  FLinearColor(0.080f, 0.060f, 0.040f), FLinearColor(0.045f, 0.110f, 0.035f), 90.f,  150.f },
+		{ TEXT("Wildflower"), false, false, true,  1.6f, 26.f,  2.f,  false, FVector(13.f, 13.f, 10.f),    29.f,  FLinearColor(0.090f, 0.200f, 0.050f), FLinearColor(0.750f, 0.520f, 0.080f), 45.f,  45.f },
+		{ TEXT("Boulder"),    false, true,  false, 1.4f, 4.f,   4.f,  false, FVector(230.f, 200.f, 150.f), 45.f,  FLinearColor(0.160f, 0.155f, 0.145f), FLinearColor(0.160f, 0.155f, 0.145f), 1.f,   380.f },
 	};
 
 	const float GSeedlingScale = 0.06f;
+
+	/** Height of the stand-in shape, used to size collision to an imported mesh. */
+	float StandInHeight(const FWWSpeciesDef& Def)
+	{
+		return Def.CanopyCenterZ + Def.CanopySize.Z * 0.5f;
+	}
 }
 
 AWWVegetationManager::AWWVegetationManager()
@@ -46,9 +54,32 @@ void AWWVegetationManager::Initialize(AWWTerrain* InTerrain)
 		return;
 	}
 
+	VariantStart.Reset();
 	for (int32 S = 0; S < NumSpecies(); ++S)
 	{
 		const FWWSpeciesDef& Def = GSpecies[S];
+
+		// Imported meshes for this species, if any have been installed.
+		VariantStart.Add(VariantMeshes.Num());
+		TArray<UStaticMesh*> Imported;
+		WWAssets::FindNatureMeshes(Def.Name, Imported);
+		for (UStaticMesh* Mesh : Imported)
+		{
+			const FBoxSphereBounds Bounds = Mesh->GetBounds();
+			if (Bounds.BoxExtent.Z < 0.5f)
+			{
+				continue;
+			}
+			UInstancedStaticMeshComponent* Visual = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Mesh_%s_%d"), Def.Name, VariantMeshes.Num()));
+			Visual->SetupAttachment(GetRootComponent());
+			Visual->SetStaticMesh(Mesh);
+			Visual->SetCollisionProfileName(TEXT("NoCollision"));
+			Visual->RegisterComponent();
+			VariantMeshes.Add(Visual);
+			VariantBase.Add(FVector(Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z - Bounds.BoxExtent.Z));
+			VariantHeight.Add(Bounds.BoxExtent.Z * 2.f);
+		}
+		const bool bRealistic = VariantMeshes.Num() > VariantStart[S];
 
 		UInstancedStaticMeshComponent* Trunk = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Trunk_%s"), Def.Name));
 		Trunk->SetupAttachment(GetRootComponent());
@@ -62,10 +93,15 @@ void AWWVegetationManager::Initialize(AWWTerrain* InTerrain)
 		Canopy->SetupAttachment(GetRootComponent());
 		Canopy->SetStaticMesh(Def.bConeCanopy ? WWAssets::Cone() : WWAssets::Sphere());
 		Canopy->SetMaterial(0, WWAssets::MakeTint(this, Def.CanopyColor, 0.8f));
-		Canopy->SetCollisionProfileName(TEXT("NoCollision"));
+		Canopy->SetCollisionProfileName(Def.bCanopyCollision ? TEXT("BlockAll") : TEXT("NoCollision"));
 		Canopy->RegisterComponent();
 		CanopyMeshes.Add(Canopy);
+
+		// With real meshes the shapes stay as invisible collision only.
+		Trunk->SetVisibility(!bRealistic);
+		Canopy->SetVisibility(!bRealistic);
 	}
+	VariantStart.Add(VariantMeshes.Num());
 }
 
 void AWWVegetationManager::Tick(float DeltaSeconds)
@@ -171,6 +207,28 @@ void AWWVegetationManager::GenerateInitial(int32 Seed)
 		}
 	}
 
+	// Boulders: on broken ground, thinning out into the meadow.
+	const float RockStep = 1500.f;
+	for (float Y = -Half; Y < Half; Y += RockStep)
+	{
+		for (float X = -Half; X < Half; X += RockStep)
+		{
+			const float Px = X + Rng.FRandRange(-0.5f, 0.5f) * RockStep;
+			const float Py = Y + Rng.FRandRange(-0.5f, 0.5f) * RockStep;
+			const float Roll = Rng.FRand();
+			if (!IsPlantableFor(static_cast<int32>(EWWSpecies::Boulder), Px, Py))
+			{
+				continue;
+			}
+			const float Meadow = WWCore::MeadowMask(Px * 0.01f, Py * 0.01f);
+			const float Rough = 1.f - Terrain->GetNormalAt(Px, Py).Z;
+			if (Roll < (0.12f + Rough * 2.5f) * (1.f - Meadow * 0.85f))
+			{
+				AddPlant(EWWSpecies::Boulder, Px, Py, 0.6f, 1.8f);
+			}
+		}
+	}
+
 	for (int32 S = 0; S < NumSpecies(); ++S)
 	{
 		RebuildSpecies(S);
@@ -203,7 +261,7 @@ int32 AWWVegetationManager::SeedPlants(const FVector& Center, float Radius, int3
 		}
 
 		const FWWSpeciesDef& Def = GSpecies[Chosen];
-		if (!IsPlantable(X, Y) || HasNeighbourWithin(X, Y, Def.Spacing))
+		if (!IsPlantableFor(Chosen, X, Y) || HasNeighbourWithin(X, Y, Def.Spacing))
 		{
 			continue;
 		}
@@ -213,13 +271,9 @@ int32 AWWVegetationManager::SeedPlants(const FVector& Center, float Radius, int3
 		Plant.Position = FVector2D(X, Y);
 		Plant.Yaw = Rng.FRandRange(0.f, 360.f);
 		Plant.MaxScale = Rng.FRandRange(0.75f, 1.4f);
-		Plant.Growth = 0.f;
+		Plant.Growth = Def.bGrows ? 0.f : 1.f;
+		AddPlantInstance(Plant);
 		Plants[Chosen].Add(Plant);
-
-		FTransform Trunk, Canopy;
-		MakeTransforms(Plant, Trunk, Canopy);
-		TrunkMeshes[Chosen]->AddInstance(Trunk);
-		CanopyMeshes[Chosen]->AddInstance(Canopy);
 		++Planted;
 	}
 	return Planted;
@@ -320,6 +374,18 @@ bool AWWVegetationManager::IsPlantable(float X, float Y) const
 	return Height > Terrain->GetWaterLevel() + 40.f && Height < 8000.f && Terrain->GetNormalAt(X, Y).Z > 0.78f;
 }
 
+bool AWWVegetationManager::IsPlantableFor(int32 Species, float X, float Y) const
+{
+	if (Species != static_cast<int32>(EWWSpecies::Boulder))
+	{
+		return IsPlantable(X, Y);
+	}
+	// Rocks sit anywhere dry that is not a sheer face.
+	return Terrain && Terrain->IsInside(X, Y, 300.f)
+		&& Terrain->GetHeightAt(X, Y) > Terrain->GetWaterLevel() - 30.f
+		&& Terrain->GetNormalAt(X, Y).Z > 0.55f;
+}
+
 bool AWWVegetationManager::HasNeighbourWithin(float X, float Y, float Distance) const
 {
 	const FVector2D P(X, Y);
@@ -339,22 +405,81 @@ bool AWWVegetationManager::HasNeighbourWithin(float X, float Y, float Distance) 
 	return false;
 }
 
-void AWWVegetationManager::MakeTransforms(const FWWPlant& Plant, FTransform& OutTrunk, FTransform& OutCanopy) const
+int32 AWWVegetationManager::NumVariants(int32 Species) const
 {
-	const FWWSpeciesDef& Def = GSpecies[FMath::Min<int32>(Plant.Species, NumSpecies() - 1)];
-	const float Scale = Plant.MaxScale * FMath::Lerp(GSeedlingScale, 1.f, FMath::Clamp(Plant.Growth, 0.f, 1.f));
+	return VariantStart.IsValidIndex(Species + 1) ? VariantStart[Species + 1] - VariantStart[Species] : 0;
+}
+
+int32 AWWVegetationManager::GetRealisticSpeciesCount() const
+{
+	int32 Count = 0;
+	for (int32 S = 0; S < NumSpecies(); ++S)
+	{
+		Count += NumVariants(S) > 0 ? 1 : 0;
+	}
+	return Count;
+}
+
+int32 AWWVegetationManager::PickVariant(const FWWPlant& Plant) const
+{
+	// Chosen from the position so a plant keeps its look across saves.
+	const int32 Count = NumVariants(Plant.Species);
+	if (Count <= 0)
+	{
+		return 0;
+	}
+	const uint32 Hash = WWCore::Hash2(FMath::RoundToInt(Plant.Position.X), FMath::RoundToInt(Plant.Position.Y), 7717u);
+	return static_cast<int32>(Hash % static_cast<uint32>(Count));
+}
+
+void AWWVegetationManager::MakeTransforms(const FWWPlant& Plant, FTransform& OutTrunk, FTransform& OutCanopy, FTransform& OutVisual) const
+{
+	const int32 Species = FMath::Min<int32>(Plant.Species, NumSpecies() - 1);
+	const FWWSpeciesDef& Def = GSpecies[Species];
+	const float Grown = Def.bGrows ? FMath::Lerp(GSeedlingScale, 1.f, FMath::Clamp(Plant.Growth, 0.f, 1.f)) : 1.f;
+	float Scale = Plant.MaxScale * Grown;
 	const float Ground = Terrain ? Terrain->GetHeightAt(Plant.Position.X, Plant.Position.Y) : 0.f;
 	const FQuat Rotation = FRotator(0.f, Plant.Yaw, 0.f).Quaternion();
+	const FVector Root(Plant.Position.X, Plant.Position.Y, Ground);
+
+	OutVisual = FTransform::Identity;
+	const int32 VariantIndex = VariantStart.IsValidIndex(Species) ? VariantStart[Species] + Plant.Variant : INDEX_NONE;
+	if (NumVariants(Species) > 0 && VariantBase.IsValidIndex(VariantIndex))
+	{
+		// Place the imported mesh by the bottom-centre of its bounds, sunk a little so it roots on slopes,
+		// and size the invisible collision shapes to match it.
+		const float VisualScale = Scale * Def.MeshScale;
+		const FVector Sink(0.f, 0.f, VariantHeight[VariantIndex] * VisualScale * 0.03f);
+		OutVisual = FTransform(Rotation, Root - Sink - Rotation.RotateVector(VariantBase[VariantIndex] * VisualScale), FVector(VisualScale));
+		Scale = VisualScale * VariantHeight[VariantIndex] / StandInHeight(Def);
+	}
 
 	// Engine cylinder/cone/sphere are 100 units across and centred on their origin.
 	// Trunks are sunk slightly so they stay rooted on slopes.
 	const float TrunkHeight = Def.TrunkHeight * Scale + 40.f * Scale;
 	OutTrunk = FTransform(Rotation,
-		FVector(Plant.Position.X, Plant.Position.Y, Ground - 40.f * Scale + TrunkHeight * 0.5f),
+		Root + FVector(0.f, 0.f, -40.f * Scale + TrunkHeight * 0.5f),
 		FVector(Def.TrunkDiameter * Scale / 100.f, Def.TrunkDiameter * Scale / 100.f, TrunkHeight / 100.f));
-	OutCanopy = FTransform(Rotation,
-		FVector(Plant.Position.X, Plant.Position.Y, Ground + Def.CanopyCenterZ * Scale),
-		Def.CanopySize * Scale / 100.f);
+	OutCanopy = FTransform(Rotation, Root + FVector(0.f, 0.f, Def.CanopyCenterZ * Scale), Def.CanopySize * Scale / 100.f);
+}
+
+void AWWVegetationManager::AddPlantInstance(FWWPlant& Plant)
+{
+	const int32 Species = Plant.Species;
+	if (!TrunkMeshes.IsValidIndex(Species))
+	{
+		return;
+	}
+	Plant.Variant = PickVariant(Plant);
+	FTransform Trunk, Canopy, Visual;
+	MakeTransforms(Plant, Trunk, Canopy, Visual);
+	TrunkMeshes[Species]->AddInstance(Trunk);
+	CanopyMeshes[Species]->AddInstance(Canopy);
+	Plant.VisualIndex = INDEX_NONE;
+	if (NumVariants(Species) > 0)
+	{
+		Plant.VisualIndex = VariantMeshes[VariantStart[Species] + Plant.Variant]->AddInstance(Visual);
+	}
 }
 
 void AWWVegetationManager::RebuildSpecies(int32 Species)
@@ -363,23 +488,39 @@ void AWWVegetationManager::RebuildSpecies(int32 Species)
 	{
 		return;
 	}
-	const TArray<FWWPlant>& List = Plants[Species];
+	TArray<FWWPlant>& List = Plants[Species];
+	const int32 Variants = NumVariants(Species);
+
 	TArray<FTransform> Trunks, Canopies;
+	TArray<TArray<FTransform>> Visuals;
 	Trunks.Reserve(List.Num());
 	Canopies.Reserve(List.Num());
-	for (const FWWPlant& Plant : List)
+	Visuals.SetNum(Variants);
+	for (FWWPlant& Plant : List)
 	{
-		FTransform Trunk, Canopy;
-		MakeTransforms(Plant, Trunk, Canopy);
+		Plant.Variant = PickVariant(Plant);
+		FTransform Trunk, Canopy, Visual;
+		MakeTransforms(Plant, Trunk, Canopy, Visual);
 		Trunks.Add(Trunk);
 		Canopies.Add(Canopy);
+		Plant.VisualIndex = Variants > 0 ? Visuals[Plant.Variant].Add(Visual) : INDEX_NONE;
 	}
+
 	TrunkMeshes[Species]->ClearInstances();
 	CanopyMeshes[Species]->ClearInstances();
 	if (List.Num() > 0)
 	{
 		TrunkMeshes[Species]->AddInstances(Trunks, false);
 		CanopyMeshes[Species]->AddInstances(Canopies, false);
+	}
+	for (int32 V = 0; V < Variants; ++V)
+	{
+		UInstancedStaticMeshComponent* Mesh = VariantMeshes[VariantStart[Species] + V];
+		Mesh->ClearInstances();
+		if (Visuals[V].Num() > 0)
+		{
+			Mesh->AddInstances(Visuals[V], false);
+		}
 	}
 }
 
@@ -389,10 +530,15 @@ void AWWVegetationManager::UpdateInstance(int32 Species, int32 Index)
 	{
 		return;
 	}
-	FTransform Trunk, Canopy;
-	MakeTransforms(Plants[Species][Index], Trunk, Canopy);
+	const FWWPlant& Plant = Plants[Species][Index];
+	FTransform Trunk, Canopy, Visual;
+	MakeTransforms(Plant, Trunk, Canopy, Visual);
 	TrunkMeshes[Species]->UpdateInstanceTransform(Index, Trunk, false, true, true);
 	CanopyMeshes[Species]->UpdateInstanceTransform(Index, Canopy, false, true, true);
+	if (Plant.VisualIndex != INDEX_NONE && NumVariants(Species) > 0)
+	{
+		VariantMeshes[VariantStart[Species] + Plant.Variant]->UpdateInstanceTransform(Plant.VisualIndex, Visual, false, true, true);
+	}
 }
 
 void AWWVegetationManager::HandleTerrainEdited(const FVector2D& Center, float Radius)
