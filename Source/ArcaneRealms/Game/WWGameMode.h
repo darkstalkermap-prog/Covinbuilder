@@ -8,6 +8,7 @@
 
 class AWWTerrain;
 class AWWVegetationManager;
+class AWWMist;
 class AWWEnvironment;
 class AWWAudioDirector;
 class AWWPuzzleManager;
@@ -71,6 +72,7 @@ private:
 
 	UPROPERTY() TObjectPtr<AWWTerrain> Terrain;
 	UPROPERTY() TObjectPtr<AWWVegetationManager> Vegetation;
+	UPROPERTY() TObjectPtr<AWWMist> Mist;
 	UPROPERTY() TObjectPtr<AWWEnvironment> Environment;
 	UPROPERTY() TObjectPtr<AWWAudioDirector> Audio;
 	UPROPERTY() TObjectPtr<AWWPuzzleManager> Puzzles;

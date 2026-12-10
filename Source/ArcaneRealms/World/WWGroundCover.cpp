@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Game/WWAssets.h"
+#include "Game/WWGraphics.h"
 #include "Kismet/GameplayStatics.h"
 #include "World/WWTerrain.h"
 
@@ -16,9 +17,8 @@ namespace
 {
 	const float GTileCm = 1600.f;      // tile edge
 	const int32 GTileReach = 3;        // tiles kept on each side of the camera's tile (7 x 7)
-	const float GCellCm = 24.f;        // one candidate clump per cell
-	const float GCullStart = 3600.f;   // clumps fade out between these distances; the ground's own
-	const float GCullEnd = 4800.f;     // grass texture carries on beyond
+	// Candidate spacing and fade-out distance come from the graphics preset (WWGraphics); Epic is
+	// one candidate every 24 cm, fading out between 36 and 48 m where the ground's texture carries on.
 	const int32 GMaxMeshes = 6;        // the fullest clumps of the pack
 	const int32 GTilesPerTick = 3;     // spread refilling over frames
 	const float GClumpMin = 30.f, GClumpMax = 58.f;   // natural clump height range (cm)
@@ -42,6 +42,22 @@ void AWWGroundCover::Initialize(AWWTerrain* InTerrain, int32 InSeed)
 	if (Terrain && !Terrain->OnTerrainEdited.IsBoundToObject(this))
 	{
 		Terrain->OnTerrainEdited.AddUObject(this, &AWWGroundCover::Refresh);
+	}
+	if (!GraphicsHandle.IsValid())
+	{
+		// A new preset changes density and reach: refill every tile with the new settings.
+		GraphicsHandle = WWGraphics::OnChanged().AddWeakLambda(this, [this]()
+		{
+			for (auto& Pair : Active)
+			{
+				for (UInstancedStaticMeshComponent* Part : Pair.Value.Parts)
+				{
+					const float Reach = WWGraphics::GroundCoverReach();
+					Part->SetCullDistances(static_cast<int32>(Reach * 0.75f), static_cast<int32>(Reach));
+				}
+				Dirty.AddUnique(Pair.Key);
+			}
+		});
 	}
 	// A new world: every tile is filled afresh.
 	TArray<FIntPoint> Keys;
@@ -215,7 +231,7 @@ void AWWGroundCover::FillTile(const FIntPoint& Key, FTile& Tile)
 		CollectBuildings(FBox2D(FVector2D(X0, Y0), FVector2D(X0 + GTileCm, Y0 + GTileCm)), Buildings);
 
 		FRandomStream Rng(HashCombine(GetTypeHash(Key), static_cast<uint32>(Seed) * 2654435761u));
-		const int32 Cells = FMath::RoundToInt32(GTileCm / GCellCm);
+		const int32 Cells = FMath::RoundToInt32(GTileCm / WWGraphics::GroundCoverCell());
 		const float WaterLevel = Terrain->GetWaterLevel();
 		for (int32 CY = 0; CY < Cells; ++CY)
 		{
@@ -289,8 +305,9 @@ TArray<UInstancedStaticMeshComponent*> AWWGroundCover::TakeParts()
 		Part->SetStaticMesh(Meshes[M]);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCastShadow(false);   // contact shadows ground the clumps; shadow maps would cost a lot
-		Part->SetCullDistances(static_cast<int32>(GCullStart), static_cast<int32>(GCullEnd));
+		Part->SetCullDistances(static_cast<int32>(WWGraphics::GroundCoverReach() * 0.75f), static_cast<int32>(WWGraphics::GroundCoverReach()));
 		Part->SetCanEverAffectNavigation(false);
+		Part->WorldPositionOffsetDisableDistance = static_cast<int32>(WWGraphics::GroundCoverReach() * 0.75f);
 		Part->RegisterComponent();
 		Parts.Add(Part);
 		AllParts.Add(Part);
@@ -398,4 +415,11 @@ int32 AWWGroundCover::GetInstanceCount() const
 		}
 	}
 	return Total;
+}
+
+void AWWGroundCover::EndPlay(const EEndPlayReason::Type Reason)
+{
+	WWGraphics::OnChanged().Remove(GraphicsHandle);
+	GraphicsHandle.Reset();
+	Super::EndPlay(Reason);
 }

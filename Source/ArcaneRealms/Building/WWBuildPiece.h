@@ -52,6 +52,8 @@ private:
 
 	float GlowBase = 0.f;
 	float GlowPhase = 0.f;
+	FVector GlowHome = FVector::ZeroVector;
+	bool bGlowIsFire = false;
 
 	FName DefId;
 	TArray<FLinearColor> Colors;

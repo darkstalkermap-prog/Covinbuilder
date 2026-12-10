@@ -164,9 +164,14 @@ void AWWBuildPiece::InitPiece(FName InDefId, bool bInGhost)
 		}
 		Mesh->SetCollisionConvexMeshes(Hulls);
 
-		// Anything that burns lights its surroundings.
+		// Anything that burns lights its surroundings with a shadow-casting firelight.
 		const float Flame = Def->Emissive[WWBuildSlot::Accent];
-		if (Flame >= 10.f && !Glow)
+		const FLinearColor Accent = Def->Colors[WWBuildSlot::Accent];
+		const bool bFire = Accent.R > 0.9f && Accent.G < 0.7f && Accent.B < 0.3f;
+		// Small magical glows (cauldron, runes, alchemy bench) light a room through Lumen from their own
+		// glowing surfaces; a point light on top washed the cottage mint-white. Only the portal arch,
+		// the strongest, gets a light of its own.
+		if (Flame >= (bFire ? 10.f : 6.f) && !Glow)
 		{
 			FVector Sum = FVector::ZeroVector;
 			int32 Count = 0;
@@ -180,14 +185,33 @@ void AWWBuildPiece::InitPiece(FName InDefId, bool bInGhost)
 			}
 			Glow = NewObject<UPointLightComponent>(this, TEXT("Glow"));
 			Glow->SetupAttachment(Mesh);
-			Glow->SetRelativeLocation(Count > 0 ? Sum / Count + FVector(0.f, 0.f, 15.f) : FVector(0.f, 0.f, 100.f));
+			GlowHome = Count > 0 ? Sum / Count + FVector(0.f, 0.f, 15.f) : FVector(0.f, 0.f, 100.f);
+			Glow->SetRelativeLocation(GlowHome);
 			Glow->SetIntensityUnits(ELightUnits::Candelas);
-			GlowBase = Flame * 1.6f;
+			bGlowIsFire = bFire;
+			if (bFire)
+			{
+				// A wood fire burns at about 1900 K: warm orange, not the accent's saturated paint colour.
+				GlowBase = Flame * 1.6f;
+				Glow->SetUseTemperature(true);
+				Glow->SetTemperature(1900.f);
+				Glow->SetLightColor(FLinearColor(1.f, 0.93f, 0.85f));
+				Glow->SetAttenuationRadius(1400.f);
+				Glow->SetSourceRadius(12.f);
+				Glow->SetCastShadows(true);
+				Glow->SetVolumetricScatteringIntensity(1.f);
+			}
+			else
+			{
+				// Magic glows softly in its own colour, eased toward white so it lights rather than tints.
+				GlowBase = Flame * 0.3f;
+				Glow->SetLightColor(FMath::Lerp(Accent, FLinearColor::White, 0.3f));
+				Glow->SetAttenuationRadius(650.f);
+				Glow->SetSourceRadius(25.f);
+				Glow->SetCastShadows(false);
+				Glow->SetVolumetricScatteringIntensity(0.6f);
+			}
 			Glow->SetIntensity(GlowBase);
-			Glow->SetLightColor(Def->Colors[WWBuildSlot::Accent]);
-			Glow->SetAttenuationRadius(1400.f);
-			Glow->SetSourceRadius(12.f);
-			Glow->SetCastShadows(true);
 			Glow->RegisterComponent();
 			GlowPhase = FMath::FRandRange(0.f, 100.f);
 			SetActorTickEnabled(true);
@@ -202,10 +226,23 @@ void AWWBuildPiece::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (Glow)
 	{
-		// Layered sines give an irregular, flame-like waver.
 		GlowPhase += DeltaSeconds;
-		const float Waver = 0.82f + 0.10f * FMath::Sin(GlowPhase * 11.3f) + 0.06f * FMath::Sin(GlowPhase * 23.7f + 1.3f) + 0.04f * FMath::Sin(GlowPhase * 4.1f);
-		Glow->SetIntensity(GlowBase * Waver);
+		if (bGlowIsFire)
+		{
+			// Smooth noise at a few speeds: a slow breathing of the fire, quicker licks of flame, and
+			// the flame itself swaying a few centimetres so shadows in the room move with it.
+			const float T = GlowPhase;
+			const float Waver = 0.86f + 0.08f * FMath::PerlinNoise1D(T * 1.7f) + 0.06f * FMath::PerlinNoise1D(T * 7.3f + 11.f)
+				+ 0.03f * FMath::PerlinNoise1D(T * 17.f + 37.f);
+			Glow->SetIntensity(GlowBase * Waver);
+			const FVector Sway(3.f * FMath::PerlinNoise1D(T * 2.3f + 5.f), 3.f * FMath::PerlinNoise1D(T * 2.1f + 71.f), 2.f * FMath::PerlinNoise1D(T * 3.1f + 19.f));
+			Glow->SetRelativeLocation(GlowHome + Sway);
+		}
+		else
+		{
+			// Magic breathes slowly instead of flickering.
+			Glow->SetIntensity(GlowBase * (0.88f + 0.12f * FMath::Sin(GlowPhase * 1.3f) * FMath::Sin(GlowPhase * 0.37f + 1.f)));
+		}
 	}
 }
 
@@ -289,7 +326,14 @@ void AWWBuildPiece::ApplyMaterials()
 			}
 			else
 			{
-				Mesh->SetMaterial(Slot, WWAssets::MakeTint(this, Colors[Slot], Def->Roughness[Slot], Def->Emissive[Slot]));
+				// A glowing surface that already has a light of its own (Glow) is kept dim: Lumen bounces
+				// bright emissive surfaces around a room and washed the cottage in the cauldron's green.
+				float Emissive = Def->Emissive[Slot];
+				if (Glow && !bGlowIsFire && Slot == WWBuildSlot::Accent)
+				{
+					Emissive *= 0.3f;
+				}
+				Mesh->SetMaterial(Slot, WWAssets::MakeTint(this, Colors[Slot], Def->Roughness[Slot], Emissive));
 			}
 		}
 	}

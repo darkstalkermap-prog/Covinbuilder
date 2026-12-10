@@ -231,18 +231,34 @@ def _mask(mat, source, channel, x, y):
 
 
 MPC_PATH = GAME_ROOT + "/Materials/MPC_WW_World"
+# Set by the game at run time (AWWEnvironment): rain wetness, wind, how much of the night sky shows.
+_WORLD_SCALARS = (("Wetness", 0.0), ("WindStrength", 0.35), ("WindDirX", 0.8), ("WindDirY", 0.6), ("StarBrightness", 0.0))
 
 
 def ensure_world_parameters():
     """MPC_WW_World: values the game sets at run time and every material can read
     (ground wetness after rain, wind strength and direction for plants and water)."""
     if _eal.does_asset_exist(MPC_PATH):
-        return _eal.load_asset(MPC_PATH)
+        mpc = _eal.load_asset(MPC_PATH)
+        scalars = list(mpc.get_editor_property("scalar_parameters"))
+        have = set(str(p.get_editor_property("parameter_name")) for p in scalars)
+        added = False
+        for name, value in _WORLD_SCALARS:
+            if name not in have:
+                param = unreal.CollectionScalarParameter()
+                param.set_editor_property("parameter_name", name)
+                param.set_editor_property("default_value", value)
+                scalars.append(param)
+                added = True
+        if added:
+            mpc.set_editor_property("scalar_parameters", scalars)
+            _eal.save_loaded_asset(mpc)
+        return mpc
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     mpc = tools.create_asset("MPC_WW_World", GAME_ROOT + "/Materials", unreal.MaterialParameterCollection,
                              unreal.MaterialParameterCollectionFactoryNew())
     scalars = []
-    for name, value in (("Wetness", 0.0), ("WindStrength", 0.35), ("WindDirX", 0.8), ("WindDirY", 0.6)):
+    for name, value in _WORLD_SCALARS:
         param = unreal.CollectionScalarParameter()
         param.set_editor_property("parameter_name", name)
         param.set_editor_property("default_value", value)
@@ -793,3 +809,318 @@ def has_pending_sources():
 
 if __name__ == "__main__":
     run()
+
+
+# ---------------------------------------------------------------------------------------------
+# Wind. Every imported plant is drawn through the glTF importer's base material (copied into the
+# project as Materials/Imported/M_Default). Its World Position Offset is fed by MF_WW_Wind, whose
+# strength is set per plant kind on the material instances: 0 for rocks and dead wood.
+# ---------------------------------------------------------------------------------------------
+
+WIND_FUNCTION = GAME_ROOT + "/Materials/MF_WW_Wind"
+WIND_BASE = GAME_ROOT + "/Materials/Imported/M_Default"
+
+# slot: (sway in cm at the reference height, reference height cm, sway speed, leaf flutter cm)
+WIND_BY_SLOT = {
+    "Grass":      (7.0,   45.0, 1.30, 0.8),
+    "Wildflower": (6.0,   35.0, 1.15, 0.8),
+    "Fern":       (7.0,   80.0, 0.95, 1.2),
+    "Bush":       (5.0,  160.0, 0.70, 1.2),
+    "Oak":        (22.0, 1500.0, 0.32, 1.6),
+    "Pine":       (16.0, 1500.0, 0.30, 0.6),
+}
+
+
+class _FunctionGraph(_Graph):
+    def node(self, cls, x=-1200, y=None, **props):
+        if y is None:
+            self.y += 60
+            y = self.y
+        n = _mel.create_material_expression_in_function(self.mat, cls, x, y)
+        for key, value in props.items():
+            n.set_editor_property(key, value)
+        return n
+
+
+def build_wind_function():
+    """MF_WW_Wind: a plant bends downwind by (height above its root / WindHeight)^2 * WindSway,
+    swaying with two slow waves and the world's gusts (MPC_WW_World.WindStrength, 0.5 = a breeze),
+    and its leaves flutter. The phase comes from the plant's position, so neighbours move apart."""
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    if _eal.does_asset_exist(WIND_FUNCTION):
+        mf = _eal.load_asset(WIND_FUNCTION)
+        _mel.delete_all_material_expressions_in_function(mf)
+    else:
+        mf = tools.create_asset("MF_WW_Wind", GAME_ROOT + "/Materials", unreal.MaterialFunction,
+                                unreal.MaterialFunctionFactoryNew())
+    mpc = ensure_world_parameters()
+    g = _FunctionGraph(mf)
+
+    def param(name, value):
+        return g.node(unreal.MaterialExpressionScalarParameter, parameter_name=name, default_value=float(value))
+
+    def world(name):
+        return g.node(unreal.MaterialExpressionCollectionParameter, collection=mpc, parameter_name=name)
+
+    def sine(a):
+        n = g.node(unreal.MaterialExpressionSine)
+        n.set_editor_property("period", 6.2831853)
+        g.link(a, "", n, "")
+        return n
+
+    sway = param("WindSway", 0.0)
+    height = param("WindHeight", 100.0)
+    speed = param("WindSpeed", 1.0)
+    flutter = param("WindFlutter", 0.0)
+
+    wp = g.node(unreal.MaterialExpressionWorldPosition)
+    op = g.node(unreal.MaterialExpressionObjectPositionWS)
+    rise = g.node(unreal.MaterialExpressionMax)
+    g.link(g.sub(g.mask(wp, "b"), g.mask(op, "b")), "", rise, "A")
+    rise.set_editor_property("const_b", 0.0)
+    r = g.node(unreal.MaterialExpressionMin)
+    g.link(g.div(rise, height), "", r, "A")
+    r.set_editor_property("const_b", 2.0)
+    bend = g.mul(r, r)
+
+    phase = g.mul(g.add(g.mask(op, "r"), g.mask(op, "g")), 0.0023)
+    t = g.mul(g.node(unreal.MaterialExpressionTime), speed)
+    wave = g.add(g.add(0.62, g.mul(sine(g.add(t, phase)), 0.28)),
+                 g.mul(sine(g.add(g.mul(t, 2.37), g.mul(phase, 1.7))), 0.12))
+    strength = g.mul(world("WindStrength"), 2.0)
+    amount = g.mul(g.mul(g.mul(sway, bend), wave), strength)
+    direction = g.append(g.append(world("WindDirX"), world("WindDirY")), g.const(0.0))
+    push = g.mul(direction, amount)
+
+    jitter = g.add(g.add(g.mul(g.mask(wp, "r"), 0.031), g.mul(g.mask(wp, "g"), 0.027)), g.mul(g.mask(wp, "b"), 0.019))
+    leaf = g.mul(g.mul(g.mul(sine(g.add(g.mul(t, 6.5), jitter)), flutter), r), strength)
+    leaf3 = g.mul(g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.45, 0.35, 1.0, 1.0)), leaf)
+
+    out = g.node(unreal.MaterialExpressionFunctionOutput, x=0, y=0, output_name="Offset")
+    g.link(g.add(push, leaf3), "", out, "")
+    _mel.update_material_function(mf)
+    _eal.save_loaded_asset(mf)
+    return mf
+
+
+def add_plant_wind():
+    """Wires MF_WW_Wind into the plants' base material and sets each plant kind's sway."""
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([GAME_ROOT], True)
+    if not _eal.does_asset_exist(WIND_BASE):
+        _warn("no imported plant base material yet: wind skipped")
+        return
+    mf = build_wind_function()
+    base = _eal.load_asset(WIND_BASE)
+    if _mel.get_material_property_input_node(base, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET) is None:
+        call = _mel.create_material_expression(base, unreal.MaterialExpressionMaterialFunctionCall, -600, 900)
+        call.set_material_function(mf)
+        _mel.connect_material_property(call, "Offset", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    # Nanite needs to know how far a vertex may move, or swaying leaves are clipped at their bounds.
+    _try_set(base, "max_world_position_offset_displacement", 80.0)
+    _mel.recompile_material(base)
+    _eal.save_loaded_asset(base)
+
+    made = 0
+    for slot, (sway, height, speed, flutter) in WIND_BY_SLOT.items():
+        root = "{}/Nature/{}".format(GAME_ROOT, slot)
+        if not _eal.does_directory_exist(root):
+            continue
+        for asset_path in _eal.list_assets(root, True, False):
+            if str(_eal.find_asset_data(asset_path).asset_class_path.asset_name) != "MaterialInstanceConstant":
+                continue
+            mi = _eal.load_asset(asset_path)
+            masked = False
+            parent = mi.get_editor_property("parent")
+            while parent is not None:
+                if "Mask" in parent.get_name():
+                    masked = True
+                parent = parent.get_editor_property("parent") if isinstance(parent, unreal.MaterialInstance) else None
+            _mel.set_material_instance_scalar_parameter_value(mi, "WindSway", sway)
+            _mel.set_material_instance_scalar_parameter_value(mi, "WindHeight", height)
+            _mel.set_material_instance_scalar_parameter_value(mi, "WindSpeed", speed)
+            _mel.set_material_instance_scalar_parameter_value(mi, "WindFlutter", flutter if masked else 0.0)
+            _mel.update_material_instance(mi)
+            _eal.save_loaded_asset(mi)
+            made += 1
+    _note("wind set on {} plant material(s)".format(made))
+
+
+# ---------------------------------------------------------------------------------------------
+# Water. The world's water is one surface at the water level (WWTerrain::UpdateWater), so lakes and
+# rivers appear wherever terrain is lowered below it. M_WW_WaterSLW draws it with Unreal's Single
+# Layer Water shading: light is absorbed and scattered by depth (clear shallows, dark green-blue deep
+# water), Lumen reflects the banks and sky, ripples run with the world's wind, foam gathers at shores.
+# ---------------------------------------------------------------------------------------------
+
+WATER_MATERIAL = GAME_ROOT + "/Materials/M_WW_WaterSLW"
+_WATER_RIPPLES = [
+    "/Engine/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n",
+    "/Engine/EngineMaterials/WaterNormal",
+]
+
+
+def build_water_material(foam=True):
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    if _eal.does_asset_exist(WATER_MATERIAL):
+        _eal.delete_asset(WATER_MATERIAL)
+    mat = tools.create_asset("M_WW_WaterSLW", GAME_ROOT + "/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SINGLE_LAYER_WATER)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+    mpc = ensure_world_parameters()
+    g = _Graph(mat)
+
+    def world(name):
+        return g.node(unreal.MaterialExpressionCollectionParameter, collection=mpc, parameter_name=name)
+
+    def vec(r, gg, b):
+        return g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(r, gg, b, 1.0))
+
+    def param(name, value):
+        return g.node(unreal.MaterialExpressionScalarParameter, parameter_name=name, default_value=float(value))
+
+    wp = g.node(unreal.MaterialExpressionWorldPosition)
+    xy = g.mask(wp, "rg")
+    time = g.node(unreal.MaterialExpressionTime)
+    wind_dir = g.append(world("WindDirX"), world("WindDirY"))
+    wind = world("WindStrength")
+
+    # Engine content is not listed by the asset registry in a commandlet: load by path.
+    tex, ripple_path = None, None
+    for path in _WATER_RIPPLES:
+        tex = unreal.load_asset(path)
+        if tex is not None:
+            ripple_path = path
+            break
+    normal = vec(0.0, 0.0, 1.0)
+    if tex is not None:
+        # Two ripple scales drifting downwind at different speeds, plus a slow cross swell.
+        uv_a = g.add(g.div(xy, 520.0), g.mul(wind_dir, g.mul(time, 0.030)))
+        uv_b = g.add(g.div(xy, 190.0), g.mul(wind_dir, g.mul(time, -0.045)))
+        uv_c = g.add(g.div(xy, 1900.0), g.mul(g.append(g.const(-0.6), g.const(0.8)), g.mul(time, 0.006)))
+        n_a = g.node(unreal.MaterialExpressionTextureSample, texture=tex, sampler_type=_NORMAL)
+        g.link(uv_a, "", n_a, "UVs")
+        n_b = g.node(unreal.MaterialExpressionTextureSample, texture=tex, sampler_type=_NORMAL)
+        g.link(uv_b, "", n_b, "UVs")
+        n_c = g.node(unreal.MaterialExpressionTextureSample, texture=tex, sampler_type=_NORMAL)
+        g.link(uv_c, "", n_c, "UVs")
+        mixed = g.add(g.add(g.mul(n_a, 0.45, "RGB"), g.mul(n_b, 0.35, "RGB")), g.mul(n_c, 0.20, "RGB"))
+        calm = g.add(0.25, g.mul(wind, 0.9))
+        normal = g.lerp(vec(0.0, 0.0, 1.0), mixed, calm)
+    _mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
+
+    rough = g.add(param("Roughness", 0.025), g.mul(wind, 0.03))
+    _mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    _mel.connect_material_property(g.const(0.5), "", unreal.MaterialProperty.MP_SPECULAR)
+
+    if foam:
+        # Foam where the water is shallow against a bank, broken up by drifting noise. Single Layer
+        # Water cannot read scene depth, so the terrain writes the water's depth into a texture
+        # (WWTerrain::UpdateWaterDepth) that follows every terrain edit.
+        origin = g.append(param("DepthOriginX", -51300.0), param("DepthOriginY", -51300.0))
+        depth_uv = g.div(g.sub(xy, origin), param("DepthSize", 102600.0))
+        white = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+        depth_tex = g.node(unreal.MaterialExpressionTextureSampleParameter2D, parameter_name="WaterDepth",
+                           texture=white, sampler_type=_COLOR)
+        _try_set(depth_tex, "sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+        g.link(depth_uv, "", depth_tex, "UVs")
+        depth_cm = g.mul(g.mask(depth_tex, "r", "RGB"), param("DepthRange", 400.0))
+        edge = g.sub(1.0, g.sat(g.div(depth_cm, 55.0)))
+        noise = g.node(unreal.MaterialExpressionNoise, scale=0.012, levels=3, output_min=0.0, output_max=1.0)
+        g.link(g.add(wp, g.append(g.mul(wind_dir, g.mul(time, 22.0)), g.const(0.0))), "", noise, "Position")
+        breakup = g.sat(g.mul(g.sub(noise, 0.35), 2.5))
+        froth = g.sat(g.mul(g.mul(edge, edge), g.add(0.35, g.mul(breakup, 0.9))))
+        _mel.connect_material_property(g.mul(froth, 0.8), "", unreal.MaterialProperty.MP_OPACITY)
+        _mel.connect_material_property(vec(0.62, 0.64, 0.60), "", unreal.MaterialProperty.MP_BASE_COLOR)
+    else:
+        _mel.connect_material_property(vec(0.0, 0.0, 0.0), "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, x=0, y=1600)
+    g.link(g.node(unreal.MaterialExpressionVectorParameter, parameter_name="Scattering",
+                  default_value=unreal.LinearColor(0.006, 0.0085, 0.006, 1.0)), "", out, "ScatteringCoefficients")
+    g.link(g.node(unreal.MaterialExpressionVectorParameter, parameter_name="Absorption",
+                  default_value=unreal.LinearColor(0.38, 0.15, 0.19, 1.0)), "", out, "AbsorptionCoefficients")
+    g.link(g.const(0.15), "", out, "PhaseG")
+    _try_set(mat, "used_with_nanite", False)
+    _mel.recompile_material(mat)
+    _eal.save_loaded_asset(mat)
+    _note("built M_WW_WaterSLW (ripples: {}, foam: {})".format(ripple_path, foam))
+    return mat
+
+
+
+# ---------------------------------------------------------------------------------------------
+# Sky. M_WW_Sky is drawn on a sky dome (WWEnvironment) and marked "Is Sky": it shows Unreal's
+# physical sky atmosphere and the sun's and moon's discs, and adds the stars at night. Volumetric
+# clouds and fog are drawn over it, so clouds hide the stars.
+# ---------------------------------------------------------------------------------------------
+
+SKY_MATERIAL = GAME_ROOT + "/Materials/M_WW_Sky"
+
+
+def build_sky_material():
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    if _eal.does_asset_exist(SKY_MATERIAL):
+        _eal.delete_asset(SKY_MATERIAL)
+    mat = tools.create_asset("M_WW_Sky", GAME_ROOT + "/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("is_sky", True)
+    _try_set(mat, "two_sided", True)
+    mpc = ensure_world_parameters()
+    g = _Graph(mat)
+
+    sky = g.node(unreal.MaterialExpressionSkyAtmosphereViewLuminance)
+    sun = g.node(unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, light_index=0)
+    moon = g.node(unreal.MaterialExpressionSkyAtmosphereLightDiskLuminance, light_index=1)
+
+    # Stars: the sky is split into small cells by direction; a few cells hold a star, drawn as a
+    # round point about a pixel wide, with a spread of brightness and colour and a slow twinkle.
+    cam = g.node(unreal.MaterialExpressionCameraVectorWS)
+    d = g.mul(cam, -1.0)
+    time = g.node(unreal.MaterialExpressionTime)
+    custom = g.node(unreal.MaterialExpressionCustom)
+    custom.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    custom.set_editor_property("description", "WWStars")
+    custom.set_editor_property("code", r"""
+float3 Sum = 0;
+float3 D = normalize(Dir);
+for (int Layer = 0; Layer < 3; ++Layer)
+{
+    float K = 260.0 + 210.0 * Layer;                 // cells across one radian
+    float3 P = D * K + Layer * 17.31;
+    float3 Cell = floor(P);
+    float3 F = frac(P) - 0.5;
+    float H = frac(sin(dot(Cell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+    float H2 = frac(H * 91.3171);
+    float H3 = frac(H * 317.77);
+    float Chance = 0.010 + 0.012 * Layer;            // dimmer layers are denser
+    if (H < Chance)
+    {
+        float3 Offset = (float3(H2, H3, frac(H * 53.7)) - 0.5) * 0.5;
+        float R = length(F - Offset);
+        float Point = saturate(1.0 - R / 0.22);
+        Point *= Point;
+        float Bright = pow(H2, 3.0) * (1.0 - 0.32 * Layer) + 0.04;
+        float Twinkle = 0.75 + 0.25 * sin(Time * (1.3 + 3.0 * H3) + H2 * 40.0);
+        float3 Tint = lerp(float3(1.0, 0.82, 0.62), float3(0.72, 0.84, 1.0), H3);
+        Sum += Tint * Point * Bright * Twinkle;
+    }
+}
+return Sum * saturate((D.z - 0.01) * 6.0);
+""")
+    din = unreal.CustomInput()
+    din.set_editor_property("input_name", "Dir")
+    tin = unreal.CustomInput()
+    tin.set_editor_property("input_name", "Time")
+    custom.set_editor_property("inputs", [din, tin])
+    g.link(d, "", custom, "Dir")
+    g.link(time, "", custom, "Time")
+    night = g.node(unreal.MaterialExpressionCollectionParameter, collection=mpc, parameter_name="StarBrightness")
+    stars = g.mul(custom, g.mul(night, 6.0))
+    stars_tex = True
+
+    color = g.add(g.add(g.add(sky, sun), moon), stars)
+    _mel.connect_material_property(color, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    _mel.recompile_material(mat)
+    _eal.save_loaded_asset(mat)
+    _note("built M_WW_Sky (stars: {})".format(stars_tex is not None))
+    return mat

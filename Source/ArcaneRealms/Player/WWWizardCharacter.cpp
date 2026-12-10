@@ -1,5 +1,6 @@
 // Arcane Realms: The Worldweaver
 #include "Player/WWWizardCharacter.h"
+#include "Game/WWGraphics.h"
 
 #include "Audio/WWAudioDirector.h"
 #include "Audio/WWFootstepComponent.h"
@@ -82,9 +83,14 @@ AWWWizardCharacter::AWWWizardCharacter()
 
 	CastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CastLight"));
 	CastLight->SetupAttachment(GetCapsuleComponent());
+	CastLight->IntensityUnits = ELightUnits::Candelas;
 	CastLight->Intensity = 0.f;
 	CastLight->AttenuationRadius = 2200.f;
-	CastLight->CastShadows = false;
+	// Spells light the world like a real source: soft shadows, a faint glow in mist and fog.
+	CastLight->CastShadows = true;
+	CastLight->SourceRadius = 15.f;
+	CastLight->SoftSourceRadius = 30.f;
+	CastLight->VolumetricScatteringIntensity = 0.6f;
 
 	// Placeholder body (engine shapes are 100 units across, centred on their origin).
 	Robe = MakeBodyPart(TEXT("Robe"));
@@ -327,13 +333,19 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 	{
 		PC->PlayerInput->DebugExecBindings.RemoveAll([](const FKeyBind& Bind)
 		{
-			return Bind.Key == EKeys::F5 || Bind.Key == EKeys::F6 || Bind.Key == EKeys::F7;
+			return Bind.Key == EKeys::F5 || Bind.Key == EKeys::F6 || Bind.Key == EKeys::F7 || Bind.Key == EKeys::F8;
 		});
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::F5)) { GameMode->SaveWorld(); }
 	if (PC->WasInputKeyJustPressed(EKeys::F6)) { GameMode->LoadWorld(); }
 	if (PC->WasInputKeyJustPressed(EKeys::F7)) { GameMode->NewWorld(); }
 	if (PC->WasInputKeyJustPressed(EKeys::M)) { GameMode->CycleRuleset(); }
+	if (PC->WasInputKeyJustPressed(EKeys::F8))
+	{
+		const WWGraphics::EPreset Preset = WWGraphics::Next(WWGraphics::Current());
+		WWGraphics::Apply(Preset);
+		GameMode->ShowMessage(FString::Printf(TEXT("Graphics: %s"), WWGraphics::Name(Preset)), 2.5f);
+	}
 
 	if (AWWEnvironment* Environment = GameMode->GetEnvironment())
 	{
@@ -433,8 +445,11 @@ void AWWWizardCharacter::SetCastGlow(const FVector& Location, const FLinearColor
 {
 	bGlowThisFrame = true;
 	CastLight->SetWorldLocation(Location);
-	CastLight->SetLightColor(GlowColor);
-	CastLight->SetIntensity(60000.f);
+	// Eased toward white so magic lights the scene in its school's hue instead of a neon gel;
+	// a slight shimmer keeps it alive.
+	CastLight->SetLightColor(FMath::Lerp(GlowColor, FLinearColor(1.f, 0.97f, 0.92f), 0.25f));
+	const float T = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	CastLight->SetIntensity(380.f * (0.9f + 0.1f * FMath::PerlinNoise1D(T * 3.f)));
 }
 
 void AWWWizardCharacter::KeepInsideWorld()

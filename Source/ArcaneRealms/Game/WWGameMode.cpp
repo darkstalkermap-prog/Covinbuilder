@@ -18,6 +18,8 @@
 #include "UI/WWHUD.h"
 #include "World/WWEnvironment.h"
 #include "World/WWTerrain.h"
+#include "Game/WWGraphics.h"
+#include "World/WWMist.h"
 #include "World/WWVegetationManager.h"
 
 namespace
@@ -42,6 +44,8 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 
+	WWGraphics::ApplyStartup();
+
 	// The world is built here, before any player logs in, so the wizard spawns onto solid ground.
 	UWorld* World = GetWorld();
 	FActorSpawnParameters Params;
@@ -50,6 +54,7 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Terrain = World->SpawnActor<AWWTerrain>(AWWTerrain::StaticClass(), FTransform::Identity, Params);
 	Vegetation = World->SpawnActor<AWWVegetationManager>(AWWVegetationManager::StaticClass(), FTransform::Identity, Params);
 	Vegetation->Initialize(Terrain);
+	Mist = World->SpawnActor<AWWMist>(AWWMist::StaticClass(), FTransform::Identity, Params);
 	Audio = World->SpawnActor<AWWAudioDirector>(AWWAudioDirector::StaticClass(), FTransform::Identity, Params);
 	Audio->Initialize(this);
 	Puzzles = World->SpawnActor<AWWPuzzleManager>(AWWPuzzleManager::StaticClass(), FTransform::Identity, Params);
@@ -129,6 +134,10 @@ void AWWGameMode::GenerateFreshWorld(int32 Seed)
 	DestroyAllPieces();
 	Terrain->GenerateFromSeed(Seed);
 	Vegetation->GenerateInitial(Seed);
+	if (Mist)
+	{
+		Mist->Initialize(Terrain, Environment);
+	}
 	Environment->SetTimeOfDay(9.5f);
 
 	const TArray<FWWStructureDef>& Structures = FWWBuildCatalog::Structures();
@@ -289,6 +298,10 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 		Terrain->GenerateFromSeed(Save->Seed);
 	}
 	Vegetation->SetAllPlants(Save->Plants);
+	if (Mist)
+	{
+		Mist->Initialize(Terrain, Environment);
+	}
 	Environment->SetTimeOfDay(Save->TimeOfDay);
 	Ruleset = static_cast<EWWRuleset>(FMath::Min<int32>(Save->Ruleset, static_cast<int32>(EWWRuleset::Count) - 1));
 

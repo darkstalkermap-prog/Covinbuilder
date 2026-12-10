@@ -15,4 +15,7 @@ for line in ww_import_assets.run():
     unreal.log("ww_rebuild: " + line)
 ww_import_assets.ensure_material_usages()
 ww_import_assets.ensure_plant_nanite()
+ww_import_assets.add_plant_wind()
+ww_import_assets.build_water_material()
+ww_import_assets.build_sky_material()
 unreal.log("ww_rebuild: done")

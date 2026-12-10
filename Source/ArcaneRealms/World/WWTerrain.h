@@ -8,6 +8,8 @@
 #include "WWTerrain.generated.h"
 
 class UProceduralMeshComponent;
+class UTexture2D;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 class UMaterialInterface;
 
@@ -73,6 +75,8 @@ private:
 	void RebuildAllChunks();
 	void BuildChunk(int32 ChunkX, int32 ChunkY);
 	void UpdateWater();
+	/** Writes how deep the water stands over every grid point into WaterDepthTexture (shore foam). */
+	void UpdateWaterDepth();
 	FLinearColor SurfaceColor(float X, float Y, float Height, float NormalZ) const;
 	/** Layer weights for the scanned ground material: colour RGBA, UV1, UV2, UV3 (see M_WW_TerrainPBR). */
 	void LayerWeights(float X, float Y, float Height, const FVector& Normal, float Wet, FLinearColor& OutColor, FVector2D& OutUV1, FVector2D& OutUV2, FVector2D& OutUV3) const;
@@ -85,6 +89,15 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Water;
+
+	/** Water depth over the land, 0..1 = 0..GWaterDepthRange cm, one texel per grid point. */
+	UPROPERTY()
+	TObjectPtr<UTexture2D> WaterDepthTexture;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> WaterMaterial;
+
+	TArray<uint8> WaterDepthBytes;
 
 	/** Distant mountains beyond the editable land, so the world has no visible edge. Not editable. */
 	UPROPERTY()

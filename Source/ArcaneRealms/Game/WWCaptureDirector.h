@@ -40,6 +40,8 @@ private:
 		bool bPawnView;     // the wizard's own third-person camera
 		float FieldOfView;
 		float EV = NAN;     // fixed exposure for calibration pictures; NaN = eye adaptation
+		FLinearColor Spell = FLinearColor::Transparent;   // alpha > 0: a spell glows at SpellAt during the shot
+		FVector2D SpellAt = FVector2D::ZeroVector;
 	};
 
 	void StartShot();

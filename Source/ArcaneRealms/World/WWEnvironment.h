@@ -11,6 +11,8 @@ class USkyLightComponent;
 class UExponentialHeightFogComponent;
 class UVolumetricCloudComponent;
 class UPostProcessComponent;
+class UMaterialParameterCollection;
+class UStaticMeshComponent;
 
 /**
  * Sky, sun, moon, fog, clouds, exposure and colour grading with a running day/night cycle.
@@ -31,6 +33,9 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+
+	/** How thick valley mist lies, 0..1 (thickest around dawn). */
+	float GetMist() const { return MistLevel; }
 
 	/** Hours, 0..24. */
 	float GetTimeOfDay() const { return TimeOfDay; }
@@ -53,6 +58,8 @@ public:
 	float TimeScale = 1.f;
 
 private:
+	/** Wind for plants and water: gusts that rise and fade, a direction that wanders slowly. */
+	void UpdateWind(float DeltaSeconds);
 	void ApplySun();
 	void ApplyAtmosphere(float SunHeight);
 
@@ -63,6 +70,12 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UExponentialHeightFogComponent> Fog;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UVolumetricCloudComponent> Clouds;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPostProcessComponent> Grade;
+	UPROPERTY() TObjectPtr<UMaterialParameterCollection> WorldParameters;
+	/** Dome drawn with M_WW_Sky (atmosphere, sun and moon discs, stars). None if the material is missing. */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> SkyDome;
+	float StarLevel = 0.f;
+	float MistLevel = 0.f;
+	float WindClock = 0.f;
 
 	float TimeOfDay = 9.5f;
 	float Daylight = 1.f;

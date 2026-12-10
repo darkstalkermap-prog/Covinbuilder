@@ -7,6 +7,11 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Misc/PackageName.h"
+#include "Materials/MaterialParameterCollection.h"
 
 namespace
 {
@@ -142,6 +147,30 @@ AWWEnvironment::AWWEnvironment()
 void AWWEnvironment::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Sky dome with the project's sky material (built by ww_import_assets.build_sky_material).
+	// Without it the sky atmosphere draws the sky on its own, without stars.
+	if (FPackageName::DoesPackageExist(TEXT("/Game/ArcaneRealms/Materials/M_WW_Sky")))
+	{
+		UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/EngineSky/SM_SkySphere.SM_SkySphere"));
+		UMaterialInterface* SkyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ArcaneRealms/Materials/M_WW_Sky.M_WW_Sky"));
+		if (Sphere && SkyMaterial)
+		{
+			SkyDome = NewObject<UStaticMeshComponent>(this, TEXT("SkyDome"));
+			SkyDome->SetupAttachment(GetRootComponent());
+			SkyDome->SetStaticMesh(Sphere);
+			SkyDome->SetMaterial(0, SkyMaterial);
+			SkyDome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			SkyDome->SetCastShadow(false);
+			SkyDome->bAffectDistanceFieldLighting = false;
+			SkyDome->bAffectDynamicIndirectLighting = false;
+			SkyDome->SetCanEverAffectNavigation(false);
+			// Well beyond the far mountains (4.2 km) so nothing pokes through it.
+			const float Radius = FMath::Max(1.f, Sphere->GetBounds().SphereRadius);
+			SkyDome->SetWorldScale3D(FVector(2000000.f / Radius));
+			SkyDome->RegisterComponent();
+		}
+	}
 	ApplySun();
 }
 
@@ -152,6 +181,30 @@ void AWWEnvironment::Tick(float DeltaSeconds)
 	{
 		SetTimeOfDay(TimeOfDay + DeltaSeconds * TimeScale * 24.f / DayLengthSeconds);
 	}
+	UpdateWind(DeltaSeconds);
+}
+
+void AWWEnvironment::UpdateWind(float DeltaSeconds)
+{
+	if (!WorldParameters)
+	{
+		WorldParameters = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/ArcaneRealms/Materials/MPC_WW_World.MPC_WW_World"));
+		if (!WorldParameters)
+		{
+			return;
+		}
+	}
+	WindClock += DeltaSeconds;
+	const float T = WindClock;
+	// A steady breeze (0.5) with long swells and short gusts that never quite repeat.
+	const float Swell = 0.5f + 0.5f * FMath::Sin(T * 0.071f) * FMath::Sin(T * 0.029f + 1.3f);
+	const float Gust = FMath::Max(0.f, FMath::Sin(T * 0.53f) * FMath::Sin(T * 0.211f + 0.7f));
+	const float Strength = 0.32f + 0.25f * Swell + 0.35f * Gust * Gust;
+	const float Angle = 0.64f + 0.35f * FMath::Sin(T * 0.013f) + 0.08f * FMath::Sin(T * 0.11f);
+	UKismetMaterialLibrary::SetScalarParameterValue(this, WorldParameters, TEXT("WindStrength"), Strength);
+	UKismetMaterialLibrary::SetScalarParameterValue(this, WorldParameters, TEXT("StarBrightness"), StarLevel);
+	UKismetMaterialLibrary::SetScalarParameterValue(this, WorldParameters, TEXT("WindDirX"), FMath::Cos(Angle));
+	UKismetMaterialLibrary::SetScalarParameterValue(this, WorldParameters, TEXT("WindDirY"), FMath::Sin(Angle));
 }
 
 void AWWEnvironment::SetTimeOfDay(float Hours)
@@ -220,11 +273,14 @@ void AWWEnvironment::ApplyAtmosphere(float SunHeight)
 	// How close it is to sunrise or sunset (strongest with the sun low), and early-morning-ness.
 	const float Golden = FMath::Clamp(1.f - FMath::Abs(SunHeight) / 0.35f, 0.f, 1.f);
 	const float Morning = TimeOfDay < 12.f ? 1.f : 0.f;
+	// Stars come out once the sun is well below the horizon (luminance of the brightest points).
+	StarLevel = 1.5f * (1.f - FMath::SmoothStep(-0.20f, -0.04f, SunHeight));
 
 	// Haze: a clear midday, heavier air in the low sun.
 	Fog->SetFogDensity(FMath::Lerp(0.0035f, 0.006f, Golden) * ByDay(1.4f, 1.f, Daylight));
 	// Valley mist: lies low over the water and the valley floor around dawn (and lightly at dusk and night).
 	const float Mist = FMath::Max(Golden * FMath::Lerp(0.35f, 1.f, Morning), (1.f - Daylight) * 0.45f);
+	MistLevel = Mist;
 	// Falloff 2 is the steepest the engine offers: the layer thins out within a couple of hundred metres.
 	Fog->SetSecondFogDensity(0.05f * Mist);
 	Fog->SetSecondFogHeightFalloff(2.f);
@@ -239,8 +295,10 @@ void AWWEnvironment::ApplyAtmosphere(float SunHeight)
 	if (FMath::IsNaN(ExposureOverride))
 	{
 		P.AutoExposureMinBrightness = ByDay(GNightEVMin, GDayEVMin, Daylight) - Golden * 0.6f;
-		P.AutoExposureMaxBrightness = ByDay(GNightEVMax, GDayEVMax, Daylight) - Golden * 0.4f;
-		P.AutoExposureBias = 0.f;
+		// Twilight: a bright sky over ground in shade. The meter follows the sky and left the land near
+		// black at dawn; the eye (and a photographer) opens up for the land instead.
+		P.AutoExposureMaxBrightness = ByDay(GNightEVMax, GDayEVMax, Daylight) - Golden * 1.2f;
+		P.AutoExposureBias = 0.5f * Golden;
 	}
 	else
 	{

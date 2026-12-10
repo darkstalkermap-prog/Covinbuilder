@@ -6,7 +6,9 @@
 #include "Core/WWEcology.h"
 #include "Engine/StaticMesh.h"
 #include "Game/WWAssets.h"
+#include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "TextureResource.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -193,6 +195,7 @@ void AWWTerrain::ApplyBrush(EWWTerrainBrush Brush, const FVector& Center, float 
 		}
 	}
 	WetnessDelay = GWetnessDelay;
+	UpdateWaterDepth();
 
 	OnTerrainEdited.Broadcast(FVector2D(Center.X, Center.Y), Radius);
 }
@@ -358,7 +361,8 @@ void AWWTerrain::UpdateWater()
 		Water->SetStaticMesh(WWAssets::Plane());
 		if (WWAssets::HasProjectMaterials())
 		{
-			Water->SetMaterial(0, WWAssets::WaterMaterial());
+			WaterMaterial = UMaterialInstanceDynamic::Create(WWAssets::WaterMaterial(), this);
+			Water->SetMaterial(0, WaterMaterial);
 		}
 		else
 		{
@@ -369,6 +373,52 @@ void AWWTerrain::UpdateWater()
 	const float Scale = GHorizonReach * 2.f / 100.f;
 	Water->SetWorldScale3D(FVector(Scale, Scale, 1.f));
 	Water->SetWorldLocation(FVector(0.f, 0.f, GetWaterLevel()));
+	UpdateWaterDepth();
+}
+
+void AWWTerrain::UpdateWaterDepth()
+{
+	const int32 Res = Field.GetResolution();
+	if (Res <= 1 || !WaterMaterial)
+	{
+		return;
+	}
+	const float Range = 400.f;   // cm of depth across the texture's 0..255
+	const std::vector<float>& Heights = Field.Data();
+	WaterDepthBytes.SetNumUninitialized(Res * Res);
+	const float Level = GetWaterLevel();
+	for (int32 I = 0; I < Res * Res; ++I)
+	{
+		WaterDepthBytes[I] = static_cast<uint8>(FMath::Clamp((Level - Heights[I]) / Range, 0.f, 1.f) * 255.f + 0.5f);
+	}
+
+	if (!WaterDepthTexture || WaterDepthTexture->GetSizeX() != Res)
+	{
+		WaterDepthTexture = UTexture2D::CreateTransient(Res, Res, PF_G8, TEXT("WaterDepth"));
+		WaterDepthTexture->SRGB = false;
+		WaterDepthTexture->Filter = TF_Bilinear;
+		WaterDepthTexture->AddressX = TA_Clamp;
+		WaterDepthTexture->AddressY = TA_Clamp;
+		WaterDepthTexture->NeverStream = true;
+		FTexture2DMipMap& Mip = WaterDepthTexture->GetPlatformData()->Mips[0];
+		void* Dest = Mip.BulkData.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(Dest, WaterDepthBytes.GetData(), WaterDepthBytes.Num());
+		Mip.BulkData.Unlock();
+		WaterDepthTexture->UpdateResource();
+
+		const float Cell = Field.GetCellSize();
+		WaterMaterial->SetTextureParameterValue(TEXT("WaterDepth"), WaterDepthTexture);
+		WaterMaterial->SetScalarParameterValue(TEXT("DepthOriginX"), -Field.GetHalfExtent() - 0.5f * Cell);
+		WaterMaterial->SetScalarParameterValue(TEXT("DepthOriginY"), -Field.GetHalfExtent() - 0.5f * Cell);
+		WaterMaterial->SetScalarParameterValue(TEXT("DepthSize"), Res * Cell);
+		WaterMaterial->SetScalarParameterValue(TEXT("DepthRange"), Range);
+		return;
+	}
+	// The renderer copies from the buffer later; it stays alive as a member until the next update,
+	// and the next update waits for nothing because the data is only ever replaced whole.
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, Res, Res);
+	WaterDepthTexture->UpdateTextureRegions(0, 1, Region, Res, 1, WaterDepthBytes.GetData(),
+		[](uint8*, const FUpdateTextureRegion2D* Regions) { delete Regions; });
 }
 
 void AWWTerrain::LayerWeights(float X, float Y, float Height, const FVector& Normal, float Wet, FLinearColor& OutColor, FVector2D& OutUV1, FVector2D& OutUV2, FVector2D& OutUV3) const

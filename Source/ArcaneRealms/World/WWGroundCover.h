@@ -68,4 +68,7 @@ private:
 	int32 Seed = 0;
 	int32 KnownBuildings = -1;
 	float BuildingCheck = 0.f;
+	FDelegateHandle GraphicsHandle;
+
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 };

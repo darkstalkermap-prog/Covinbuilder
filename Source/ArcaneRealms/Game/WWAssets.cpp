@@ -1,5 +1,6 @@
 // Arcane Realms: The Worldweaver
 #include "Game/WWAssets.h"
+#include "Misc/CommandLine.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -49,7 +50,19 @@ namespace WWAssets
 
 	UMaterialInterface* TintMaterial()    { return LoadProjectMaterial(TEXT("M_WW_Tint")); }
 	UMaterialInterface* TerrainMaterial() { return LoadProjectMaterial(TEXT("M_WW_Terrain")); }
-	UMaterialInterface* WaterMaterial()   { return LoadProjectMaterial(TEXT("M_WW_Water")); }
+	UMaterialInterface* WaterMaterial()
+	{
+		// Single Layer Water (built by ww_import_assets.build_water_material), else the simple one.
+		const TCHAR* Package = TEXT("/Game/ArcaneRealms/Materials/M_WW_WaterSLW");
+		if (!FParse::Param(FCommandLine::Get(), TEXT("WWSimpleWater")) && FPackageName::DoesPackageExist(Package))
+		{
+			if (UMaterialInterface* Water = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ArcaneRealms/Materials/M_WW_WaterSLW.M_WW_WaterSLW")))
+			{
+				return Water;
+			}
+		}
+		return LoadProjectMaterial(TEXT("M_WW_Water"));
+	}
 	UMaterialInterface* GlowMaterial()    { return LoadProjectMaterial(TEXT("M_WW_Glow")); }
 
 	UMaterialInterface* TerrainPBRMaterial()

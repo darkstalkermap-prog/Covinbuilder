@@ -7,6 +7,7 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "Game/WWGameMode.h"
+#include "Player/WWWizardCharacter.h"
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
@@ -57,7 +58,46 @@ void AWWCaptureDirector::BuildShots()
 		{ TEXT("09_night"),        23.0f, FVector2D(-2400, -1800),       260.f,  FVector2D(0, 1500),         250.f, false, 70.f },
 		{ TEXT("10_meadow_close"), 9.5f, FVector2D(-2600, -2600),      150.f, FVector2D(-2100, -2100),     0.f,   false, 60.f },
 		{ TEXT("11_forest_floor"), 9.5f, FVector2D(-15000, 6000),      160.f, FVector2D(-14400, 6500),     20.f,  false, 60.f },
+		{ TEXT("12_night_sky"),    23.0f, FVector2D(4200, -4500),       320.f, FVector2D(8500, 2500),    3500.f, false, 80.f },
+		{ TEXT("14_interior_night"), 22.5f, FVector2D(200, 1650),     185.f, FVector2D(-248, 1350),     90.f, false, 80.f },
+		{ TEXT("15_interior_day"),   10.5f, FVector2D(-200, 1650),    185.f, FVector2D(200, 1250),      90.f, false, 80.f },
+		{ TEXT("16_spell_night"),    23.0f, FVector2D(-1500, -1600),  220.f, FVector2D(-300, -400),     60.f, false, 70.f },
+		{ TEXT("13_dawn_mist"),     7.0f, FVector2D(-17000, -17000),   5500.f, FVector2D(2000, 3000),       0.f, false, 75.f },
 	};
+
+	for (FShot& Shot : Shots)
+	{
+		if (Shot.Name == TEXT("16_spell_night"))
+		{
+			Shot.Spell = FLinearColor(0.35f, 0.95f, 0.45f, 1.f);   // nature magic
+			Shot.SpellAt = FVector2D(-500, -600);
+		}
+	}
+
+	// -WWCaptureSet=perf: five representative views for timing the graphics presets.
+	FString PerfSet;
+	if (FParse::Value(FCommandLine::Get(), TEXT("WWCaptureSet="), PerfSet) && PerfSet == TEXT("perf"))
+	{
+		const TArray<FString> Keep = { TEXT("02_cottage"), TEXT("03_valley_high"), TEXT("05_forest"), TEXT("10_meadow_close"), TEXT("14_interior_night") };
+		Shots.RemoveAll([&Keep](const FShot& Shot) { return !Keep.Contains(Shot.Name); });
+	}
+
+	// -WWCaptureSet=wind: the same views three times a few seconds apart (plants should have moved).
+	FString WindSet;
+	if (FParse::Value(FCommandLine::Get(), TEXT("WWCaptureSet="), WindSet) && WindSet == TEXT("wind"))
+	{
+		const TArray<FShot> Base = { Shots[9], Shots[10], Shots[1] };
+		Shots.Reset();
+		for (const FShot& Shot : Base)
+		{
+			for (int32 I = 0; I < 3; ++I)
+			{
+				FShot Copy = Shot;
+				Copy.Name = FString::Printf(TEXT("wind_%s_%d"), *Shot.Name, I);
+				Shots.Add(Copy);
+			}
+		}
+	}
 
 	// -WWCaptureSet=ev: one day view and one night view at a ladder of fixed exposures.
 	FString Set;
@@ -149,6 +189,16 @@ void AWWCaptureDirector::Tick(float DeltaSeconds)
 		return;
 	}
 	Timer += DeltaSeconds;
+	if (!bTaken && Shots.IsValidIndex(Current) && Shots[Current].Spell.A > 0.f)
+	{
+		if (AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+		{
+			const FShot& Shot = Shots[Current];
+			const AWWGameMode* Mode = AWWGameMode::Get(this);
+			const float Z = Mode && Mode->GetTerrain() ? Mode->GetTerrain()->GetHeightAt(Shot.SpellAt.X, Shot.SpellAt.Y) : 0.f;
+			Wizard->SetCastGlow(FVector(Shot.SpellAt.X, Shot.SpellAt.Y, Z + 150.f), Shot.Spell);
+		}
+	}
 	if (bTaken)
 	{
 		if (Current >= 0 && Timer < GAfterSeconds)

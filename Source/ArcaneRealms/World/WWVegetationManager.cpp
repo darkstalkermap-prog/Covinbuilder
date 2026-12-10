@@ -127,6 +127,16 @@ void AWWVegetationManager::Initialize(AWWTerrain* InTerrain)
 				Visual->SetCullDistances(static_cast<int32>(Def.CullDistance * 0.75f), static_cast<int32>(Def.CullDistance));
 			}
 			Visual->SetCastShadow(Def.bCastShadow);
+			// Wind sway (World Position Offset, see MF_WW_Wind) only on living plants and only near the
+			// camera: further away the motion is too small to see and only costs time.
+			const EWWSpecies Kind = static_cast<EWWSpecies>(S);
+			const bool bSways = Kind == EWWSpecies::Pine || Kind == EWWSpecies::Oak || Kind == EWWSpecies::Bush
+				|| Kind == EWWSpecies::Wildflower || Kind == EWWSpecies::Grass || Kind == EWWSpecies::Fern;
+			Visual->bEvaluateWorldPositionOffset = bSways;
+			Visual->WorldPositionOffsetDisableDistance = (Kind == EWWSpecies::Pine || Kind == EWWSpecies::Oak) ? 7000 : 4000;
+			// The sway is a few centimetres: cached shadows that ignore it look the same and spare the
+			// virtual shadow maps a full redraw of every tree each frame.
+			Visual->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
 			Visual->RegisterComponent();
 			VariantMeshes.Add(Visual);
 			VariantBase.Add(FVector(Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z - Bounds.BoxExtent.Z));
