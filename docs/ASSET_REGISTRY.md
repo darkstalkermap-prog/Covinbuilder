@@ -17,11 +17,16 @@ None of the Unreal import steps have been run by the author of this registry: th
 | Layer | Asset | Source | Licence | Installs to | Status |
 |---|---|---|---|---|---|
 | ForestFloor: Forest floor: leaf litter (terrain base layer) | [forest_leaves_03](https://polyhaven.com/a/forest_leaves_03) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/ForestFloor/` | Fetched by script |
-| Meadow: Meadow grass (tinted greener in the terrain material: parameter MeadowTint) | [grass_ground](https://polyhaven.com/a/grass_ground) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Meadow/` | Fetched by script |
+| Meadow: Meadow grass seen from above (toned down in the terrain material: parameter MeadowTint) | [Grass007](https://ambientcg.com/view?id=Grass007) | ambientCG | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Meadow/` | Fetched by script |
 | Rock: Cliffs and steep slopes | [mossy_rock](https://polyhaven.com/a/mossy_rock) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Rock/` | Fetched by script |
-| RockAlt: Second rock, blended into the cliffs in large patches to break up repetition | [rock_face_03](https://polyhaven.com/a/rock_face_03) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/RockAlt/` | Fetched by script |
+| RockAlt: Second rock (weathered grey), blended into the cliffs in large patches to break up repetition | [rock_wall_02](https://polyhaven.com/a/rock_wall_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/RockAlt/` | Fetched by script |
+| MeadowAlt: Drier, browner field grass, mixed into the meadow in large patches | [grass_ground](https://polyhaven.com/a/grass_ground) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/MeadowAlt/` | Fetched by script |
 | Shore: River and lake shores, lake beds | [river_small_rocks](https://polyhaven.com/a/river_small_rocks) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Shore/` | Fetched by script |
 | Snow: High peaks | [snow_02](https://polyhaven.com/a/snow_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Snow/` | Fetched by script |
+| Moss: Ground moss on damp, shaded woodland ground | [Moss003](https://ambientcg.com/view?id=Moss003) | ambientCG | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Moss/` | Fetched by script |
+| Mud: Wet hollows, gullies and river banks (also drawn darker and glossier where wet) | [brown_mud_leaves_01](https://polyhaven.com/a/brown_mud_leaves_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Mud/` | Fetched by script |
+| Needles: Pine-needle litter under conifers | [forest_leaves_04](https://polyhaven.com/a/forest_leaves_04) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Needles/` | Fetched by script |
+| Scree: Loose stones at the foot of cliffs and on high ground | [rocks_ground_02](https://polyhaven.com/a/rocks_ground_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Terrain/Scree/` | Fetched by script |
 
 Used by `M_WW_TerrainPBR`, which the import script builds and the terrain picks up automatically.
 
@@ -51,6 +56,23 @@ Used by `M_WW_TerrainPBR`, which the import script builds and the terrain picks 
 | Boulder: Scattered boulders | [boulder_01](https://polyhaven.com/a/boulder_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Boulder/boulder_01/` | Fetched by script |
 | Boulder: Mossy forest rocks | [rock_moss_set_01](https://polyhaven.com/a/rock_moss_set_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Boulder/rock_moss_set_01/` | Fetched by script |
 | Boulder: Mossy forest rocks | [rock_moss_set_02](https://polyhaven.com/a/rock_moss_set_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Boulder/rock_moss_set_02/` | Fetched by script |
+| Pine: Half-grown firs at forest edges | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Pine/fir_sapling_medium/` | Fetched by script |
+| Oak: Broadleaf forest variant | [island_tree_01](https://polyhaven.com/a/island_tree_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Oak/island_tree_01/` | Fetched by script |
+| Bush: Undergrowth | [shrub_03](https://polyhaven.com/a/shrub_03) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Bush/shrub_03/` | Fetched by script |
+| Bush: Undergrowth | [shrub_04](https://polyhaven.com/a/shrub_04) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Bush/shrub_04/` | Fetched by script |
+| Grass: Meadow and clearing grass clumps | [grass_medium_02](https://polyhaven.com/a/grass_medium_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Grass/grass_medium_02/` | Fetched by script |
+| Grass: Short grass at paths and banks | [grass_bermuda_01](https://polyhaven.com/a/grass_bermuda_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Grass/grass_bermuda_01/` | Fetched by script |
+| Fern: Woodland ferns | [fern_02](https://polyhaven.com/a/fern_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Fern/fern_02/` | Fetched by script |
+| Fern: Nettles on damp, rich ground | [nettle_plant](https://polyhaven.com/a/nettle_plant) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Fern/nettle_plant/` | Fetched by script |
+| Fern: Low weeds at forest edges | [weed_plant_02](https://polyhaven.com/a/weed_plant_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Fern/weed_plant_02/` | Fetched by script |
+| Deadwood: Fallen trunks in old forest | [dead_tree_trunk](https://polyhaven.com/a/dead_tree_trunk) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Deadwood/dead_tree_trunk/` | Fetched by script |
+| Deadwood: Fallen trunks in old forest | [dead_tree_trunk_02](https://polyhaven.com/a/dead_tree_trunk_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Deadwood/dead_tree_trunk_02/` | Fetched by script |
+| Deadwood: Stumps | [tree_stump_01](https://polyhaven.com/a/tree_stump_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Deadwood/tree_stump_01/` | Fetched by script |
+| Deadwood: Stumps | [tree_stump_02](https://polyhaven.com/a/tree_stump_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Deadwood/tree_stump_02/` | Fetched by script |
+| Deadwood: Fallen branches | [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Deadwood/dry_branches_medium_01/` | Fetched by script |
+| Litter: Moss cushions on the forest floor | [moss_01](https://polyhaven.com/a/moss_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Litter/moss_01/` | Fetched by script |
+| Litter: Exposed roots under conifers | [pine_roots](https://polyhaven.com/a/pine_roots) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Litter/pine_roots/` | Fetched by script |
+| Litter: Exposed roots under broadleaf trees | [root_cluster_01](https://polyhaven.com/a/root_cluster_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Litter/root_cluster_01/` | Fetched by script |
 
 ## Sound events (51)
 

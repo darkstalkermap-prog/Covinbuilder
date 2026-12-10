@@ -2,23 +2,48 @@
 #include "World/WWVegetationManager.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Core/WWEcology.h"
 #include "Core/WWHeightField.h"
 #include "Engine/StaticMesh.h"
 #include "Game/WWAssets.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "World/WWGroundCover.h"
 #include "World/WWTerrain.h"
 
 namespace
 {
-	// Name, TrunkCollision, CanopyCollision, Grows, MeshScale, TrunkHeight, TrunkDiameter, ConeCanopy, CanopySize, CanopyCenterZ, TrunkColor, CanopyColor, GrowSeconds, Spacing
+	// Name, TrunkCollision, CanopyCollision, Grows, MeshScale, TrunkHeight, TrunkDiameter, ConeCanopy, CanopySize, CanopyCenterZ, TrunkColor, CanopyColor, GrowSeconds, Spacing, CullDistance, CastShadow
 	const FWWSpeciesDef GSpecies[] =
 	{
-		{ TEXT("Pine"),       true,  false, true,  1.0f, 520.f, 42.f, true,  FVector(430.f, 430.f, 950.f), 690.f, FLinearColor(0.085f, 0.055f, 0.035f), FLinearColor(0.020f, 0.070f, 0.030f), 240.f, 330.f },
-		{ TEXT("Oak"),        true,  false, true,  1.8f, 360.f, 60.f, false, FVector(680.f, 680.f, 540.f), 560.f, FLinearColor(0.090f, 0.065f, 0.045f), FLinearColor(0.055f, 0.130f, 0.030f), 300.f, 420.f },
-		{ TEXT("Bush"),       false, false, true,  1.0f, 30.f,  10.f, false, FVector(170.f, 170.f, 115.f), 50.f,  FLinearColor(0.080f, 0.060f, 0.040f), FLinearColor(0.045f, 0.110f, 0.035f), 90.f,  150.f },
-		{ TEXT("Wildflower"), false, false, true,  1.6f, 26.f,  2.f,  false, FVector(13.f, 13.f, 10.f),    29.f,  FLinearColor(0.090f, 0.200f, 0.050f), FLinearColor(0.750f, 0.520f, 0.080f), 45.f,  45.f },
-		{ TEXT("Boulder"),    false, true,  false, 1.4f, 4.f,   4.f,  false, FVector(230.f, 200.f, 150.f), 45.f,  FLinearColor(0.160f, 0.155f, 0.145f), FLinearColor(0.160f, 0.155f, 0.145f), 1.f,   380.f },
+		{ TEXT("Pine"),       true,  false, true,  1.0f, 520.f, 42.f, true,  FVector(430.f, 430.f, 950.f), 690.f, FLinearColor(0.085f, 0.055f, 0.035f), FLinearColor(0.020f, 0.070f, 0.030f), 240.f, 330.f, 0.f,     true  },
+		{ TEXT("Oak"),        true,  false, true,  1.8f, 360.f, 60.f, false, FVector(680.f, 680.f, 540.f), 560.f, FLinearColor(0.090f, 0.065f, 0.045f), FLinearColor(0.055f, 0.130f, 0.030f), 300.f, 420.f, 0.f,     true  },
+		{ TEXT("Bush"),       false, false, true,  1.0f, 30.f,  10.f, false, FVector(170.f, 170.f, 115.f), 50.f,  FLinearColor(0.080f, 0.060f, 0.040f), FLinearColor(0.045f, 0.110f, 0.035f), 90.f,  150.f, 22000.f, true  },
+		{ TEXT("Wildflower"), false, false, true,  1.6f, 26.f,  2.f,  false, FVector(13.f, 13.f, 10.f),    29.f,  FLinearColor(0.090f, 0.200f, 0.050f), FLinearColor(0.750f, 0.520f, 0.080f), 45.f,  45.f,  7000.f,  false },
+		{ TEXT("Boulder"),    false, true,  false, 1.4f, 4.f,   4.f,  false, FVector(230.f, 200.f, 150.f), 45.f,  FLinearColor(0.160f, 0.155f, 0.145f), FLinearColor(0.160f, 0.155f, 0.145f), 1.f,   380.f, 0.f,     true  },
+		{ TEXT("Grass"),      false, false, true,  1.0f, 10.f,  2.f,  false, FVector(80.f, 80.f, 45.f),    22.f,  FLinearColor(0.090f, 0.200f, 0.050f), FLinearColor(0.120f, 0.200f, 0.060f), 30.f,  60.f,  9000.f,  false },
+		{ TEXT("Fern"),       false, false, true,  1.0f, 10.f,  4.f,  false, FVector(110.f, 110.f, 70.f),  35.f,  FLinearColor(0.060f, 0.120f, 0.040f), FLinearColor(0.050f, 0.150f, 0.040f), 60.f,  90.f,  9000.f,  false },
+		{ TEXT("Deadwood"),   false, false, false, 1.0f, 30.f,  40.f, false, FVector(60.f, 60.f, 40.f),    20.f,  FLinearColor(0.110f, 0.090f, 0.070f), FLinearColor(0.110f, 0.090f, 0.070f), 1.f,   300.f, 18000.f, true  },
+		{ TEXT("Litter"),     false, false, false, 1.0f, 4.f,   4.f,  false, FVector(90.f, 90.f, 10.f),    3.f,   FLinearColor(0.080f, 0.100f, 0.040f), FLinearColor(0.080f, 0.100f, 0.040f), 1.f,   120.f, 7000.f,  false },
 	};
+	static_assert(UE_ARRAY_COUNT(GSpecies) == static_cast<int32>(EWWSpecies::Count), "one definition per species");
+
+	// Natural height range per species (cm, before the per-plant size). Imported pieces outside it are
+	// scaled into it; pieces that would need more than five times their size (single blades of grass,
+	// thumb-sized moss) are left out. 0 = take the meshes as they are.
+	const FVector2f GHeightRange[] =
+	{
+		{ 0.f, 0.f },     // Pine
+		{ 0.f, 0.f },     // Oak
+		{ 90.f, 220.f },  // Bush
+		{ 15.f, 45.f },   // Wildflower
+		{ 0.f, 0.f },     // Boulder
+		{ 28.f, 60.f },   // Grass
+		{ 35.f, 95.f },   // Fern
+		{ 0.f, 0.f },     // Deadwood
+		{ 0.f, 0.f },     // Litter
+	};
+	static_assert(UE_ARRAY_COUNT(GHeightRange) == static_cast<int32>(EWWSpecies::Count), "one range per species");
+	const float GMaxFit = 5.f;
 
 	const float GSeedlingScale = 0.06f;
 
@@ -49,6 +74,17 @@ void AWWVegetationManager::Initialize(AWWTerrain* InTerrain)
 		Terrain->OnTerrainEdited.AddUObject(this, &AWWVegetationManager::HandleTerrainEdited);
 	}
 
+	if (!GroundCover && GetWorld())
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		GroundCover = GetWorld()->SpawnActor<AWWGroundCover>(AWWGroundCover::StaticClass(), FTransform::Identity, Params);
+	}
+	if (GroundCover)
+	{
+		GroundCover->Initialize(Terrain, 0);
+	}
+
 	if (TrunkMeshes.Num() > 0)
 	{
 		return;
@@ -70,14 +106,32 @@ void AWWVegetationManager::Initialize(AWWTerrain* InTerrain)
 			{
 				continue;
 			}
+			const float Height = Bounds.BoxExtent.Z * 2.f;
+			const FVector2f Range = GHeightRange[S];
+			float Fit = 1.f;
+			if (Range.Y > 0.f)
+			{
+				Fit = FMath::Clamp(Height, Range.X, Range.Y) / Height;
+				if (Fit > GMaxFit || FMath::Max(Bounds.BoxExtent.X, Bounds.BoxExtent.Y) * 2.f < 3.f)
+				{
+					continue;
+				}
+			}
 			UInstancedStaticMeshComponent* Visual = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Mesh_%s_%d"), Def.Name, VariantMeshes.Num()));
 			Visual->SetupAttachment(GetRootComponent());
 			Visual->SetStaticMesh(Mesh);
 			Visual->SetCollisionProfileName(TEXT("NoCollision"));
+			if (Def.CullDistance > 0.f)
+			{
+				// Ground cover fades out over the last quarter of its range; the ground texture carries on.
+				Visual->SetCullDistances(static_cast<int32>(Def.CullDistance * 0.75f), static_cast<int32>(Def.CullDistance));
+			}
+			Visual->SetCastShadow(Def.bCastShadow);
 			Visual->RegisterComponent();
 			VariantMeshes.Add(Visual);
 			VariantBase.Add(FVector(Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z - Bounds.BoxExtent.Z));
 			VariantHeight.Add(Bounds.BoxExtent.Z * 2.f);
+			VariantFit.Add(Fit);
 		}
 		const bool bRealistic = VariantMeshes.Num() > VariantStart[S];
 
@@ -143,9 +197,13 @@ void AWWVegetationManager::GenerateInitial(int32 Seed)
 		List.Reset();
 	}
 
+	if (GroundCover)
+	{
+		GroundCover->Initialize(Terrain, Seed);
+	}
 	FRandomStream Rng(Seed * 7919 + 13);
 	const float Half = Terrain->GetHalfExtent() - 400.f;
-	const uint32 NoiseSeed = static_cast<uint32>(Seed) + 55u;
+	const uint32 EcoSeed = static_cast<uint32>(Seed);
 
 	auto AddPlant = [this, &Rng](EWWSpecies Species, float X, float Y, float MinScale, float MaxScale)
 	{
@@ -158,76 +216,118 @@ void AWWVegetationManager::GenerateInitial(int32 Seed)
 		Plants[Plant.Species].Add(Plant);
 	};
 
-	// Forest pass: jittered grid, density driven by noise, thinning into the meadow.
-	const float TreeStep = 620.f;
-	for (float Y = -Half; Y < Half; Y += TreeStep)
+	// Scatter over a square: one candidate per cell, anywhere in its cell, kept by a chance read from
+	// the ground there (the same ecology paints the ground layers, see WWEcology.h). Cells are small
+	// against the patterns that decide density, so no grid shows.
+	auto Scatter = [&](float Extent, float Step, TFunctionRef<void(float, float, const WWCore::FSite&, float)> Visit)
 	{
-		for (float X = -Half; X < Half; X += TreeStep)
+		for (float Y = -Extent; Y < Extent; Y += Step)
 		{
-			const float Px = X + Rng.FRandRange(-0.45f, 0.45f) * TreeStep;
-			const float Py = Y + Rng.FRandRange(-0.45f, 0.45f) * TreeStep;
-			const float Roll = Rng.FRand();
-			const float Kind = Rng.FRand();
-			if (!IsPlantable(Px, Py))
+			for (float X = -Extent; X < Extent; X += Step)
 			{
-				continue;
-			}
-			const float Meadow = WWCore::MeadowMask(Px * 0.01f, Py * 0.01f);
-			const float Forest = WWCore::Fbm(Px / 9000.f, Py / 9000.f, NoiseSeed, 3);
-			const float Density = FMath::Clamp((Forest - 0.28f) * 2.6f, 0.08f, 1.f) * (1.f - Meadow);
-			if (Roll > Density * 0.9f)
-			{
-				if (Kind < 0.07f)
+				const float Px = X + Rng.FRand() * Step;
+				const float Py = Y + Rng.FRand() * Step;
+				const float Roll = Rng.FRand();
+				if (!Terrain->IsInside(Px, Py, 300.f))
 				{
-					AddPlant(EWWSpecies::Bush, Px, Py, 0.7f, 1.5f);
+					continue;
 				}
-				continue;
+				WWCore::FSite Site;
+				Site.Xm = Px * 0.01f;
+				Site.Ym = Py * 0.01f;
+				Terrain->GetSite(Px, Py, Site.AboveWater, Site.Slope, Site.Wetness, Site.Sun);
+				Visit(Px, Py, Site, Roll);
 			}
-			const bool bHighGround = Terrain->GetHeightAt(Px, Py) > 3200.f;
-			const bool bPine = bHighGround || Forest > 0.6f || Kind < 0.3f;
-			AddPlant(bPine ? EWWSpecies::Pine : EWWSpecies::Oak, Px, Py, 0.7f, 1.4f);
 		}
-	}
+	};
 
-	// Meadow pass: wildflowers.
-	const float FlowerStep = 260.f;
-	const float MeadowHalf = FMath::Min(Half, 13000.f);
-	for (float Y = -MeadowHalf; Y < MeadowHalf; Y += FlowerStep)
+	// Trees: woods with clearings; conifers high, dry and shaded, broadleaf in the warm, damp valley.
+	// Young trees crowd the woodland edge.
+	Scatter(Half, 560.f, [&](float X, float Y, const WWCore::FSite& S, float Roll)
 	{
-		for (float X = -MeadowHalf; X < MeadowHalf; X += FlowerStep)
+		const float Forest = WWCore::ForestDensity(S, EcoSeed);
+		if (Roll > Forest * 0.88f || !IsPlantable(X, Y))
 		{
-			const float Px = X + Rng.FRandRange(-0.5f, 0.5f) * FlowerStep;
-			const float Py = Y + Rng.FRandRange(-0.5f, 0.5f) * FlowerStep;
-			const float Roll = Rng.FRand();
-			const float Meadow = WWCore::MeadowMask(Px * 0.01f, Py * 0.01f);
-			if (Roll < Meadow * 0.3f && IsPlantable(Px, Py))
-			{
-				AddPlant(EWWSpecies::Wildflower, Px, Py, 0.7f, 1.6f);
-			}
+			return;
 		}
-	}
+		const bool bPine = Rng.FRand() < WWCore::ConiferShare(S, EcoSeed);
+		const float Edge = 1.f - FMath::SmoothStep(0.25f, 0.7f, Forest);
+		const float Big = FMath::Lerp(1.45f, 0.85f, Edge);
+		AddPlant(bPine ? EWWSpecies::Pine : EWWSpecies::Oak, X, Y, Big * 0.55f, Big);
+	});
 
-	// Boulders: on broken ground, thinning out into the meadow.
-	const float RockStep = 1500.f;
-	for (float Y = -Half; Y < Half; Y += RockStep)
+	// Shrubs along the woodland edge and in the open wood; ferns and nettles on damp, shaded ground.
+	Scatter(Half, 330.f, [&](float X, float Y, const WWCore::FSite& S, float Roll)
 	{
-		for (float X = -Half; X < Half; X += RockStep)
+		if (!IsPlantable(X, Y))
 		{
-			const float Px = X + Rng.FRandRange(-0.5f, 0.5f) * RockStep;
-			const float Py = Y + Rng.FRandRange(-0.5f, 0.5f) * RockStep;
-			const float Roll = Rng.FRand();
-			if (!IsPlantableFor(static_cast<int32>(EWWSpecies::Boulder), Px, Py))
-			{
-				continue;
-			}
-			const float Meadow = WWCore::MeadowMask(Px * 0.01f, Py * 0.01f);
-			const float Rough = 1.f - Terrain->GetNormalAt(Px, Py).Z;
-			if (Roll < (0.12f + Rough * 2.5f) * (1.f - Meadow * 0.85f))
-			{
-				AddPlant(EWWSpecies::Boulder, Px, Py, 0.6f, 1.8f);
-			}
+			return;
 		}
-	}
+		const float Forest = WWCore::ForestDensity(S, EcoSeed);
+		const float Edge = Forest * (1.f - Forest) * 4.f;
+		const float Damp = FMath::Clamp(S.Wetness * 0.8f + (1.f - S.Sun) * 0.6f, 0.f, 1.f);
+		const float ShrubChance = 0.22f * Edge + 0.05f * Forest;
+		const float FernChance = (0.12f + 0.4f * Damp) * FMath::SmoothStep(0.2f, 0.6f, Forest);
+		if (Roll < ShrubChance)
+		{
+			AddPlant(EWWSpecies::Bush, X, Y, 0.7f, 1.5f);
+		}
+		else if (Roll < ShrubChance + FernChance)
+		{
+			AddPlant(EWWSpecies::Fern, X, Y, 0.7f, 1.4f);
+		}
+	});
+
+	// Fallen trunks, stumps and branches in the wood; moss cushions and roots on its floor.
+	Scatter(Half, 900.f, [&](float X, float Y, const WWCore::FSite& S, float Roll)
+	{
+		if (Roll < 0.28f * WWCore::ForestDensity(S, EcoSeed) && IsPlantable(X, Y))
+		{
+			AddPlant(EWWSpecies::Deadwood, X, Y, 0.8f, 1.3f);
+		}
+	});
+	Scatter(Half, 520.f, [&](float X, float Y, const WWCore::FSite& S, float Roll)
+	{
+		if (Roll < 0.35f * WWCore::ForestDensity(S, EcoSeed) * (0.6f + 0.6f * S.Wetness) && IsPlantable(X, Y))
+		{
+			AddPlant(EWWSpecies::Litter, X, Y, 0.8f, 1.5f);
+		}
+	});
+
+	// Grass is not scattered here: AWWGroundCover grows it densely around the camera from the same
+	// ground layers, and keeps the save small. Wildflowers stay real plants.
+	const float GrassHalf = FMath::Min(Half, 32000.f);
+
+	// Wildflowers in sunny patches of the meadow.
+	Scatter(GrassHalf, 300.f, [&](float X, float Y, const WWCore::FSite& S, float Roll)
+	{
+		const WWCore::FGroundLayers L = WWCore::GroundLayers(S, EcoSeed);
+		const float Patch = FMath::SmoothStep(0.15f, 0.55f, WWCore::GradientFbm(S.Xm / 30.f, S.Ym / 30.f, EcoSeed + 611u, 3));
+		if (Roll < L.Meadow * Patch * S.Sun * 0.5f && IsPlantable(X, Y))
+		{
+			AddPlant(EWWSpecies::Wildflower, X, Y, 0.7f, 1.6f);
+		}
+	});
+
+	// Boulders: where loose stone gathers below crags and in the wood, rarely in the open meadow.
+	// Not up on the high faces, where they would only read as dark specks.
+	Scatter(Half, 1300.f, [&](float X, float Y, const WWCore::FSite& S, float Roll)
+	{
+		if (!IsPlantableFor(static_cast<int32>(EWWSpecies::Boulder), X, Y) || S.AboveWater > 130.f)
+		{
+			return;
+		}
+		const WWCore::FGroundLayers L = WWCore::GroundLayers(S, EcoSeed);
+		const float Chance = 0.03f + 0.45f * L.Scree + 0.12f * WWCore::ForestDensity(S, EcoSeed) - 0.03f * L.Meadow;
+		if (Roll < Chance)
+		{
+			AddPlant(EWWSpecies::Boulder, X, Y, 0.5f, 1.7f);
+		}
+	});
+
+	UE_LOG(LogTemp, Display, TEXT("Vegetation: %d plants (pine %d, oak %d, bush %d, fern %d, grass %d, flower %d, deadwood %d, litter %d, boulder %d)"),
+		GetPlantCount(), Plants[0].Num(), Plants[1].Num(), Plants[2].Num(), Plants[6].Num(), Plants[5].Num(), Plants[3].Num(),
+		Plants[7].Num(), Plants[8].Num(), Plants[4].Num());
 
 	for (int32 S = 0; S < NumSpecies(); ++S)
 	{
@@ -253,10 +353,18 @@ int32 AWWVegetationManager::SeedPlants(const FVector& Center, float Radius, int3
 		int32 Chosen = Species;
 		if (Chosen < 0 || Chosen >= NumSpecies())
 		{
+			// Mixed growth: what suits the spot (conifers up high and in the shade, ferns where it is damp).
+			WWCore::FSite Site;
+			Site.Xm = X * 0.01f;
+			Site.Ym = Y * 0.01f;
+			Terrain->GetSite(X, Y, Site.AboveWater, Site.Slope, Site.Wetness, Site.Sun);
 			const float Roll = Rng.FRand();
-			Chosen = Roll < 0.38f ? static_cast<int32>(EWWSpecies::Pine)
-				: Roll < 0.72f ? static_cast<int32>(EWWSpecies::Oak)
-				: Roll < 0.85f ? static_cast<int32>(EWWSpecies::Bush)
+			const bool bPine = Rng.FRand() < WWCore::ConiferShare(Site, 0u);
+			const float Damp = FMath::Clamp(Site.Wetness + (1.f - Site.Sun) * 0.5f, 0.f, 1.f);
+			Chosen = Roll < 0.50f ? static_cast<int32>(bPine ? EWWSpecies::Pine : EWWSpecies::Oak)
+				: Roll < 0.62f ? static_cast<int32>(EWWSpecies::Bush)
+				: Roll < 0.66f + 0.12f * Damp ? static_cast<int32>(EWWSpecies::Fern)
+				: Roll < 0.90f ? static_cast<int32>(EWWSpecies::Grass)
 				: static_cast<int32>(EWWSpecies::Wildflower);
 		}
 
@@ -282,6 +390,10 @@ int32 AWWVegetationManager::SeedPlants(const FVector& Center, float Radius, int3
 void AWWVegetationManager::AccelerateGrowth(const FVector& Center, float Radius, float Amount)
 {
 	const FVector2D C(Center.X, Center.Y);
+	if (GroundCover)
+	{
+		GroundCover->RenewCircle(C, Radius);
+	}
 	const float R2 = Radius * Radius;
 	for (int32 S = 0; S < Plants.Num(); ++S)
 	{
@@ -300,6 +412,10 @@ void AWWVegetationManager::AccelerateGrowth(const FVector& Center, float Radius,
 int32 AWWVegetationManager::RemovePlants(const FVector& Center, float Radius)
 {
 	const FVector2D C(Center.X, Center.Y);
+	if (GroundCover)
+	{
+		GroundCover->ClearCircle(C, Radius);
+	}
 	const float R2 = Radius * Radius;
 	int32 Total = 0;
 	for (int32 S = 0; S < Plants.Num(); ++S)
@@ -448,7 +564,7 @@ void AWWVegetationManager::MakeTransforms(const FWWPlant& Plant, FTransform& Out
 	{
 		// Place the imported mesh by the bottom-centre of its bounds, sunk a little so it roots on slopes,
 		// and size the invisible collision shapes to match it.
-		const float VisualScale = Scale * Def.MeshScale;
+		const float VisualScale = Scale * Def.MeshScale * VariantFit[VariantIndex];
 		const FVector Sink(0.f, 0.f, VariantHeight[VariantIndex] * VisualScale * 0.03f);
 		OutVisual = FTransform(Rotation, Root - Sink - Rotation.RotateVector(VariantBase[VariantIndex] * VisualScale), FVector(VisualScale));
 		Scale = VisualScale * VariantHeight[VariantIndex] / StandInHeight(Def);

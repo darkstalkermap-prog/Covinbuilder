@@ -58,12 +58,24 @@ public:
 
 	FWWOnTerrainEdited OnTerrainEdited;
 
+	/** Wetness 0..1 from water flow (streams, hollows and valley floors are wet). Bilinear, clamped. */
+	float GetWetnessAt(float X, float Y) const;
+
+	/** What a spot of ground offers plants: height above water, slope, wetness, sun. */
+	void GetSite(float X, float Y, float& OutAboveWaterM, float& OutSlope, float& OutWetness, float& OutSun) const;
+
+	virtual void Tick(float DeltaSeconds) override;
+
 private:
+	void RecomputeWetness();
+	void BuildHorizon();
 	void EnsureChunks();
 	void RebuildAllChunks();
 	void BuildChunk(int32 ChunkX, int32 ChunkY);
 	void UpdateWater();
 	FLinearColor SurfaceColor(float X, float Y, float Height, float NormalZ) const;
+	/** Layer weights for the scanned ground material: colour RGBA, UV1, UV2, UV3 (see M_WW_TerrainPBR). */
+	void LayerWeights(float X, float Y, float Height, const FVector& Normal, float Wet, FLinearColor& OutColor, FVector2D& OutUV1, FVector2D& OutUV2, FVector2D& OutUV3) const;
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> Root;
@@ -74,6 +86,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Water;
 
+	/** Distant mountains beyond the editable land, so the world has no visible edge. Not editable. */
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> Horizon;
+
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> TerrainMaterial;
 
@@ -83,4 +99,9 @@ private:
 
 	/** True when the scanned multi-layer material is in use; vertex colours then carry layer weights. */
 	bool bLayerWeights = false;
+
+	std::vector<float> Wetness;
+	/** Sculpting changes where water runs: wetness is recomputed once the land has been still a moment. */
+	float WetnessDelay = -1.f;
+	TSet<int32> ChunksAwaitingWetness;
 };

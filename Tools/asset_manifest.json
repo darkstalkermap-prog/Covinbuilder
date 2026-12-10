@@ -2,15 +2,21 @@
   "_comment": "Single source of truth for third-party assets. Tools/fetch_assets.py downloads them, Content/Python/ww_import_assets.py imports them, docs/ASSET_REGISTRY.md is generated from this file by Tools/build_registry.py.",
   "sources": {
     "polyhaven": { "name": "Poly Haven", "license": "CC0 1.0", "license_url": "https://polyhaven.com/license", "page": "https://polyhaven.com/a/{id}" },
+    "ambientcg": { "name": "ambientCG", "license": "CC0 1.0", "license_url": "https://docs.ambientcg.com/license/", "page": "https://ambientcg.com/view?id={id}" },
     "kenney": { "name": "Kenney", "license": "CC0 1.0", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "page": "https://kenney.nl/assets/impact-sounds" }
   },
   "terrain_layers": [
     { "slot": "ForestFloor", "id": "forest_leaves_03", "size_cm": 230, "use": "Forest floor: leaf litter (terrain base layer)" },
-    { "slot": "Meadow",      "id": "grass_ground",     "size_cm": 250, "tint": [0.6, 0.88, 0.48], "use": "Meadow grass (tinted greener in the terrain material: parameter MeadowTint)" },
+    { "slot": "Meadow",      "id": "Grass007", "source": "ambientcg", "size_cm": 300, "tint": [0.62, 0.66, 0.42], "use": "Meadow grass seen from above (toned down in the terrain material: parameter MeadowTint)" },
     { "slot": "Rock",        "id": "mossy_rock",       "size_cm": 600, "use": "Cliffs and steep slopes" },
-    { "slot": "RockAlt",     "id": "rock_face_03",     "size_cm": 1100, "use": "Second rock, blended into the cliffs in large patches to break up repetition" },
+    { "slot": "RockAlt",     "id": "rock_wall_02",     "size_cm": 900, "use": "Second rock (weathered grey), blended into the cliffs in large patches to break up repetition" },
+    { "slot": "MeadowAlt",   "id": "grass_ground",     "size_cm": 300, "use": "Drier, browner field grass, mixed into the meadow in large patches" },
     { "slot": "Shore",       "id": "river_small_rocks","size_cm": 290, "use": "River and lake shores, lake beds" },
-    { "slot": "Snow",        "id": "snow_02",          "size_cm": 200, "use": "High peaks" }
+    { "slot": "Snow",        "id": "snow_02",          "size_cm": 200, "use": "High peaks" },
+    { "slot": "Moss",        "id": "Moss003", "source": "ambientcg", "size_cm": 200, "use": "Ground moss on damp, shaded woodland ground" },
+    { "slot": "Mud",         "id": "brown_mud_leaves_01", "size_cm": 250, "use": "Wet hollows, gullies and river banks (also drawn darker and glossier where wet)" },
+    { "slot": "Needles",     "id": "forest_leaves_04", "size_cm": 250, "use": "Pine-needle litter under conifers" },
+    { "slot": "Scree",       "id": "rocks_ground_02",  "size_cm": 300, "use": "Loose stones at the foot of cliffs and on high ground" }
   ],
   "surfaces": [
     { "slot": "Plaster", "id": "plastered_wall",       "size_cm": 200, "use": "Cottage walls and gables" },
@@ -31,7 +37,24 @@
     { "slot": "Wildflower", "id": "periwinkle_plant",    "use": "Meadow flowers" },
     { "slot": "Boulder",    "id": "boulder_01",          "use": "Scattered boulders" },
     { "slot": "Boulder",    "id": "rock_moss_set_01",    "use": "Mossy forest rocks" },
-    { "slot": "Boulder",    "id": "rock_moss_set_02",    "use": "Mossy forest rocks" }
+    { "slot": "Boulder",    "id": "rock_moss_set_02",    "use": "Mossy forest rocks" },
+    { "slot": "Pine",       "id": "fir_sapling_medium",  "use": "Half-grown firs at forest edges" },
+    { "slot": "Oak",        "id": "island_tree_01",      "use": "Broadleaf forest variant" },
+    { "slot": "Bush",       "id": "shrub_03",            "use": "Undergrowth" },
+    { "slot": "Bush",       "id": "shrub_04",            "use": "Undergrowth" },
+    { "slot": "Grass",      "id": "grass_medium_02",     "use": "Meadow and clearing grass clumps" },
+    { "slot": "Grass",      "id": "grass_bermuda_01",    "use": "Short grass at paths and banks" },
+    { "slot": "Fern",       "id": "fern_02",             "use": "Woodland ferns" },
+    { "slot": "Fern",       "id": "nettle_plant",        "use": "Nettles on damp, rich ground" },
+    { "slot": "Fern",       "id": "weed_plant_02",       "use": "Low weeds at forest edges" },
+    { "slot": "Deadwood",   "id": "dead_tree_trunk",     "use": "Fallen trunks in old forest" },
+    { "slot": "Deadwood",   "id": "dead_tree_trunk_02",  "use": "Fallen trunks in old forest" },
+    { "slot": "Deadwood",   "id": "tree_stump_01",       "use": "Stumps" },
+    { "slot": "Deadwood",   "id": "tree_stump_02",       "use": "Stumps" },
+    { "slot": "Deadwood",   "id": "dry_branches_medium_01", "use": "Fallen branches" },
+    { "slot": "Litter",     "id": "moss_01",             "use": "Moss cushions on the forest floor" },
+    { "slot": "Litter",     "id": "pine_roots",          "use": "Exposed roots under conifers" },
+    { "slot": "Litter",     "id": "root_cluster_01",     "use": "Exposed roots under broadleaf trees" }
   ],
   "bundled_audio": [
     { "event": "Footstep.Grass", "folder": "Footsteps/Grass", "source": "kenney", "files": "footstep_grass_00[0-4]" },

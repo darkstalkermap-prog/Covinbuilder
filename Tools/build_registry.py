@@ -17,8 +17,12 @@ def main():
     src = man["sources"]
     ph = src["polyhaven"]
 
-    def link(asset_id):
-        return "[%s](%s)" % (asset_id, ph["page"].format(id=asset_id))
+    def origin(t):
+        return src[t.get("source", "polyhaven")]
+
+    def link(asset_id, t=None):
+        o = origin(t) if t else ph
+        return "[%s](%s)" % (asset_id, o["page"].format(id=asset_id))
 
     out = []
     w = out.append
@@ -43,7 +47,7 @@ def main():
     w("|---|---|---|---|---|---|")
     for t in man["terrain_layers"]:
         w("| %s: %s | %s | %s | %s | `/Game/ArcaneRealms/Textures/Terrain/%s/` | Fetched by script |" % (
-            t["slot"], t["use"], link(t["id"]), ph["name"], ph["license"], t["slot"]))
+            t["slot"], t["use"], link(t["id"], t), origin(t)["name"], origin(t)["license"], t["slot"]))
     w("")
     w("Used by `M_WW_TerrainPBR`, which the import script builds and the terrain picks up automatically.")
     w("")

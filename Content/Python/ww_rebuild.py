@@ -1,0 +1,18 @@
+"""Arcane Realms: rebuild generated materials and import new assets without opening the editor window.
+
+    UnrealEditor-Cmd.exe <project>.uproject -run=pythonscript -script=ww_rebuild.py
+
+Does what the editor does at start-up (init_unreal.py): the small project materials, the import of
+everything in SourceAssets/ and BundledAssets/, and the usage flags a packaged game needs.
+"""
+import unreal
+
+import init_unreal
+import ww_import_assets
+
+init_unreal.setup_materials()
+for line in ww_import_assets.run():
+    unreal.log("ww_rebuild: " + line)
+ww_import_assets.ensure_material_usages()
+ww_import_assets.ensure_plant_nanite()
+unreal.log("ww_rebuild: done")

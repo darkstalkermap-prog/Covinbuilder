@@ -10,10 +10,16 @@ class USkyAtmosphereComponent;
 class USkyLightComponent;
 class UExponentialHeightFogComponent;
 class UVolumetricCloudComponent;
+class UPostProcessComponent;
 
 /**
- * Sky, sun, moon, fog and clouds with a running day/night cycle.
- * Everything is dynamic (Lumen + real-time sky capture), nothing is baked.
+ * Sky, sun, moon, fog, clouds, exposure and colour grading with a running day/night cycle.
+ * Everything is dynamic (Lumen GI and reflections, virtual shadow maps, real-time sky capture),
+ * nothing is baked, so sculpted land and player-built houses are lit correctly at once.
+ *
+ * Time of day drives, smoothly: the sun's and moon's paths and strength, which of them casts
+ * shadows, the exposure range the eye adapts within, the haze, the low valley mist of the early
+ * morning and evening, and a slight warm or cool grade.
  */
 UCLASS()
 class ARCANEREALMS_API AWWEnvironment : public AActor
@@ -23,6 +29,7 @@ class ARCANEREALMS_API AWWEnvironment : public AActor
 public:
 	AWWEnvironment();
 
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Hours, 0..24. */
@@ -30,6 +37,12 @@ public:
 	void SetTimeOfDay(float Hours);
 	void AdvanceTime(float Hours) { SetTimeOfDay(TimeOfDay + Hours); }
 	FString GetClockText() const;
+
+	/** 0 at night .. 1 in full day (sun above the horizon). */
+	float GetDaylight() const { return Daylight; }
+
+	/** Fixes the exposure (EV100) for calibration pictures; NaN returns to eye adaptation. */
+	void SetExposureOverride(float EV100);
 
 	/** Real seconds for one full day at TimeScale 1. */
 	UPROPERTY(EditAnywhere, Category = "Time")
@@ -41,6 +54,7 @@ public:
 
 private:
 	void ApplySun();
+	void ApplyAtmosphere(float SunHeight);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UDirectionalLightComponent> Sun;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UDirectionalLightComponent> Moon;
@@ -48,6 +62,9 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkyLightComponent> SkyLight;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UExponentialHeightFogComponent> Fog;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UVolumetricCloudComponent> Clouds;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UPostProcessComponent> Grade;
 
 	float TimeOfDay = 9.5f;
+	float Daylight = 1.f;
+	float ExposureOverride = NAN;
 };

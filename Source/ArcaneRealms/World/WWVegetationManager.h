@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "WWVegetationManager.generated.h"
 
+class AWWGroundCover;
 class AWWTerrain;
 class UInstancedStaticMeshComponent;
 
@@ -26,7 +27,8 @@ struct FWWPlant
 	int32 VisualIndex = INDEX_NONE;
 };
 
-enum class EWWSpecies : uint8 { Pine, Oak, Bush, Wildflower, Boulder, Count };
+// New species go at the end: saves store the number.
+enum class EWWSpecies : uint8 { Pine, Oak, Bush, Wildflower, Boulder, Grass, Fern, Deadwood, Litter, Count };
 
 /**
  * Static description of a species. Each species is drawn with the meshes imported
@@ -49,6 +51,8 @@ struct FWWSpeciesDef
 	FLinearColor CanopyColor;
 	float GrowSeconds;     // seedling to mature without magic
 	float Spacing;         // minimum distance to neighbours (cm)
+	float CullDistance;    // imported meshes fade out beyond this (cm); 0 = never
+	bool bCastShadow;      // small ground cover skips shadow maps (contact shadows still ground it)
 };
 
 /**
@@ -117,7 +121,11 @@ private:
 	TArray<int32> VariantStart;
 	/** Per variant: bottom-centre of the mesh bounds and its height, in mesh space. */
 	TArray<FVector> VariantBase;
+	/** Dense grass around the camera (not saved; follows clearing and regrowth). */
+	UPROPERTY() TObjectPtr<AWWGroundCover> GroundCover;
 	TArray<float> VariantHeight;
+	/** Size correction per imported mesh, so a pack's tiny or huge pieces land in the species' height range. */
+	TArray<float> VariantFit;
 
 	/** Plants per species; array index == instance index in that species' meshes. */
 	TArray<TArray<FWWPlant>> Plants;

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "WWNoise.h"
+#include "WWTerrainGen.h"
 
 namespace WWCore
 {
@@ -24,47 +25,11 @@ namespace WWCore
 	struct FWorldGenParams
 	{
 		uint32_t Seed = 1337;
-		int32_t Resolution = 257;   // vertices per side
+		int32_t Resolution = 513;   // vertices per side: 1024 m at 2 m spacing
 		float CellSize = 200.f;     // cm between vertices
+		bool bErode = true;
 		float WaterLevel = 0.f;     // cm
 	};
-
-	/** Centre line of the river (metres), running along Y. */
-	inline float RiverCenterX(float Ym)
-	{
-		return 70.f + 35.f * std::sin(Ym / 90.f) + 15.f * std::sin(Ym / 37.f + 1.3f);
-	}
-
-	/** 1 in the central meadow, 0 outside. Inputs in metres. */
-	inline float MeadowMask(float Xm, float Ym)
-	{
-		return 1.f - SmoothStep(55.f, 130.f, std::sqrt(Xm * Xm + Ym * Ym));
-	}
-
-	/** The world recipe: central meadow, rolling forest hills, mountain rim, a river and a lake. */
-	inline float GenerateHeightCm(float Xcm, float Ycm, uint32_t Seed)
-	{
-		const float X = Xcm * 0.01f, Y = Ycm * 0.01f;
-		const float Dist = std::sqrt(X * X + Y * Y);
-
-		const float Rolling = (Fbm(X / 160.f, Y / 160.f, Seed, 5) - 0.5f) * 2.f * 14.f;
-		const float Meadow = MeadowMask(X, Y);
-		float H = 8.f + Rolling * Lerp(1.f, 0.15f, Meadow);
-		H = Lerp(H, 6.f, Meadow * 0.6f);
-
-		const float Edge = SmoothStep(150.f, 250.f, Dist);
-		const float Ridge = 1.f - std::fabs(Fbm(X / 90.f, Y / 90.f, Seed + 101u, 4) * 2.f - 1.f);
-		H += Edge * Edge * (35.f + 85.f * Ridge * Ridge);
-
-		const float River = 1.f - SmoothStep(5.f, 30.f, std::fabs(X - RiverCenterX(Y)));
-		H = Lerp(H, -2.5f, River);
-
-		const float Lx = X + 45.f, Ly = Y + 115.f;
-		const float Lake = 1.f - SmoothStep(18.f, 52.f, std::sqrt(Lx * Lx + Ly * Ly));
-		H = Lerp(H, -4.5f, Lake);
-
-		return H * 100.f;
-	}
 
 	class FHeightField
 	{
@@ -83,13 +48,7 @@ namespace WWCore
 		void Generate(const FWorldGenParams& P)
 		{
 			Init(P.Resolution, P.CellSize, P.WaterLevel);
-			for (int32_t Iy = 0; Iy < Resolution; ++Iy)
-			{
-				for (int32_t Ix = 0; Ix < Resolution; ++Ix)
-				{
-					Heights[Index(Ix, Iy)] = GenerateHeightCm(GridToWorld(Ix), GridToWorld(Iy), P.Seed);
-				}
-			}
+			GenerateTerrainCm(Heights, Resolution, CellSize, P.Seed, P.bErode);
 		}
 
 		int32_t GetResolution() const { return Resolution; }

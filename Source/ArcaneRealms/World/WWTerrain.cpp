@@ -3,6 +3,7 @@
 
 #include "ArcaneRealms.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/WWEcology.h"
 #include "Engine/StaticMesh.h"
 #include "Game/WWAssets.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -11,11 +12,17 @@
 namespace
 {
 	const int32 GChunkCells = 32;
+	// Horizon ring: out to this distance from the centre (cm), in cells of this size.
+	const float GHorizonReach = 420000.f;
+	const float GHorizonCell = 2560.f;
+	// Seconds of stillness after a sculpt edit before water flow (wetness) is recomputed.
+	const float GWetnessDelay = 0.8f;
 }
 
 AWWTerrain::AWWTerrain()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickInterval = 0.2f;
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
@@ -24,6 +31,60 @@ AWWTerrain::AWWTerrain()
 	Water->SetupAttachment(Root);
 	Water->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Water->SetCastShadow(false);
+
+	Horizon = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Horizon"));
+	Horizon->SetupAttachment(Root);
+	Horizon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Horizon->bUseAsyncCooking = true;
+}
+
+void AWWTerrain::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (WetnessDelay < 0.f)
+	{
+		return;
+	}
+	WetnessDelay -= DeltaSeconds;
+	if (WetnessDelay <= 0.f)
+	{
+		WetnessDelay = -1.f;
+		RecomputeWetness();
+		for (const int32 Chunk : ChunksAwaitingWetness)
+		{
+			BuildChunk(Chunk % ChunksPerSide, Chunk / ChunksPerSide);
+		}
+		ChunksAwaitingWetness.Reset();
+	}
+}
+
+void AWWTerrain::RecomputeWetness()
+{
+	WWCore::ComputeWetness(Field.Data(), Field.GetResolution(), Field.GetWaterLevel(), Wetness);
+}
+
+float AWWTerrain::GetWetnessAt(float X, float Y) const
+{
+	const int32 Res = Field.GetResolution();
+	if (Wetness.size() != static_cast<size_t>(Res) * Res || Res < 2)
+	{
+		return 0.f;
+	}
+	const float Max = static_cast<float>(Res - 1);
+	const float Gx = FMath::Clamp(Field.WorldToGrid(X), 0.f, Max), Gy = FMath::Clamp(Field.WorldToGrid(Y), 0.f, Max);
+	const int32 Ix = FMath::Min(static_cast<int32>(Gx), Res - 2), Iy = FMath::Min(static_cast<int32>(Gy), Res - 2);
+	const float Tx = Gx - Ix, Ty = Gy - Iy;
+	auto W = [this, Res](int32 Cx, int32 Cy) { return Wetness[static_cast<size_t>(Cy) * Res + Cx]; };
+	return FMath::Lerp(FMath::Lerp(W(Ix, Iy), W(Ix + 1, Iy), Tx), FMath::Lerp(W(Ix, Iy + 1), W(Ix + 1, Iy + 1), Tx), Ty);
+}
+
+void AWWTerrain::GetSite(float X, float Y, float& OutAboveWaterM, float& OutSlope, float& OutWetness, float& OutSun) const
+{
+	const FVector N = GetNormalAt(X, Y);
+	OutAboveWaterM = (GetHeightAt(X, Y) - GetWaterLevel()) * 0.01f;
+	OutSlope = 1.f - static_cast<float>(N.Z);
+	OutWetness = GetWetnessAt(X, Y);
+	OutSun = WWCore::SunExposure(static_cast<float>(N.X), static_cast<float>(N.Y), static_cast<float>(N.Z));
 }
 
 void AWWTerrain::GenerateFromSeed(int32 InSeed)
@@ -75,13 +136,18 @@ bool AWWTerrain::IsInside(float X, float Y, float Margin) const
 EWWSurface AWWTerrain::GetSurfaceAt(float X, float Y) const
 {
 	const float Height = GetHeightAt(X, Y);
-	const float AboveWater = Height - GetWaterLevel();
-	const float Slope = 1.f - GetNormalAt(X, Y).Z;
-	if (AboveWater < -12.f) { return EWWSurface::Water; }
-	if (AboveWater < 12.f)  { return EWWSurface::Mud; }
-	if (AboveWater < 80.f)  { return EWWSurface::Gravel; }
-	if (Height > 9500.f && Slope < 0.3f) { return EWWSurface::Snow; }
-	if (Slope > 0.26f) { return EWWSurface::Rock; }
+	if (Height - GetWaterLevel() < -12.f)
+	{
+		return EWWSurface::Water;
+	}
+	// The same layers the ground is painted with, so footsteps match what is underfoot.
+	FLinearColor C;
+	FVector2D UV1, UV2, UV3;
+	LayerWeights(X, Y, Height, GetNormalAt(X, Y), GetWetnessAt(X, Y), C, UV1, UV2, UV3);
+	if (C.A > 0.5f) { return EWWSurface::Snow; }
+	if (C.G > 0.5f) { return EWWSurface::Rock; }
+	if (UV2.Y > 0.5f || C.B > 0.5f) { return EWWSurface::Gravel; }
+	if (UV1.Y > 0.5f) { return EWWSurface::Mud; }
 	return EWWSurface::Grass;
 }
 
@@ -112,8 +178,21 @@ void AWWTerrain::ApplyBrush(EWWTerrainBrush Brush, const FVector& Center, float 
 		for (int32 CX = C0X; CX <= C1X; ++CX)
 		{
 			BuildChunk(CX, CY);
+			// Water now runs differently here and downhill of here: repaint once the edit settles.
+			for (int32 Dy = -1; Dy <= 1; ++Dy)
+			{
+				for (int32 Dx = -1; Dx <= 1; ++Dx)
+				{
+					const int32 Nx = CX + Dx, Ny = CY + Dy;
+					if (Nx >= 0 && Ny >= 0 && Nx < ChunksPerSide && Ny < ChunksPerSide)
+					{
+						ChunksAwaitingWetness.Add(Ny * ChunksPerSide + Nx);
+					}
+				}
+			}
 		}
 	}
+	WetnessDelay = GWetnessDelay;
 
 	OnTerrainEdited.Broadcast(FVector2D(Center.X, Center.Y), Radius);
 }
@@ -172,6 +251,9 @@ void AWWTerrain::EnsureChunks()
 void AWWTerrain::RebuildAllChunks()
 {
 	EnsureChunks();
+	RecomputeWetness();
+	ChunksAwaitingWetness.Reset();
+	WetnessDelay = -1.f;
 
 	// First build cooks collision synchronously so the wizard never spawns over
 	// a hole; later sculpt edits cook asynchronously to keep the frame rate up.
@@ -192,6 +274,7 @@ void AWWTerrain::RebuildAllChunks()
 	}
 
 	UpdateWater();
+	BuildHorizon();
 }
 
 void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
@@ -210,6 +293,7 @@ void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
 	TArray<FVector> Normals;
 	TArray<FVector2D> UVs;
 	TArray<FLinearColor> Colors;
+	TArray<FVector2D> UV1s, UV2s, UV3s;
 	TArray<int32> Triangles;
 	TArray<FProcMeshTangent> Tangents;
 	Tangents.Reserve(Stride * Stride);
@@ -234,7 +318,20 @@ void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
 			// Tangent along world +X, kept perpendicular to the normal (needed by normal maps).
 			Tangents.Add(FProcMeshTangent(FVector(Nz, 0.f, -Nx).GetSafeNormal(), false));
 			UVs.Add(FVector2D(Wx / 400.f, Wy / 400.f));
-			Colors.Add(SurfaceColor(Wx, Wy, H, Nz));
+			if (bLayerWeights)
+			{
+				FLinearColor Weights;
+				FVector2D UV1, UV2, UV3;
+				const int32 Res = Field.GetResolution();
+				const float Wet = Wetness.size() == static_cast<size_t>(Res) * Res ? Wetness[static_cast<size_t>(Iy) * Res + Ix] : 0.f;
+				LayerWeights(Wx, Wy, H, FVector(Nx, Ny, Nz), Wet, Weights, UV1, UV2, UV3);
+				Colors.Add(Weights);
+				UV1s.Add(UV1); UV2s.Add(UV2); UV3s.Add(UV3);
+			}
+			else
+			{
+				Colors.Add(SurfaceColor(Wx, Wy, H, Nz));
+			}
 		}
 	}
 
@@ -251,7 +348,7 @@ void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
 		}
 	}
 
-	Chunks[ChunkIndex]->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, Tangents, true, !bLayerWeights);
+	Chunks[ChunkIndex]->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, UV1s, UV2s, UV3s, Colors, Tangents, true, !bLayerWeights);
 }
 
 void AWWTerrain::UpdateWater()
@@ -268,10 +365,116 @@ void AWWTerrain::UpdateWater()
 			Water->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.02f, 0.09f, 0.13f), 0.05f));
 		}
 	}
-	// The engine plane is 100x100 units; cover the terrain and beyond the rim.
-	const float Scale = GetHalfExtent() * 2.f * 3.f / 100.f;
+	// The engine plane is 100x100 units; cover the land and the horizon ring around it.
+	const float Scale = GHorizonReach * 2.f / 100.f;
 	Water->SetWorldScale3D(FVector(Scale, Scale, 1.f));
 	Water->SetWorldLocation(FVector(0.f, 0.f, GetWaterLevel()));
+}
+
+void AWWTerrain::LayerWeights(float X, float Y, float Height, const FVector& Normal, float Wet, FLinearColor& OutColor, FVector2D& OutUV1, FVector2D& OutUV2, FVector2D& OutUV3) const
+{
+	WWCore::FSite Site;
+	Site.Xm = X * 0.01f;
+	Site.Ym = Y * 0.01f;
+	Site.AboveWater = (Height - GetWaterLevel()) * 0.01f;
+	Site.Slope = 1.f - static_cast<float>(Normal.Z);
+	Site.Wetness = Wet;
+	Site.Sun = WWCore::SunExposure(static_cast<float>(Normal.X), static_cast<float>(Normal.Y), static_cast<float>(Normal.Z));
+	const WWCore::FGroundLayers L = WWCore::GroundLayers(Site, static_cast<uint32>(Seed));
+	// Read by M_WW_TerrainPBR: colour = meadow, rock, sediment, snow; UV1 = moss, mud; UV2 = needles, scree; UV3.x = wetness.
+	OutColor = FLinearColor(L.Meadow, L.Rock, L.Sediment, L.Snow);
+	OutUV1 = FVector2D(L.Moss, L.Mud);
+	OutUV2 = FVector2D(L.Needles, L.Scree);
+	OutUV3 = FVector2D(Wet, 0.f);
+}
+
+void AWWTerrain::BuildHorizon()
+{
+	if (!Horizon)
+	{
+		return;
+	}
+	Horizon->ClearAllMeshSections();
+	if (!TerrainMaterial)
+	{
+		return;
+	}
+
+	// A square grid out to the horizon with the editable land cut out of its middle. The inner
+	// ring of vertices takes the land's own edge heights, so the two meet without a seam; beyond,
+	// the same recipe continues (without erosion) as distant ranges.
+	const float Inner = GetHalfExtent();
+	const int32 Steps = FMath::CeilToInt32(GHorizonReach / GHorizonCell);
+	const int32 Side = Steps * 2 + 1;
+	const float HalfM = Inner * 0.01f;
+	const uint32 USeed = static_cast<uint32>(Seed);
+
+	TArray<FVector> Vertices;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UV0, UV1, UV2, UV3;
+	TArray<FLinearColor> Colors;
+	TArray<FProcMeshTangent> Tangents;
+	TArray<int32> Triangles;
+	TArray<float> Heights;
+	Heights.SetNumUninitialized(Side * Side);
+	for (int32 J = 0; J < Side; ++J)
+	{
+		for (int32 I = 0; I < Side; ++I)
+		{
+			const float X = (I - Steps) * GHorizonCell, Y = (J - Steps) * GHorizonCell;
+			float H;
+			if (FMath::Abs(X) <= Inner + 1.f && FMath::Abs(Y) <= Inner + 1.f)
+			{
+				H = GetHeightAt(X, Y);
+			}
+			else
+			{
+				H = WWCore::CarveWater(X * 0.01f, Y * 0.01f, WWCore::BaseHeightM(X * 0.01f, Y * 0.01f, USeed, HalfM), USeed) * 100.f;
+				// Far ranges: rounded off with distance (fine ridges would only shimmer at this spacing),
+				// and lifted gently so they stand behind the near ones.
+				const float Out = FMath::Max(FMath::Abs(X), FMath::Abs(Y)) - Inner;
+				const float Far = FMath::SmoothStep(0.f, GHorizonReach, Out);
+				H = FMath::Lerp(H, 12000.f + 0.35f * H, Far * 0.5f) + Far * 9000.f;
+			}
+			Heights[J * Side + I] = H;
+		}
+	}
+	auto HAt = [&Heights, Side](int32 I, int32 J) { return Heights[FMath::Clamp(J, 0, Side - 1) * Side + FMath::Clamp(I, 0, Side - 1)]; };
+	for (int32 J = 0; J < Side; ++J)
+	{
+		for (int32 I = 0; I < Side; ++I)
+		{
+			const float X = (I - Steps) * GHorizonCell, Y = (J - Steps) * GHorizonCell;
+			const float H = HAt(I, J);
+			const FVector N = FVector(-(HAt(I + 1, J) - HAt(I - 1, J)) / (2.f * GHorizonCell), -(HAt(I, J + 1) - HAt(I, J - 1)) / (2.f * GHorizonCell), 1.f).GetSafeNormal();
+			Vertices.Add(FVector(X, Y, H));
+			Normals.Add(N);
+			Tangents.Add(FProcMeshTangent(FVector(N.Z, 0.f, -N.X).GetSafeNormal(), false));
+			UV0.Add(FVector2D(X / 400.f, Y / 400.f));
+			FLinearColor Weights;
+			FVector2D A, B, C;
+			LayerWeights(X, Y, H, N, 0.2f, Weights, A, B, C);
+			Colors.Add(Weights);
+			UV1.Add(A); UV2.Add(B); UV3.Add(C);
+		}
+	}
+	for (int32 J = 0; J < Side - 1; ++J)
+	{
+		for (int32 I = 0; I < Side - 1; ++I)
+		{
+			const float X0 = (I - Steps) * GHorizonCell, Y0 = (J - Steps) * GHorizonCell;
+			if (X0 >= -Inner - 1.f && X0 + GHorizonCell <= Inner + 1.f && Y0 >= -Inner - 1.f && Y0 + GHorizonCell <= Inner + 1.f)
+			{
+				continue;   // the editable land is here
+			}
+			const int32 I0 = J * Side + I, I1 = I0 + 1, I2 = I0 + Side, I3 = I2 + 1;
+			Triangles.Append({ I0, I2, I1, I1, I2, I3 });
+		}
+	}
+	Horizon->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV0, UV1, UV2, UV3, Colors, Tangents, false, false);
+	Horizon->SetMaterial(0, TerrainMaterial);
+	// Sunk a little under the land's edge so the cut line never shows as a crack.
+	Horizon->SetRelativeLocation(FVector(0.f, 0.f, -60.f));
 }
 
 FLinearColor AWWTerrain::SurfaceColor(float X, float Y, float Height, float NormalZ) const

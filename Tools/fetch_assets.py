@@ -29,6 +29,7 @@ MANIFEST = os.path.join(ROOT, "Tools", "asset_manifest.json")
 OUT = os.path.join(ROOT, "SourceAssets")
 USER_AGENT = "ArcaneRealmsAssetFetch/1.0"
 POLYHAVEN_API = "https://api.polyhaven.com"
+AMBIENTCG_GET = "https://ambientcg.com/get?file={id}_{res}-JPG.zip"
 FREESOUND_API = "https://freesound.org/apiv2"
 LARGE_BYTES = 150 * 1024 * 1024
 
@@ -119,6 +120,41 @@ def texture_jobs(asset_id, kind, slot, resolution):
     return jobs
 
 
+def ambientcg_texture(asset_id, kind, slot, resolution, dry_run=False):
+    """Downloads an ambientCG material (CC0) and writes it in the same three maps as a Poly Haven
+    texture: <id>_diff.jpg, <id>_nor.jpg (DirectX normal) and <id>_arm.jpg (R ambient occlusion,
+    G roughness, B metal). Packing the ARM map needs Pillow (pip install pillow). Returns bytes."""
+    import io
+    import zipfile
+    res = resolution.upper()
+    folder = os.path.join(OUT, "PolyHaven", kind, slot)
+    targets = [os.path.join(folder, "%s_%s.jpg" % (asset_id, s)) for s in ("diff", "nor", "arm")]
+    if all(os.path.exists(t) for t in targets):
+        return sum(os.path.getsize(t) for t in targets), "cached"
+    if dry_run:
+        return 0, "would"
+    from PIL import Image  # noqa: E402  (only needed for ambientCG materials)
+    data = http_get(AMBIENTCG_GET.format(id=asset_id, res=res))
+    archive = zipfile.ZipFile(io.BytesIO(data))
+
+    def member(tag):
+        for name in archive.namelist():
+            if name.lower().endswith(".jpg") and ("_" + tag.lower() + ".") in name.lower():
+                return Image.open(io.BytesIO(archive.read(name)))
+        return None
+
+    color, normal, rough, ao = member("Color"), member("NormalDX"), member("Roughness"), member("AmbientOcclusion")
+    if color is None or normal is None or rough is None:
+        raise KeyError("%s: missing Color, NormalDX or Roughness map" % asset_id)
+    os.makedirs(folder, exist_ok=True)
+    color.convert("RGB").save(targets[0], quality=95)
+    normal.convert("RGB").save(targets[1], quality=95)
+    rough = rough.convert("L")
+    ao = ao.convert("L").resize(rough.size) if ao is not None else Image.new("L", rough.size, 255)
+    Image.merge("RGB", (ao, rough, Image.new("L", rough.size, 0))).save(targets[2], quality=95)
+    return len(data), "downloaded"
+
+
 def model_jobs(asset_id, slot, resolution):
     """The glTF, its buffers and its textures for one Poly Haven model."""
     files = http_json("%s/files/%s" % (POLYHAVEN_API, asset_id))
@@ -132,14 +168,56 @@ def model_jobs(asset_id, slot, resolution):
     # transparency, so Unreal draws nothing of them. Poly Haven's PNG of the same map has the
     # cut-out in its alpha channel: fetch it too; write_import_gltf points the model at it.
     for map_name in files:
-        if not map_name.endswith("_alpha"):
+        if map_name == "Alpha":       # one material: the plain "Diffuse" map carries the cut-out
+            diff = files.get("Diffuse", {})
+        elif map_name.endswith("_alpha"):
+            diff = files.get(map_name[:-len("_alpha")] + "_diff", {})
+        else:
             continue
-        diff = files.get(map_name[:-len("_alpha")] + "_diff", {})
         if res in diff and "png" in diff[res]:
             info = diff[res]["png"]
             name = info["url"].rsplit("/", 1)[-1]
             jobs.append(Job(info["url"], os.path.join(base, "textures", name), info.get("md5"), info.get("size")))
+            # Some plants' colour PNG has no alpha channel: fetch the cut-out map as well, so
+            # merge_alpha can put it in.
+            if res in files[map_name] and "png" in files[map_name][res]:
+                info = files[map_name][res]["png"]
+                jobs.append(Job(info["url"], os.path.join(base, "textures", "_alpha_" + name), info.get("md5"), info.get("size")))
     return jobs
+
+
+def merge_alpha(model_dir):
+    """Writes the separate cut-out map into the alpha channel of a colour PNG that has none (Pillow)."""
+    folder = os.path.join(model_dir, "textures")
+    if not os.path.isdir(folder):
+        return 0
+    merged = 0
+    for name in os.listdir(folder):
+        if not name.startswith("_alpha_"):
+            continue
+        colour_path = os.path.join(folder, name[len("_alpha_"):])
+        if not os.path.exists(colour_path):
+            continue
+        from PIL import Image  # noqa: E402
+        colour = Image.open(colour_path)
+        if colour.mode == "RGBA" and colour.getextrema()[3][0] < 255:
+            continue
+        alpha = Image.open(os.path.join(folder, name)).convert("L").resize(colour.size)
+        rgba = colour.convert("RGB")
+        rgba.putalpha(alpha)
+        rgba.save(colour_path)
+        merged += 1
+    return merged
+
+
+def _png_has_cutout(path):
+    """True if a PNG has a real alpha channel with transparent parts (Pillow; False without it)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return False
+    image = Image.open(path)
+    return image.mode == "RGBA" and image.getextrema()[3][0] < 128
 
 
 def write_import_gltf(source):
@@ -159,6 +237,18 @@ def write_import_gltf(source):
             material.setdefault("alphaCutoff", 0.4)
             material["doubleSided"] = True
             changed += 1
+        # Some plants are marked opaque although their colour map has a cut-out (grass_bermuda_01):
+        # drawn opaque, the card's black surround shows. Mask them when a PNG with alpha exists.
+        if material.get("alphaMode", "OPAQUE") == "OPAQUE":
+            texture = material.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+            if texture is not None:
+                uri = gltf["images"][gltf["textures"][texture["index"]]["source"]].get("uri", "")
+                png = os.path.join(folder, uri[:-4] + ".png") if uri.lower().endswith(".jpg") else None
+                if png and os.path.exists(png) and _png_has_cutout(png):
+                    material["alphaMode"] = "MASK"
+                    material.setdefault("alphaCutoff", 0.4)
+                    material["doubleSided"] = True
+                    changed += 1
         if material.get("alphaMode") == "MASK":
             # Use the PNG base colour (it holds the cut-out) where model_jobs fetched one.
             texture = material.get("pbrMetallicRoughness", {}).get("baseColorTexture")
@@ -191,6 +281,18 @@ def fetch_polyhaven(manifest, args, report):
         if args.only and asset["id"] not in args.only and asset["slot"] not in args.only:
             continue
         label = "%-13s %-22s -> %s" % (kind, asset["id"], asset["slot"])
+        if asset.get("source") == "ambientcg":
+            try:
+                size, state = ambientcg_texture(asset["id"], "Terrain" if kind == "terrain layer" else "Surfaces",
+                                                asset["slot"], args.resolution, args.dry_run)
+            except Exception as error:
+                print("FAILED  %s  (%s)" % (label, error))
+                failures += 1
+                continue
+            total += size
+            print("%-7s %s  ambientCG, %s" % ("fetched" if state == "downloaded" else state, label, human(size)))
+            report["polyhaven"].append({"id": asset["id"], "slot": asset["slot"], "kind": kind, "bytes": size, "source": "ambientcg"})
+            continue
         try:
             jobs = make_jobs()
         except Exception as error:  # one bad asset must not stop the rest
@@ -212,6 +314,7 @@ def fetch_polyhaven(manifest, args, report):
             failures += 1
             continue
         if kind == "model":
+            merge_alpha(os.path.dirname(jobs[0].dest))
             write_import_gltf(jobs[0].dest)
         fresh = states.count("downloaded")
         print("%s %s  %d files, %s" % ("fetched" if fresh else "cached ", label, len(jobs), human(size)))

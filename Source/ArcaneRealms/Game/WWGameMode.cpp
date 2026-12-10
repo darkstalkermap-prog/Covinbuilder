@@ -6,6 +6,7 @@
 #include "Building/WWBuildCatalog.h"
 #include "Building/WWBuildPiece.h"
 #include "EngineUtils.h"
+#include "Game/WWCaptureDirector.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -54,7 +55,8 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Puzzles = World->SpawnActor<AWWPuzzleManager>(AWWPuzzleManager::StaticClass(), FTransform::Identity, Params);
 	Puzzles->Initialize(Terrain, Vegetation);
 
-	UWWSaveGame* Save = bAutoLoadOnStart ? ReadSaveSlot() : nullptr;
+	// Benchmark captures always start from the freshly generated world.
+	UWWSaveGame* Save = (bAutoLoadOnStart && AWWCaptureDirector::RequestedFolder().IsEmpty()) ? ReadSaveSlot() : nullptr;
 	if (Save)
 	{
 		ApplySaveToWorld(Save);
@@ -93,6 +95,15 @@ void AWWGameMode::StartPlay()
 	else
 	{
 		ShowMessage(TEXT("A new world awaits. Shape it as you will."), 6.f);
+	}
+
+	const FString CaptureFolder = AWWCaptureDirector::RequestedFolder();
+	if (!CaptureFolder.IsEmpty())
+	{
+		if (AWWCaptureDirector* Capture = GetWorld()->SpawnActor<AWWCaptureDirector>())
+		{
+			Capture->Begin(CaptureFolder);
+		}
 	}
 }
 

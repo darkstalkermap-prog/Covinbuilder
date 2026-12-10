@@ -58,4 +58,67 @@ namespace WWCore
 		}
 		return Norm > 0.f ? Sum / Norm : 0.f;
 	}
+	/** Gradient (Perlin-style) noise in [-1,1]; smoother and less blocky than value noise. */
+	inline float GradientNoise(float X, float Y, uint32_t Seed)
+	{
+		const float Fx = std::floor(X), Fy = std::floor(Y);
+		const int32_t Ix = static_cast<int32_t>(Fx), Iy = static_cast<int32_t>(Fy);
+		const float Tx = X - Fx, Ty = Y - Fy;
+		// 16 evenly spread unit gradients.
+		static const float GX[16] = { 1.f, 0.9238795f, 0.7071068f, 0.3826834f, 0.f, -0.3826834f, -0.7071068f, -0.9238795f,
+			-1.f, -0.9238795f, -0.7071068f, -0.3826834f, 0.f, 0.3826834f, 0.7071068f, 0.9238795f };
+		static const float GY[16] = { 0.f, 0.3826834f, 0.7071068f, 0.9238795f, 1.f, 0.9238795f, 0.7071068f, 0.3826834f,
+			0.f, -0.3826834f, -0.7071068f, -0.9238795f, -1.f, -0.9238795f, -0.7071068f, -0.3826834f };
+		auto Grad = [Seed](int32_t Cx, int32_t Cy, float Dx, float Dy)
+		{
+			const uint32_t G = Hash2(Cx, Cy, Seed) & 15u;
+			return GX[G] * Dx + GY[G] * Dy;
+		};
+		const float Ux = Tx * Tx * Tx * (Tx * (Tx * 6.f - 15.f) + 10.f);
+		const float Uy = Ty * Ty * Ty * (Ty * (Ty * 6.f - 15.f) + 10.f);
+		const float A = Grad(Ix, Iy, Tx, Ty), B = Grad(Ix + 1, Iy, Tx - 1.f, Ty);
+		const float C = Grad(Ix, Iy + 1, Tx, Ty - 1.f), D = Grad(Ix + 1, Iy + 1, Tx - 1.f, Ty - 1.f);
+		return Clamp(Lerp(Lerp(A, B, Ux), Lerp(C, D, Ux), Uy) * 1.41421356f, -1.f, 1.f);
+	}
+
+	/** Fractal gradient noise in [-1,1]. Each octave is rotated so features never line up with the axes. */
+	inline float GradientFbm(float X, float Y, uint32_t Seed, int32_t Octaves, float Lacunarity = 2.03f, float Gain = 0.5f)
+	{
+		float Sum = 0.f, Amp = 1.f, Norm = 0.f;
+		const float Cr = 0.8090170f, Sr = 0.5877853f; // 36 degrees
+		for (int32_t I = 0; I < Octaves; ++I)
+		{
+			Sum += Amp * GradientNoise(X, Y, Seed + static_cast<uint32_t>(I) * 7919u);
+			Norm += Amp;
+			Amp *= Gain;
+			const float Nx = (X * Cr - Y * Sr) * Lacunarity + 17.31f;
+			Y = (X * Sr + Y * Cr) * Lacunarity - 9.17f;
+			X = Nx;
+		}
+		return Norm > 0.f ? Sum / Norm : 0.f;
+	}
+
+	/**
+	 * Ridged multifractal in [0,1]: sharp crests where the noise crosses zero, each octave
+	 * weighted by the one before, so detail gathers on the ridges and the valleys stay smooth.
+	 */
+	inline float RidgedMultifractal(float X, float Y, uint32_t Seed, int32_t Octaves)
+	{
+		float Sum = 0.f, Amp = 1.f, Norm = 0.f, Weight = 1.f;
+		const float Cr = 0.8090170f, Sr = 0.5877853f;
+		for (int32_t I = 0; I < Octaves; ++I)
+		{
+			float N = 1.f - std::fabs(GradientNoise(X, Y, Seed + static_cast<uint32_t>(I) * 4271u));
+			N *= N;
+			N *= Weight;
+			Weight = Clamp(N * 1.8f, 0.f, 1.f);
+			Sum += N * Amp;
+			Norm += Amp;
+			Amp *= 0.5f;
+			const float Nx = (X * Cr - Y * Sr) * 2.07f + 5.71f;
+			Y = (X * Sr + Y * Cr) * 2.07f + 3.13f;
+			X = Nx;
+		}
+		return Norm > 0.f ? Sum / Norm : 0.f;
+	}
 }

@@ -25,7 +25,8 @@ class ARCANEREALMS_API UWWSaveGame : public USaveGame
 	GENERATED_BODY()
 
 public:
-	static const int32 CurrentVersion = 1;
+	// 2: 1 km eroded terrain (worlds from version 1 are ignored, not deleted).
+	static const int32 CurrentVersion = 2;
 
 	UPROPERTY() int32 Version = 0;
 

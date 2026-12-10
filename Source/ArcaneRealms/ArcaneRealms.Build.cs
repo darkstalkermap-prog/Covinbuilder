@@ -13,7 +13,9 @@ public class ArcaneRealms : ModuleRules
 			"Engine",
 			"InputCore",
 			"AssetRegistry",
-			"ProceduralMeshComponent"
+			"ProceduralMeshComponent",
+			"RHI",
+			"RenderCore"
 		});
 
 		// Lets headers be included as "World/WWTerrain.h" etc.
