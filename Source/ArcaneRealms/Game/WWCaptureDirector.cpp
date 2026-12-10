@@ -111,9 +111,9 @@ void AWWCaptureDirector::BuildShots()
 		const FVector2D Hill(1300, -700), Lake(-1300, -300), Grove(1600, 500), Wall(-300, -1500), Site(400, -2400);
 		High(TEXT("p00_start"), {});
 		High(TEXT("p01_raise_hill"), { Step(TEXT("raise"), 0, Hill, 0.5f, 4.f, true, false) });
-		Shots.Add({ TEXT("p02_hill_ground"), 10.5f, Hill + FVector2D(-2600, -1500), 220.f, Hill, -2500.f, false, 70.f });
+		Shots.Add({ TEXT("p02_hill_ground"), 10.5f, Hill + FVector2D(-2600, -1500), 220.f, Hill, 0.f, false, 70.f });
 		High(TEXT("p03_dig_lake"), { Step(TEXT("dig"), 0, Lake, 0.5f, 7.f, false, true) });
-		Low(TEXT("p04_lake_shore"), Lake + FVector2D(-1400, -1700), Lake);
+		Shots.Add({ TEXT("p04_lake_shore"), 10.5f, Lake + FVector2D(-900, -1000), 450.f, Lake, -300.f, false, 70.f });
 		High(TEXT("p05_grow_grove"), { Step(TEXT("grow"), 1, Grove, 0.5f, 5.f, true, false) });
 		Low(TEXT("p06_grove_ground"), Grove + FVector2D(-2000, -1600), Grove);
 		High(TEXT("p07_clear_grove"), { Step(TEXT("clear"), 1, Grove + FVector2D(300, 0), 0.5f, 0.5f, false, true) });
@@ -189,9 +189,9 @@ void AWWCaptureDirector::Begin(const FString& InFolder)
 	}
 	if (AWWGameMode* Mode = AWWGameMode::Get(this))
 	{
-		if (AWWEnvironment* Env = Mode->GetEnvironment())
+		if (AWWEnvironment* WorldEnv = Mode->GetEnvironment())
 		{
-			Env->TimeScale = 0.f;
+			WorldEnv->TimeScale = 0.f;
 		}
 	}
 	FActorSpawnParameters Params;
@@ -217,10 +217,10 @@ void AWWCaptureDirector::StartShot()
 	{
 		return;
 	}
-	if (AWWEnvironment* Env = Mode->GetEnvironment())
+	if (AWWEnvironment* WorldEnv = Mode->GetEnvironment())
 	{
-		Env->SetExposureOverride(Shot.EV);
-		Env->SetTimeOfDay(Shot.Hour);
+		WorldEnv->SetExposureOverride(Shot.EV);
+		WorldEnv->SetTimeOfDay(Shot.Hour);
 	}
 	if (Shot.bPawnView || !Camera)
 	{

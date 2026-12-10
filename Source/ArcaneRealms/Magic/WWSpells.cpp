@@ -133,7 +133,10 @@ void UWWSpell_Terraform::TickSpell(float DeltaSeconds, const FWWSpellContext& Co
 	switch (Brush)
 	{
 	case EWWTerrainBrush::Raise:
-	case EWWTerrainBrush::Lower:   Strength = 750.f * Step; break;
+	// Raise and dig scale with the brush: the centre moves 13 % of the radius a second, so the
+	// slopes steepen at the same pace whatever the size (a few seconds: a rounded hill or a pond;
+	// hold on for crags and gorges). A fixed 750 cm/s raised a 33 m needle in 4 s on a 9 m brush.
+	case EWWTerrainBrush::Lower:   Strength = 0.13f * Radius * Step; break;
 	case EWWTerrainBrush::Flatten: Strength = FMath::Min(1.f, 5.f * Step); break;
 	default:                       Strength = FMath::Min(1.f, 8.f * Step); break;
 	}
