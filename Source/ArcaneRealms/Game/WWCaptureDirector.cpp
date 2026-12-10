@@ -18,6 +18,8 @@
 #include "UnrealClient.h"
 #include "World/WWEnvironment.h"
 #include "World/WWTerrain.h"
+#include "Magic/WWSpellbookComponent.h"
+#include "Building/WWBuildPiece.h"
 
 namespace
 {
@@ -80,6 +82,62 @@ void AWWCaptureDirector::BuildShots()
 	{
 		const TArray<FString> Keep = { TEXT("02_cottage"), TEXT("03_valley_high"), TEXT("05_forest"), TEXT("10_meadow_close"), TEXT("14_interior_night") };
 		Shots.RemoveAll([&Keep](const FShot& Shot) { return !Keep.Contains(Shot.Name); });
+	}
+
+	// -WWCaptureSet=play: the world-building spells cast for real at fixed spots near the start
+	// meadow, each result photographed from the same high camera and from the ground.
+	if (FParse::Value(FCommandLine::Get(), TEXT("WWCaptureSet="), PerfSet) && PerfSet == TEXT("play"))
+	{
+		Shots.Reset();
+		PlaySteps.Reset();
+		auto Step = [this](const TCHAR* Label, int32 Spell, FVector2D Aim, float Start, float Duration, bool bPrimary, bool bSecondary, int32 Tabs = 0)
+		{
+			FPlayStep S;
+			S.Label = Label; S.Spell = Spell; S.Aim = Aim; S.Start = Start; S.Duration = Duration;
+			S.bPrimary = bPrimary; S.bSecondary = bSecondary; S.Tabs = Tabs;
+			return PlaySteps.Add(S);
+		};
+		const FVector2D HighEye(-3800, -3800), HighAt(0, -200);
+		auto High = [&](const TCHAR* Name, TArray<int32> Steps, float Hour = 10.5f)
+		{
+			FShot Shot{ Name, Hour, HighEye, 2600.f, HighAt, 0.f, false, 60.f };
+			Shot.Steps = MoveTemp(Steps);
+			Shots.Add(Shot);
+		};
+		auto Low = [&](const TCHAR* Name, FVector2D Eye, FVector2D At, float Hour = 10.5f)
+		{
+			Shots.Add({ Name, Hour, Eye, 220.f, At, 80.f, false, 70.f });
+		};
+		const FVector2D Hill(1300, -700), Lake(-1300, -300), Grove(1600, 500), Wall(-300, -1500), Site(400, -2400);
+		High(TEXT("p00_start"), {});
+		High(TEXT("p01_raise_hill"), { Step(TEXT("raise"), 0, Hill, 0.5f, 4.f, true, false) });
+		Shots.Add({ TEXT("p02_hill_ground"), 10.5f, Hill + FVector2D(-2600, -1500), 220.f, Hill, -2500.f, false, 70.f });
+		High(TEXT("p03_dig_lake"), { Step(TEXT("dig"), 0, Lake, 0.5f, 7.f, false, true) });
+		Low(TEXT("p04_lake_shore"), Lake + FVector2D(-1400, -1700), Lake);
+		High(TEXT("p05_grow_grove"), { Step(TEXT("grow"), 1, Grove, 0.5f, 5.f, true, false) });
+		Low(TEXT("p06_grove_ground"), Grove + FVector2D(-2000, -1600), Grove);
+		High(TEXT("p07_clear_grove"), { Step(TEXT("clear"), 1, Grove + FVector2D(300, 0), 0.5f, 0.5f, false, true) });
+		Low(TEXT("p08_cleared_ground"), Grove + FVector2D(-2000, -1600), Grove);
+		High(TEXT("p09_conjure_pieces"), {
+			Step(TEXT("piece1"), 2, Wall, 0.5f, 0.3f, true, false),
+			Step(TEXT("piece2"), 2, Wall + FVector2D(450, 0), 1.2f, 0.3f, true, false),
+			Step(TEXT("piece3"), 2, Wall + FVector2D(900, 0), 1.9f, 0.3f, true, false) });
+		Low(TEXT("p10_pieces_ground"), Wall + FVector2D(-600, -1600), Wall + FVector2D(450, 0));
+		High(TEXT("p11_dismiss_piece"), { Step(TEXT("dismiss"), 2, Wall + FVector2D(450, 0), 0.5f, 0.3f, false, true) });
+		Low(TEXT("p12_dismissed_ground"), Wall + FVector2D(-600, -1600), Wall + FVector2D(450, 0));
+		High(TEXT("p13_summon_cottage"), { Step(TEXT("summon"), 4, Site, 0.5f, 0.3f, true, false) });
+		Low(TEXT("p14_summoned_ground"), Site + FVector2D(-1600, -1800), Site);
+		// Save, spoil the world (dig a pit beside the new cottage), load: the pit must be gone again.
+		Low(TEXT("p15a_before_dig_ground"), Site + FVector2D(-2600, -400), Site + FVector2D(-1500, 600));
+		High(TEXT("p15_saved_then_dug"), {
+			Step(TEXT("save"), -1, Site, 0.3f, 0.2f, false, false),
+			Step(TEXT("dig_after_save"), 0, Site + FVector2D(-1500, 600), 0.8f, 4.f, false, true) });
+		High(TEXT("p15b_loaded"), { Step(TEXT("load"), -2, Site, 0.3f, 0.2f, false, false) });
+		Low(TEXT("p15b_loaded_ground"), Site + FVector2D(-2600, -400), Site + FVector2D(-1500, 600));
+		// Flatten takes the height where the cast starts: aimed at the hill's foot it levels the hill.
+		High(TEXT("p15c_flatten_hill"), { Step(TEXT("flatten"), 0, Hill + FVector2D(-700, -400), 0.5f, 6.f, true, false, 2) });
+		Low(TEXT("p16_summoned_night"), Site + FVector2D(-1600, -1800), Site, 22.5f);
+		High(TEXT("p17_all_dawn"), {}, 7.f);
 	}
 
 	// -WWCaptureSet=wind: the same views three times a few seconds apart (plants should have moved).
@@ -222,7 +280,9 @@ void AWWCaptureDirector::Tick(float DeltaSeconds)
 		return;
 	}
 	// Timings over the last two seconds before the picture (the view has settled by then).
-	if (Timer >= GSettleSeconds - 2.f)
+	RunSteps(Shots[Current]);
+	const float Settle = SettleFor(Shots[Current]);
+	if (Timer >= Settle - 2.f)
 	{
 		FrameMs += FApp::GetDeltaTime() * 1000.0;
 		GpuMs += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0));
@@ -230,7 +290,7 @@ void AWWCaptureDirector::Tick(float DeltaSeconds)
 		RenderMs += FPlatformTime::ToMilliseconds(GRenderThreadTime);
 		++Frames;
 	}
-	if (Timer >= GSettleSeconds)
+	if (Timer >= Settle)
 	{
 		const FString File = FPaths::Combine(Folder, Shots[Current].Name + TEXT(".png"));
 		if (Frames > 0)
@@ -247,5 +307,91 @@ void AWWCaptureDirector::Tick(float DeltaSeconds)
 		UE_LOG(LogArcane, Log, TEXT("Capture: %s"), *File);
 		bTaken = true;
 		Timer = 0.f;
+	}
+}
+
+float AWWCaptureDirector::SettleFor(const FShot& Shot) const
+{
+	float End = 0.f;
+	for (const int32 Index : Shot.Steps)
+	{
+		End = FMath::Max(End, PlaySteps[Index].Start + PlaySteps[Index].Duration);
+	}
+	// After a cast: water depth, ground cover, mist (re-placed 2 s after an edit) and Lumen settle.
+	return Shot.Steps.Num() > 0 ? End + 7.f : GSettleSeconds;
+}
+
+void AWWCaptureDirector::RunSteps(const FShot& Shot)
+{
+	if (PlaySteps.Num() == 0)
+	{
+		return;
+	}
+	AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	AWWGameMode* Mode = AWWGameMode::Get(this);
+	if (!Wizard || !Mode)
+	{
+		return;
+	}
+	AWWWizardCharacter::FScriptedCast& Script = Wizard->Scripted;
+	Script.bActive = true;
+	Script.bNoAim = true;
+	if (UWWSpellbookComponent* Book = Wizard->GetSpellbook())
+	{
+		Book->SetMana(Book->GetMaxMana());
+	}
+	for (const int32 Index : Shot.Steps)
+	{
+		FPlayStep& Step = PlaySteps[Index];
+		if (Step.bDone || Timer < Step.Start)
+		{
+			continue;
+		}
+		if (Timer >= Step.Start + Step.Duration)
+		{
+			Step.bDone = true;
+			Script.Input = FWWSpellInput();
+			Script.Input.bPrimaryReleased = Step.bPrimary;
+			Script.Aim = Step.Aim;
+			Script.bNoAim = false;
+			const AWWTerrain* Terrain = Mode->GetTerrain();
+			UE_LOG(LogArcane, Log, TEXT("Play: %s done at (%.0f, %.0f): ground %.0f cm, water %.0f cm, %d pieces"), *Step.Label, Step.Aim.X, Step.Aim.Y,
+				Terrain ? Terrain->GetHeightAt(Step.Aim.X, Step.Aim.Y) : 0.f, Terrain ? Terrain->GetWaterLevel() : 0.f,
+				[this]() { TArray<AActor*> Found; UGameplayStatics::GetAllActorsOfClass(this, AWWBuildPiece::StaticClass(), Found); return Found.Num(); }());
+			continue;
+		}
+		UWWSpellbookComponent* Book = Wizard->GetSpellbook();
+		if (Step.Spell < 0)
+		{
+			// Not a spell: save (-1) or load (-2) the world, once.
+			if (!Step.bStarted)
+			{
+				Step.bStarted = true;
+				const bool bOk = Step.Spell == -1 ? Mode->SaveWorld() : Mode->LoadWorld();
+				UE_LOG(LogArcane, Log, TEXT("Play: %s %s"), *Step.Label, bOk ? TEXT("ok") : TEXT("FAILED"));
+			}
+			continue;
+		}
+		if (!Step.bStarted)
+		{
+			Step.bStarted = true;
+			if (Book && Book->GetSelectedIndex() != Step.Spell)
+			{
+				Book->SelectSpell(Step.Spell);
+			}
+			Script.Input = FWWSpellInput();
+			Script.Input.bPrimaryPressed = Step.bPrimary;
+			Script.Input.bSecondaryPressed = Step.bSecondary;
+			UE_LOG(LogArcane, Log, TEXT("Play: %s (spell %d)"), *Step.Label, Step.Spell);
+		}
+		else if (Step.Tabs > 0)
+		{
+			Script.Input.bNextMode = true;
+			--Step.Tabs;
+		}
+		Script.Input.bPrimaryDown = Step.bPrimary;
+		Script.Input.bSecondaryDown = Step.bSecondary;
+		Script.Aim = Step.Aim;
+		Script.bNoAim = false;
 	}
 }

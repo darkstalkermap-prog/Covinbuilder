@@ -1,5 +1,6 @@
 // Arcane Realms: The Worldweaver
 #include "Game/WWGameMode.h"
+#include "Misc/CommandLine.h"
 
 #include "ArcaneRealms.h"
 #include "Audio/WWAudioDirector.h"
@@ -24,7 +25,12 @@
 
 namespace
 {
-	const TCHAR* GSaveSlot = TEXT("ArcaneRealmsWorld");
+	// Benchmark and play-through runs (-WWCapture) save to their own slot, never over the player's world.
+	const TCHAR* SaveSlotName()
+	{
+		static const bool bCapture = FCString::Strifind(FCommandLine::Get(), TEXT("-WWCapture=")) != nullptr;
+		return bCapture ? TEXT("ArcaneRealmsCaptureTest") : TEXT("ArcaneRealmsWorld");
+	}
 	const int32 GSaveUserIndex = 0;
 }
 
@@ -190,15 +196,15 @@ void AWWGameMode::DestroyAllPieces()
 
 UWWSaveGame* AWWGameMode::ReadSaveSlot() const
 {
-	if (!UGameplayStatics::DoesSaveGameExist(GSaveSlot, GSaveUserIndex))
+	if (!UGameplayStatics::DoesSaveGameExist(SaveSlotName(), GSaveUserIndex))
 	{
 		return nullptr;
 	}
-	UWWSaveGame* Save = Cast<UWWSaveGame>(UGameplayStatics::LoadGameFromSlot(GSaveSlot, GSaveUserIndex));
+	UWWSaveGame* Save = Cast<UWWSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlotName(), GSaveUserIndex));
 	if (!Save || Save->Version != UWWSaveGame::CurrentVersion || Save->Resolution < 2
 		|| Save->Heights.Num() != Save->Resolution * Save->Resolution)
 	{
-		UE_LOG(LogArcane, Warning, TEXT("Save slot '%s' is missing, damaged or from another version; ignoring it."), GSaveSlot);
+		UE_LOG(LogArcane, Warning, TEXT("Save slot '%s' is missing, damaged or from another version; ignoring it."), SaveSlotName());
 		return nullptr;
 	}
 	return Save;
@@ -251,7 +257,7 @@ bool AWWGameMode::SaveWorld()
 		}
 	}
 
-	const bool bSaved = UGameplayStatics::SaveGameToSlot(Save, GSaveSlot, GSaveUserIndex);
+	const bool bSaved = UGameplayStatics::SaveGameToSlot(Save, SaveSlotName(), GSaveUserIndex);
 	ShowMessage(bSaved
 		? FString::Printf(TEXT("World saved (%d built pieces, %d plants)."), Save->Pieces.Num(), Save->Plants.Num())
 		: FString(TEXT("Saving failed - see the log.")));

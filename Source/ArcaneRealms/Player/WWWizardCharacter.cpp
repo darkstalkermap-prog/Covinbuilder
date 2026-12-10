@@ -401,6 +401,24 @@ void AWWWizardCharacter::BuildSpellContext(APlayerController* PC, FWWSpellContex
 	In.Wheel = (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) ? 1.f : 0.f) - (PC->WasInputKeyJustPressed(EKeys::MouseScrollDown) ? 1.f : 0.f);
 	In.Rotate = (PC->IsInputKeyDown(EKeys::E) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Q) ? 1.f : 0.f);
 	In.Scale = (PC->IsInputKeyDown(EKeys::C) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Z) ? 1.f : 0.f);
+
+	if (Scripted.bActive)
+	{
+		OutContext.Input = Scripted.Input;
+		OutContext.bHasAim = false;
+		if (!Scripted.bNoAim && OutContext.Terrain)
+		{
+			const FVector Target(Scripted.Aim.X, Scripted.Aim.Y, OutContext.Terrain->GetHeightAt(Scripted.Aim.X, Scripted.Aim.Y));
+			OutContext.ViewLocation = Target + FVector(-700.f, -700.f, 1500.f);
+			OutContext.ViewDirection = (Target - OutContext.ViewLocation).GetSafeNormal();
+			OutContext.bHasAim = GetWorld()->LineTraceSingleByChannel(OutContext.Aim, OutContext.ViewLocation,
+				Target + OutContext.ViewDirection * 3000.f, ECC_Visibility, Query);
+		}
+		FWWSpellInput& Once = const_cast<AWWWizardCharacter*>(this)->Scripted.Input;
+		Once.bPrimaryPressed = Once.bPrimaryReleased = Once.bSecondaryPressed = Once.bTertiaryPressed = false;
+		Once.bNextMode = Once.bPrevMode = Once.bToggleSnap = false;
+		Once.Wheel = 0.f;
+	}
 }
 
 void AWWWizardCharacter::SetFirstPerson(bool bInFirstPerson)

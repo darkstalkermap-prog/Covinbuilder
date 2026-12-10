@@ -35,6 +35,8 @@ public:
 	void RenewCircle(const FVector2D& Center, float Radius);
 	/** Refill every tile touching this circle (terrain sculpted). */
 	void Refresh(const FVector2D& Center, float Radius);
+	/** Forget cleared ground and refill every tile (a world was loaded or generated). */
+	void ResetAll();
 
 	int32 GetInstanceCount() const;
 	int32 GetMeshCount() const { return Meshes.Num(); }

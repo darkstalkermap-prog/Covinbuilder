@@ -478,6 +478,11 @@ void AWWVegetationManager::SetAllPlants(const TArray<FWWPlant>& In)
 	{
 		RebuildSpecies(S);
 	}
+	// The ground under the grass may have changed with the loaded world: grow it afresh.
+	if (GroundCover)
+	{
+		GroundCover->ResetAll();
+	}
 }
 
 int32 AWWVegetationManager::GetPlantCount() const

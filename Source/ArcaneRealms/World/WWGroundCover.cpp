@@ -35,6 +35,7 @@ void AWWGroundCover::Initialize(AWWTerrain* InTerrain, int32 InSeed)
 {
 	Terrain = InTerrain;
 	Seed = InSeed;
+	ResetAll();
 	if (Meshes.Num() == 0)
 	{
 		LoadMeshes();
@@ -422,4 +423,14 @@ void AWWGroundCover::EndPlay(const EEndPlayReason::Type Reason)
 	WWGraphics::OnChanged().Remove(GraphicsHandle);
 	GraphicsHandle.Reset();
 	Super::EndPlay(Reason);
+}
+
+void AWWGroundCover::ResetAll()
+{
+	Cleared.Reset();
+	KnownBuildings = -1;
+	for (auto& Pair : Active)
+	{
+		Dirty.AddUnique(Pair.Key);
+	}
 }

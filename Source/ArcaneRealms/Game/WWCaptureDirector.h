@@ -42,7 +42,26 @@ private:
 		float EV = NAN;     // fixed exposure for calibration pictures; NaN = eye adaptation
 		FLinearColor Spell = FLinearColor::Transparent;   // alpha > 0: a spell glows at SpellAt during the shot
 		FVector2D SpellAt = FVector2D::ZeroVector;
+		TArray<int32> Steps;   // indices into PlaySteps, run before the picture (play-through set)
 	};
+
+	/** One scripted cast in the play-through: a spell held at a point for a while. */
+	struct FPlayStep
+	{
+		FString Label;
+		int32 Spell;          // spellbook index: 0 terraform, 1 growth, 2 conjure, 3 levitate, 4 summon
+		FVector2D Aim;
+		float Start;          // seconds into the shot
+		float Duration;
+		bool bPrimary = false;
+		bool bSecondary = false;
+		int32 Tabs = 0;       // mode changes on the first frames
+		bool bStarted = false;
+		bool bDone = false;
+	};
+	TArray<FPlayStep> PlaySteps;
+	void RunSteps(const FShot& Shot);
+	float SettleFor(const FShot& Shot) const;
 
 	void StartShot();
 	void BuildShots();

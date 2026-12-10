@@ -60,7 +60,7 @@ Timings are only comparable when nothing else uses the graphics card: a browser 
 | 10 | Camera | planned | |
 | 11 | Medieval UI, spell wheel, grimoire | planned | |
 | 12 | Asset registry | verified | `docs/ASSET_REGISTRY.md`, generated from `Tools/asset_manifest.json` (Poly Haven and ambientCG, all CC0) |
-| 14 | Runtime world-building kept | compiled | No editing tool removed. Terrain edits rebuild mesh, ground layers, grass, water depth and mist. Not yet replayed by hand |
+| 14 | Runtime world-building kept | verified | Played through by the game itself (`-WWCaptureSet=play`, 21 pictures): raise a hill, dig a lake (fills with the new water, grass stays out of it), grow and clear a grove, conjure three pieces and dismiss one, summon a cottage (clears its grass, firelit at night), save, dig a pit, load (pit gone, grass back), flatten from a hill's foot. Fixed on the way: grass was not regrown for a loaded world (`AWWGroundCover::ResetAll`). Test runs save to their own slot (`ArcaneRealmsCaptureTest`), never over the player's world. Not covered: Levitate (carries along the view direction) and the Elements pedestals. Grass cleared by the growth spell is not saved, so it grows back after a load |
 
 ## Pictures
 
@@ -69,7 +69,7 @@ Timings are only comparable when nothing else uses the graphics card: a browser 
 
 ## Order of the next work
 
-1. Replay the world-building tools by hand (sculpt, dig a lake, build, demolish, every spell) on the new look.
+1. Levitate and the Elements spell on the new look; save cleared ground.
 2. Denser, drifting morning fog; mountain face detail (erosion).
 3. Camera, UI (spell wheel, grimoire), storytelling props.
 4. Manual-asset items (MetaHuman, Fab building kit, Niagara pack, AMD FSR plugin) once the owner has added them.

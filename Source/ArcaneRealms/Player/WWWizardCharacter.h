@@ -44,6 +44,20 @@ public:
 	/** Lights the spell's target for this frame. Spells call it while casting. */
 	void SetCastGlow(const FVector& Location, const FLinearColor& GlowColor);
 
+	/**
+	 * Scripted casting for the play-through capture (-WWCaptureSet=play): while active, spells aim at
+	 * the ground at Aim (seen from above and to one side) and read Input instead of the mouse.
+	 * One-frame flags (pressed, Tab, wheel) are cleared after the frame that used them.
+	 */
+	struct FScriptedCast
+	{
+		bool bActive = false;
+		bool bNoAim = false;
+		FVector2D Aim = FVector2D::ZeroVector;
+		FWWSpellInput Input;
+	};
+	FScriptedCast Scripted;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float WalkSpeed = 420.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed = 900.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float FlySpeed = 1600.f;
