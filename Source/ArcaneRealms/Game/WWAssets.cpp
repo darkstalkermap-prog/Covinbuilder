@@ -143,6 +143,24 @@ namespace WWAssets
 		return Mid;
 	}
 
+	UMaterialInstanceDynamic* MakeFalls(UObject* Outer, const FLinearColor& Color, float Opacity, float Speed, const FVector2D& Tiling, float Emissive)
+	{
+		if (!FPackageName::DoesPackageExist(TEXT("/Game/ArcaneRealms/Materials/M_WW_Falls")))
+		{
+			return MakeGlow(Outer, Color, Opacity * 0.8f, 0.6f);
+		}
+		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(LoadProjectMaterial(TEXT("M_WW_Falls")), Outer);
+		if (Mid)
+		{
+			Mid->SetVectorParameterValue(TEXT("Color"), Color);
+			Mid->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+			Mid->SetScalarParameterValue(TEXT("Speed"), Speed);
+			Mid->SetVectorParameterValue(TEXT("Tiling"), FLinearColor(Tiling.X, Tiling.Y, 0.f, 0.f));
+			Mid->SetScalarParameterValue(TEXT("Emissive"), Emissive);
+		}
+		return Mid;
+	}
+
 	UMaterialInstanceDynamic* MakeGlow(UObject* Outer, const FLinearColor& Color, float Opacity, float Emissive)
 	{
 		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(GlowMaterial(), Outer);

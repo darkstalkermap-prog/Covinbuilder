@@ -42,4 +42,10 @@ namespace WWAssets
 
 	UMaterialInstanceDynamic* MakeTint(UObject* Outer, const FLinearColor& Color, float Roughness = 0.85f, float Emissive = 0.f);
 	UMaterialInstanceDynamic* MakeGlow(UObject* Outer, const FLinearColor& Color, float Opacity = 0.35f, float Emissive = 2.f);
+	/**
+	 * Falling water (M_WW_Falls): streaks running down the mesh's V (1 unit = 3 m), thin at U = 0 and 1.
+	 * Speed in V units a second, Tiling across / along. Without the material it is a plain glow.
+	 */
+	UMaterialInstanceDynamic* MakeFalls(UObject* Outer, const FLinearColor& Color, float Opacity, float Speed,
+		const FVector2D& Tiling, float Emissive = 0.15f);
 }

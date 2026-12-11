@@ -41,7 +41,12 @@ normals per part); a Treetop Hamlet (two hollow trees, ring decks, an 11.6 m sag
 village saved before it gains the hamlet on load; the three tallest karst pillars carry waterfalls (strands, a veil, foam and
 spray); the glowing groves have glowing moss, soft blue lights and fireflies at night, and thicker mist. Save and reload keep
 the pillars, falls and village (checked by the capture run's last shot).
-1. The waterfalls are still bands with no movement: they need a flowing-water material (panning streaks, foam at the edge).
-2. Fireflies are too small to show in pictures at a distance, and the night mist is still faint in the capture shots.
-3. Crowns and caps are smooth now, but are still simple shapes: no leaf cards or gills seen from below.
-4. No water villages (houses on stilts over the karst lake) yet.
+Done in the pass after that: the waterfalls flow (`M_WW_Falls`, made by `Content/Python/init_unreal.py`: two layers of
+noise stretched down the fall and running at about 4 m a second, soft edges, a swirling foam ring); fireflies are bigger and
+brighter and the forest mist is a thick, low, blue bank; crowns carry lighter tufts of leaves; the mushroom cap has a cream
+underside with 72 gills; a Stilt Village (three plank huts on stilts, boardwalks, a pier lengthened to the shore) stands in
+the karst lake, and a world saved before it gains it on load.
+Still weak:
+1. The stilt huts are all alike and plain inside; no boats, nets or washing lines yet.
+2. Waterfalls have no sound and no ripples where they strike; foam is a flat ring.
+3. Leaf tufts are smooth lumps, not leaf cards; seen close, crowns still read as stylised.

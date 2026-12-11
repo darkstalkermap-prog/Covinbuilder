@@ -24,7 +24,7 @@ namespace
 	const int32 MaxClusters = 1400;
 	const FLinearColor MossColor(0.01f, 0.16f, 0.15f);
 	const FLinearColor FlyColor(0.75f, 1.f, 0.35f);
-	const int32 FliesPerGrove = 40;
+	const int32 FliesPerGrove = 70;
 }
 
 AWWGlowGrove::AWWGlowGrove()
@@ -143,12 +143,13 @@ void AWWGlowGrove::PlaceMist()
 		Lights.Add(Light);
 		ULocalFogVolumeComponent* Bank = NewObject<ULocalFogVolumeComponent>(this);
 		Bank->SetupAttachment(GetRootComponent());
-		Bank->SetWorldLocation(FVector(Spot.At.X, Spot.At.Y, Terrain->GetHeightAt(Spot.At.X, Spot.At.Y) + 60.f));
-		Bank->SetWorldScale3D(FVector(1800.f / Base, 1800.f / Base, 260.f / Base));
+		// A low, wide bank lying among the trunks: thick near the ground, thinning upward.
+		Bank->SetWorldLocation(FVector(Spot.At.X, Spot.At.Y, Terrain->GetHeightAt(Spot.At.X, Spot.At.Y) + 120.f));
+		Bank->SetWorldScale3D(FVector(2600.f / Base, 2600.f / Base, 520.f / Base));
 		Bank->FogAlbedo = FLinearColor(0.70f, 0.85f, 0.95f);   // takes the blue of the glow and the moon
 		Bank->FogPhaseG = 0.2f;
-		Bank->HeightFogFalloff = 3.f;
-		Bank->HeightFogOffset = -0.5f;
+		Bank->HeightFogFalloff = 4.f;
+		Bank->HeightFogOffset = -0.35f;
 		Bank->RadialFogExtinction = 0.f;
 		Bank->HeightFogExtinction = 0.f;
 		Bank->RegisterComponent();
@@ -171,10 +172,10 @@ void AWWGlowGrove::PlaceFireflies()
 		for (int32 I = 0; I < FliesPerGrove; ++I)
 		{
 			const float A = Rng.FRandRange(0.f, 2.f * PI);
-			const float D = 900.f * FMath::Sqrt(Rng.FRand());
+			const float D = 1100.f * FMath::Sqrt(Rng.FRand());
 			const FVector2D At = Grove + FVector2D(FMath::Cos(A), FMath::Sin(A)) * D;
 			FFly Fly;
-			Fly.Home = FVector(At.X, At.Y, Terrain->GetHeightAt(At.X, At.Y) + Rng.FRandRange(40.f, 220.f));
+			Fly.Home = FVector(At.X, At.Y, Terrain->GetHeightAt(At.X, At.Y) + Rng.FRandRange(50.f, 260.f));
 			Fly.Phase = Rng.FRandRange(0.f, 100.f);
 			Fly.Speed = Rng.FRandRange(0.25f, 0.6f);
 			Fly.Reach = Rng.FRandRange(40.f, 140.f);
@@ -205,7 +206,7 @@ void AWWGlowGrove::MoveFireflies(float Night)
 		const FVector Off(FMath::Sin(Time * 1.3f) + 0.5f * FMath::Sin(Time * 2.9f), FMath::Cos(Time * 1.1f) + 0.4f * FMath::Sin(Time * 3.3f), 0.4f * FMath::Sin(Time * 0.9f));
 		// Each blinks on and off in its own slow rhythm.
 		const float Blink = FMath::Clamp(FMath::Sin(Time * 2.2f) * 2.f + 0.6f, 0.f, 1.f) * Show;
-		T.Add(FTransform(FQuat::Identity, Fly.Home + Off * Fly.Reach, FVector(0.045f * Blink)));
+		T.Add(FTransform(FQuat::Identity, Fly.Home + Off * Fly.Reach, FVector(0.09f * Blink)));
 	}
 	Flies->BatchUpdateInstancesTransforms(0, T, true, true, true);
 }
@@ -375,21 +376,22 @@ void AWWGlowGrove::Tick(float DeltaSeconds)
 		if (CapGlow) { CapGlow->SetScalarParameterValue(TEXT("Emissive"), Glow); }
 		if (BulbGlow) { BulbGlow->SetScalarParameterValue(TEXT("Emissive"), Glow * 0.8f); }
 		if (MossGlow) { MossGlow->SetScalarParameterValue(TEXT("Emissive"), Glow * 0.12f); }
-		if (FlyGlow) { FlyGlow->SetScalarParameterValue(TEXT("Emissive"), 40.f); }
+		if (FlyGlow) { FlyGlow->SetScalarParameterValue(TEXT("Emissive"), 120.f); }
 		const float Dark = FMath::SmoothStep(0.3f, 0.95f, Night);
 		for (UPointLightComponent* Light : Lights)
 		{
 			if (Light) { Light->SetIntensity(2.5f * Dark); Light->SetVisibility(Dark > 0.01f); }
 		}
 		if (Night <= 0.3f && Flies && Fireflies.Num() > 0) { MoveFireflies(0.f); }
-		const float Thick = 0.22f * Dark;
+		const float Thick = 0.6f * Dark;
 		for (ULocalFogVolumeComponent* Bank : Mist)
 		{
 			if (Bank)
 			{
 				Bank->SetRadialFogExtinction(Thick);
+				Bank->SetHeightFogExtinction(1.1f * Dark);
 				// The mist holds a faint blue-green light from the glowing floor.
-				Bank->SetFogEmissive(FLinearColor(0.015f, 0.05f, 0.065f) * Dark);
+				Bank->SetFogEmissive(FLinearColor(0.016f, 0.055f, 0.07f) * Dark);
 			}
 		}
 	}

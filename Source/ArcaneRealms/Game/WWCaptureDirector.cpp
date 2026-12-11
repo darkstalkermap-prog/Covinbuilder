@@ -202,6 +202,10 @@ void AWWCaptureDirector::BuildShots()
 		At(TEXT("v11_treetop_hamlet"), TEXT("TreetopHamlet"), FVector2D(-1500.f, -2900.f), 420.f, FVector2D(0.f, 0.f), 600.f);
 		At(TEXT("v12_rope_bridge"), TEXT("TreetopHamlet"), FVector2D(-640.f, -180.f), 700.f, FVector2D(600.f, 60.f), 560.f, 10.f, 80.f);
 		At(TEXT("v13_hamlet_night"), TEXT("TreetopHamlet"), FVector2D(-1500.f, -2900.f), 420.f, FVector2D(0.f, 0.f), 600.f, 21.8f);
+		At(TEXT("v14_mushroom_gills"), TEXT("MushroomCottage"), FVector2D(-120.f, -640.f), 120.f, FVector2D(0.f, -320.f), 330.f, 10.f, 80.f);
+		At(TEXT("w01_stilt_village"), TEXT("StiltVillage"), FVector2D(-1900.f, -2300.f), 1100.f, FVector2D(0.f, -500.f), 100.f, 10.f, 70.f);
+		At(TEXT("w02_stilt_pier"), TEXT("StiltVillage"), FVector2D(250.f, -2700.f), 190.f, FVector2D(0.f, 0.f), 220.f, 17.f, 75.f);
+		At(TEXT("w03_stilt_night"), TEXT("StiltVillage"), FVector2D(-120.f, -2300.f), 190.f, FVector2D(0.f, 0.f), 200.f, 21.5f, 75.f);
 		At(TEXT("k03_waterfall"), TEXT("Karst"), FVector2D(-4200.f, -2600.f), 500.f, FVector2D(0.f, 0.f), 1200.f, 15.f, 70.f);
 		for (int32 Fabric = 0; Fabric < 2; ++Fabric)
 		{
@@ -217,6 +221,7 @@ void AWWCaptureDirector::BuildShots()
 		At(TEXT("k02_karst_low"), TEXT("Karst"), FVector2D(-3200.f, -900.f), 250.f, FVector2D(0.f, 0.f), 1500.f, 7.5f, 75.f);
 		At(TEXT("g01_glow_forest_night"), TEXT("Glow"), FVector2D(-480.f, -420.f), 165.f, FVector2D(150.f, 130.f), 0.f, 22.f, 80.f);
 		At(TEXT("g02_glow_forest_dusk"), TEXT("Glow"), FVector2D(-480.f, -420.f), 165.f, FVector2D(150.f, 130.f), 0.f, 20.6f, 80.f);
+		At(TEXT("g03_glow_mist_wide"), TEXT("Glow"), FVector2D(-1500.f, -1200.f), 420.f, FVector2D(0.f, 0.f), 60.f, 23.f, 70.f);
 		At(TEXT("v10_mushroom_evening"), TEXT("MushroomCottage"), FVector2D(-650.f, -1350.f), 220.f, FVector2D(0.f, 0.f), 330.f, 20.4f);
 		// Last: save the world and load it straight back; the pillars, falls and village must come back as they were.
 		PlaySteps.Reset();

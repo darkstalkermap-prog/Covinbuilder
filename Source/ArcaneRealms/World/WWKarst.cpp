@@ -173,10 +173,11 @@ void AWWKarst::Build()
 	if (FallMaterials.Num() == 0)
 	{
 		// Core of the fall, its thinner veil, and the foam where it lands.
-		FallMaterials.Add(WWAssets::MakeGlow(this, FLinearColor(0.90f, 0.95f, 1.f), 0.7f, 1.1f));
-		FallMaterials.Add(WWAssets::MakeGlow(this, FLinearColor(0.85f, 0.92f, 0.97f), 0.16f, 0.5f));
-		FallMaterials.Add(WWAssets::MakeGlow(this, FLinearColor(0.95f, 0.97f, 1.f), 0.5f, 0.9f));
-		FallMaterials.Add(WWAssets::MakeGlow(this, FLinearColor(0.70f, 0.82f, 0.88f), 0.45f, 0.6f));
+		// 0 / 3: two kinds of strand (broad slow, fine fast); 1: the thin veil over them; 2: foam swirling on the pool.
+		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.62f, 0.74f, 0.80f), 0.85f, 1.3f, FVector2D(1.6f, 0.5f), 0.18f));
+		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.75f, 0.84f, 0.90f), 0.30f, 1.0f, FVector2D(3.0f, 0.35f), 0.12f));
+		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.85f, 0.90f, 0.94f), 0.75f, 0.12f, FVector2D(1.5f, 2.0f), 0.18f));
+		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.55f, 0.68f, 0.76f), 0.75f, 1.7f, FVector2D(2.4f, 0.8f), 0.15f));
 	}
 	// The three tallest pillars carry a waterfall each.
 	TArray<int32> ByHeight;
@@ -390,21 +391,24 @@ void AWWKarst::AddFall(const FWWKarstPillar& P, float Foot, float Height, float 
 		TArray<FVector> V, N;
 		TArray<FVector2D> UV;
 		TArray<int32> Tri;
-		V.Add(Land);
-		N.Add(FVector::UpVector);
-		UV.Add(FVector2D(0.5f, 0.5f));
-		const int32 FoamSides = 20;
+		// A ring of foam round where it strikes: U runs from its inner to its outer edge (both soft), V round it.
+		const int32 FoamSides = 28;
 		for (int32 I = 0; I <= FoamSides; ++I)
 		{
 			const float A = 2.f * PI * I / FoamSides;
-			const float R = 230.f * (1.f + 0.15f * FMath::Sin(5.f * A));
-			V.Add(Land + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R * 0.8f, 0.f));
+			const float Wobble = 1.f + 0.18f * FMath::Sin(5.f * A + 1.3f) + 0.08f * FMath::Sin(11.f * A);
+			const FVector Out(FMath::Cos(A), FMath::Sin(A) * 0.8f, 0.f);
+			V.Add(Land + Out * 20.f);
+			V.Add(Land + Out * 300.f * Wobble);
 			N.Add(FVector::UpVector);
-			UV.Add(FVector2D(0.5f + 0.5f * FMath::Cos(A), 0.5f + 0.5f * FMath::Sin(A)));
+			N.Add(FVector::UpVector);
+			UV.Add(FVector2D(0.02f, 4.f * I / FoamSides));
+			UV.Add(FVector2D(0.98f, 4.f * I / FoamSides));
 		}
-		for (int32 I = 1; I <= FoamSides; ++I)
+		for (int32 I = 0; I < FoamSides; ++I)
 		{
-			Tri.Append({ 0, I + 1, I });
+			const int32 B = I * 2;
+			Tri.Append({ B, B + 2, B + 1, B + 1, B + 2, B + 3 });
 		}
 		Falls->CreateMeshSection(FallSections, V, Tri, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 		Falls->SetMaterial(FallSections, FallMaterials[2]);

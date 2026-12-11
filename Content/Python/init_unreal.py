@@ -159,11 +159,128 @@ def _make_glow():
     _finish(mat)
 
 
+_FALLS_NOISE = [
+    "/Engine/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/LowResBlurredNoise",
+    "/Engine/EngineMaterials/Good64x64TilingNoiseHighFreq",
+]
+
+
+def _make_falls():
+    """Falling water: translucent, lit, streaks of noise stretched along V and running down it, thin at the edges.
+
+    The mesh's V runs down the fall (one unit per 3 m), U across a strand (0..1). Parameters: Color, Opacity,
+    Speed (V units a second), Tiling (x across, y along), Emissive (a little light of its own so it reads in shade).
+    """
+    mat = _new_material("M_WW_Falls")
+    _try_set(mat, "blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    _try_set(mat, "translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    _try_set(mat, "two_sided", True)
+    color = _vector_param(mat, "Color", (0.80, 0.88, 0.92, 1.0), 0)
+    opacity = _scalar_param(mat, "Opacity", 0.7, 150)
+    speed = _scalar_param(mat, "Speed", 1.4, 300)
+    tiling = _vector_param(mat, "Tiling", (2.0, 0.6, 0.0, 0.0), 450)
+    emissive = _scalar_param(mat, "Emissive", 0.15, 600)
+    texture = next((_eal.load_asset(path) for path in _FALLS_NOISE if _eal.does_asset_exist(path)), None)
+    if texture is None:
+        raise RuntimeError("no noise texture for the falls")
+
+    coords = _mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1700, 800)
+    time = _mel.create_material_expression(mat, unreal.MaterialExpressionTime, -1700, 1000)
+    tiling_rg = _mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -1500, 450)
+    tiling_rg.set_editor_property("r", True)
+    tiling_rg.set_editor_property("g", True)
+    _mel.connect_material_expressions(tiling, "", tiling_rg, "")
+    tiled = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1300, 800)
+    _mel.connect_material_expressions(coords, "", tiled, "A")
+    _mel.connect_material_expressions(tiling_rg, "", tiled, "B")
+
+    samples = []
+    # Two layers: a slow broad one and a fast fine one (the fine one drawn twice as tight across).
+    for index, (rate, scale_u, scale_v) in enumerate(((1.0, 1.0, 1.0), (1.9, 2.3, 1.7))):
+        y = 800 + index * 350
+        flow = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1300, y + 150)
+        _mel.connect_material_expressions(time, "", flow, "A")
+        _mel.connect_material_expressions(speed, "", flow, "B")
+        flow_rate = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1150, y + 150)
+        _mel.connect_material_expressions(flow, "", flow_rate, "A")
+        _mel.connect_material_expressions(_constant(mat, -rate, y + 250), "", flow_rate, "B")
+        shift = _mel.create_material_expression(mat, unreal.MaterialExpressionAppendVector, -1000, y + 150)
+        _mel.connect_material_expressions(_constant(mat, 0.31 * index, y + 300), "", shift, "A")
+        _mel.connect_material_expressions(flow_rate, "", shift, "B")
+        scaled = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1000, y)
+        _mel.connect_material_expressions(tiled, "", scaled, "A")
+        scale = _mel.create_material_expression(mat, unreal.MaterialExpressionConstant2Vector, -1150, y)
+        scale.set_editor_property("r", scale_u)
+        scale.set_editor_property("g", scale_v)
+        _mel.connect_material_expressions(scale, "", scaled, "B")
+        uv = _mel.create_material_expression(mat, unreal.MaterialExpressionAdd, -850, y)
+        _mel.connect_material_expressions(scaled, "", uv, "A")
+        _mel.connect_material_expressions(shift, "", uv, "B")
+        sample = _mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -700, y)
+        sample.set_editor_property("texture", texture)
+        _mel.connect_material_expressions(uv, "", sample, "UVs")
+        samples.append(sample)
+    streak = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -500, 950)
+    _mel.connect_material_expressions(samples[0], "R", streak, "A")
+    _mel.connect_material_expressions(samples[1], "R", streak, "B")
+    # Lift and sharpen: white sheets with clear gaps between.
+    lifted = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, 950)
+    _mel.connect_material_expressions(streak, "", lifted, "A")
+    _mel.connect_material_expressions(_constant(mat, 3.2, 1050), "", lifted, "B")
+    sheet = _mel.create_material_expression(mat, unreal.MaterialExpressionSaturate, -200, 950)
+    _mel.connect_material_expressions(lifted, "", sheet, "")
+
+    # Thin at both edges of a strand: 4 u (1 - u), squared.
+    u = _mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -1500, 1500)
+    u.set_editor_property("r", True)
+    _mel.connect_material_expressions(coords, "", u, "")
+    one_minus = _mel.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -1300, 1550)
+    _mel.connect_material_expressions(u, "", one_minus, "")
+    edge = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1150, 1500)
+    _mel.connect_material_expressions(u, "", edge, "A")
+    _mel.connect_material_expressions(one_minus, "", edge, "B")
+    edge4 = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1000, 1500)
+    _mel.connect_material_expressions(edge, "", edge4, "A")
+    _mel.connect_material_expressions(_constant(mat, 4.0, 1600), "", edge4, "B")
+    edge_sq = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -850, 1500)
+    _mel.connect_material_expressions(edge4, "", edge_sq, "A")
+    _mel.connect_material_expressions(edge4, "", edge_sq, "B")
+
+    # Opacity = Opacity * edge * (0.3 + 0.7 sheet)
+    body = _mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -50, 1100)
+    _mel.connect_material_expressions(_constant(mat, 0.3, 1150), "", body, "A")
+    _mel.connect_material_expressions(_constant(mat, 1.0, 1200), "", body, "B")
+    _mel.connect_material_expressions(sheet, "", body, "Alpha")
+    alpha = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 100, 1100)
+    _mel.connect_material_expressions(body, "", alpha, "A")
+    _mel.connect_material_expressions(edge_sq, "", alpha, "B")
+    alpha2 = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 250, 1100)
+    _mel.connect_material_expressions(alpha, "", alpha2, "A")
+    _mel.connect_material_expressions(opacity, "", alpha2, "B")
+    _mel.connect_material_property(alpha2, "", unreal.MaterialProperty.MP_OPACITY)
+
+    # Colour: the water's own tint in the gaps, near white in the sheets.
+    white = _mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -200, 0)
+    white.set_editor_property("constant", unreal.LinearColor(0.95, 0.97, 1.0, 1.0))
+    base = _mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, 0, 0)
+    _mel.connect_material_expressions(color, "", base, "A")
+    _mel.connect_material_expressions(white, "", base, "B")
+    _mel.connect_material_expressions(sheet, "", base, "Alpha")
+    _mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    glow = _mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 150, 300)
+    _mel.connect_material_expressions(base, "", glow, "A")
+    _mel.connect_material_expressions(emissive, "", glow, "B")
+    _mel.connect_material_property(glow, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    _mel.connect_material_property(_constant(mat, 0.15, 700), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    _finish(mat)
+
+
 _BUILDERS = {
     "M_WW_Tint": _make_tint,
     "M_WW_Terrain": _make_terrain,
     "M_WW_Water": _make_water,
     "M_WW_Glow": _make_glow,
+    "M_WW_Falls": _make_falls,
 }
 
 

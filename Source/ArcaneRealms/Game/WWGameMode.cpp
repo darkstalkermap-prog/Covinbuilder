@@ -164,6 +164,7 @@ void AWWGameMode::GenerateFreshWorld(int32 Seed)
 	SummonClothier();
 	SummonVillage();
 	GenerateKarst(Seed);
+	SummonStiltVillage();
 	Glow->Initialize(Terrain, Vegetation, Environment, Seed);
 	Puzzles->GenerateInitial(Seed);
 	UE_LOG(LogArcane, Log, TEXT("Generated world from seed %d: %d plants."), Seed, Vegetation->GetPlantCount());
@@ -306,6 +307,119 @@ void AWWGameMode::SummonVillage(const TArray<FName>& Only)
 		Keep.Add({ Best, 0.6f * Levelled + 200.f, true });
 		UE_LOG(LogArcane, Log, TEXT("Village: %s at %s, yaw %.0f."), *Id.ToString(), *Best.ToString(), Yaw);
 	}
+}
+
+void AWWGameMode::SummonStiltVillage()
+{
+	if (!Terrain || !Karst || Karst->GetPillars().Num() == 0)
+	{
+		return;
+	}
+	const FWWStructureDef* Def = nullptr;
+	for (const FWWStructureDef& S : FWWBuildCatalog::Structures())
+	{
+		if (S.Id == FName(TEXT("StiltVillage"))) { Def = &S; }
+	}
+	if (!Def)
+	{
+		return;
+	}
+	const float Water = Terrain->GetWaterLevel();
+	// Points of the village in its own frame that must stand in water (huts, walks) and the pier's end.
+	TArray<FVector2D> Wet;
+	for (int32 I = -1; I <= 1; ++I)
+	{
+		for (int32 Corner = 0; Corner < 5; ++Corner)
+		{
+			const FVector2D Off = Corner == 0 ? FVector2D::ZeroVector : FVector2D(Corner % 2 ? -300.f : 300.f, Corner < 3 ? -380.f : 300.f);
+			Wet.Add(FVector2D(1050.f * I, -45.f) + Off);
+		}
+		Wet.Add(FVector2D(1050.f * I, -725.f));
+		Wet.Add(FVector2D(1400.f * I, -1100.f));
+	}
+	Wet.Add(FVector2D(0.f, -1700.f));
+	const FVector2D PierEnd(0.f, -2975.f);
+	const FVector2D Centre = Karst->GetCentre();
+	float BestScore = TNumericLimits<float>::Max();
+	FVector2D Best = FVector2D::ZeroVector;
+	float BestYaw = 0.f;
+	for (float Ring = 1200.f; Ring <= 9000.f; Ring += 400.f)
+	{
+		for (int32 Step = 0; Step < 36; ++Step)
+		{
+			const float A = 2.f * PI * Step / 36.f;
+			const FVector2D At = Centre + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Ring;
+			for (int32 Turn = 0; Turn < 24; ++Turn)
+			{
+				const float Yaw = 15.f * Turn;
+				const float C = FMath::Cos(FMath::DegreesToRadians(Yaw)), Sn = FMath::Sin(FMath::DegreesToRadians(Yaw));
+				auto ToWorld = [&](const FVector2D& L) { return At + FVector2D(L.X * C - L.Y * Sn, L.X * Sn + L.Y * C); };
+				bool bOk = true;
+				float DepthSum = 0.f;
+				for (const FVector2D& L : Wet)
+				{
+					const FVector2D W = ToWorld(L);
+					const float Depth = Water - Terrain->GetHeightAt(W.X, W.Y);
+					// Deep enough to stand in water, shallow enough that the 7 m stilts reach the bed.
+					if (!Terrain->IsInside(W.X, W.Y, 300.f) || Depth < 60.f || Depth > 560.f)
+					{
+						bOk = false;
+						break;
+					}
+					for (const FWWKarstPillar& P : Karst->GetPillars())
+					{
+						if (FVector2D::Distance(P.At, W) < P.Radius + 450.f)
+						{
+							bOk = false;
+							break;
+						}
+					}
+					if (!bOk)
+					{
+						break;
+					}
+					DepthSum += Depth;
+				}
+				if (!bOk)
+				{
+					continue;
+				}
+				// Best: the pier ends at the water's edge, so it reaches the shore; then the shallower water.
+				const FVector2D End = ToWorld(PierEnd);
+				const float EndDepth = Water - Terrain->GetHeightAt(End.X, End.Y);
+				const float Score = FMath::Abs(EndDepth - 20.f) * 4.f + DepthSum / Wet.Num() + 0.05f * Ring;
+				if (Score < BestScore)
+				{
+					BestScore = Score;
+					Best = At;
+					BestYaw = Yaw;
+				}
+			}
+		}
+	}
+	if (BestScore == TNumericLimits<float>::Max())
+	{
+		UE_LOG(LogArcane, Warning, TEXT("Stilt village: no open water deep enough near the pillars."));
+		return;
+	}
+	// The decks stand 70 cm above the water; nothing is levelled. The pier is lengthened, a walk at a time,
+	// until it reaches the shore (or six more walks).
+	const FVector Base(Best.X, Best.Y, Water + 70.f);
+	FWWStructureDef Built = *Def;
+	const FVector2D PierDir(FMath::Sin(FMath::DegreesToRadians(BestYaw)), -FMath::Cos(FMath::DegreesToRadians(BestYaw)));
+	int32 Added = 0;
+	for (float Y = -3275.f; Added < 6; Y -= 600.f, ++Added)
+	{
+		const FVector2D Near = Best + PierDir * (-Y - 300.f);
+		if (Water - Terrain->GetHeightAt(Near.X, Near.Y) < 10.f)
+		{
+			break;   // the last walk already reached dry ground
+		}
+		Built.Add(TEXT("Boardwalk"), FVector(0.f, Y, 0.f), 90.f);
+	}
+	FWWBuildCatalog::SpawnStructure(GetWorld(), Built, FTransform(FRotator(0.f, BestYaw, 0.f), Base));
+	VillageSites.Add({ Def->Id, Base, BestYaw });
+	UE_LOG(LogArcane, Log, TEXT("Stilt village at %s, yaw %.0f (score %.0f), pier lengthened by %d walks."), *Best.ToString(), BestYaw, BestScore, Added);
 }
 
 void AWWGameMode::GenerateKarst(int32 Seed)
@@ -498,11 +612,12 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 		// A world saved before the textile trade: the clothier opens a shop in it now.
 		SummonClothier();
 	}
-	bool bHasVillage = false, bHasHamlet = false;
+	bool bHasVillage = false, bHasHamlet = false, bHasStilts = false;
 	for (const FWWSavedPiece& Saved : Save->Pieces)
 	{
 		bHasVillage |= Saved.DefId == FName(TEXT("TowerRoof")) || Saved.DefId == FName(TEXT("CobbleLane"));
 		bHasHamlet |= Saved.DefId == FName(TEXT("RopeBridge"));
+		bHasStilts |= Saved.DefId == FName(TEXT("StiltHut"));
 	}
 	if (bHasVillage && !bHasHamlet)
 	{
@@ -523,6 +638,11 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 	else
 	{
 		GenerateKarst(Save->Seed);
+	}
+	if (!bHasStilts)
+	{
+		// A world saved before the water village: it is built in the lake now.
+		SummonStiltVillage();
 	}
 	Glow->Initialize(Terrain, Vegetation, Environment, Save->Seed);
 }
