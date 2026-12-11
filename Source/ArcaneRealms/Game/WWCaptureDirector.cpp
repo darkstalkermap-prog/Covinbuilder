@@ -75,6 +75,9 @@ void AWWCaptureDirector::BuildShots()
 
 	for (FShot& Shot : Shots)
 	{
+		// The cottage views are fixed points, but the village around the cottage is generated: a tower
+		// stood between camera and cottage in some worlds. These three look for an open line of sight.
+		Shot.bClearView = Shot.Name == TEXT("02_cottage") || Shot.Name == TEXT("08_misty_morning") || Shot.Name == TEXT("09_night");
 		if (Shot.Name == TEXT("16_spell_night"))
 		{
 			Shot.Spell = FLinearColor(0.35f, 0.95f, 0.45f, 1.f);   // nature magic
@@ -383,8 +386,42 @@ void AWWCaptureDirector::StartShot()
 		}
 	}
 	const float EyeGround = FMath::IsNaN(SiteGround) ? Ground(EyeAt) : FMath::Max(Ground(EyeAt), SiteGround);
-	const FVector Eye(EyeAt.X, EyeAt.Y, EyeGround + Shot.EyeAboveGround);
+	FVector Eye(EyeAt.X, EyeAt.Y, EyeGround + Shot.EyeAboveGround);
 	const FVector Target(TargetAt.X, TargetAt.Y, (FMath::IsNaN(SiteGround) ? Ground(TargetAt) : SiteGround) + Shot.TargetAboveGround);
+	if (Shot.bClearView)
+	{
+		// Same distance and height, turned round the target 0, +20, -20, +40 ... degrees. "Clear" = nothing at all
+		// between the eye and a point 8 m short of the target (the cottage itself may block the last 8 m).
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(CaptureClearView), false);   // build pieces have simple shapes only
+		Params.AddIgnoredActor(PC->GetPawn());
+		const FVector2D Offset = EyeAt - TargetAt;
+		for (int32 Try = 0; Try < 17; ++Try)
+		{
+			const float Angle = (Try + 1) / 2 * 20.f * (Try % 2 == 1 ? 1.f : -1.f);
+			const FVector2D At = TargetAt + Offset.GetRotated(Angle);
+			const FVector Candidate(At.X, At.Y, Ground(At) + Shot.EyeAboveGround);
+			// Both ways along the stretch that must be open: a ray that starts inside a mesh (the camera inside
+			// a tower) does not hit its walls, but the ray coming back from outside does.
+			const FVector Near = Target + (Candidate - Target).GetSafeNormal() * 800.f;
+			FHitResult Hit;
+			const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Candidate, Near, ECC_Visibility, Params)
+				|| GetWorld()->LineTraceSingleByChannel(Hit, Near, Candidate, ECC_Visibility, Params);
+			if (!bBlocked)
+			{
+				if (Try > 0)
+				{
+					UE_LOG(LogArcane, Log, TEXT("Capture: %s eye turned %.0f degrees round the target for a clear view."), *Shot.Name, Angle);
+				}
+				Eye = Candidate;
+				break;
+			}
+			if (Try == 16)
+			{
+				UE_LOG(LogArcane, Warning, TEXT("Capture: %s found no clear view; kept the first eye (blocked by %s)."),
+					*Shot.Name, Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("?"));
+			}
+		}
+	}
 	Camera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
 	Camera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
 	PC->SetViewTarget(Camera);

@@ -50,6 +50,7 @@ private:
 		int32 DesignFabric = 0;
 		bool bUI = false;
 		FName Site;            // town set: Eye and Target are in this village structure's own frame (front -Y)
+		bool bClearView = false;   // step the eye round the target until nothing stands between them
 	};
 
 	/** One scripted cast in the play-through: a spell held at a point for a while. */

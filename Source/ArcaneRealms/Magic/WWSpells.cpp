@@ -5,7 +5,6 @@
 #include "Audio/WWAudioDirector.h"
 #include "Building/WWBuildCatalog.h"
 #include "Building/WWBuildPiece.h"
-#include "DrawDebugHelpers.h"
 #include "Game/WWGameMode.h"
 #include "Knowledge/WWKnowledgeComponent.h"
 #include "Player/WWWizardCharacter.h"
@@ -440,7 +439,7 @@ void UWWSpell_Levitate::TickSpell(float DeltaSeconds, const FWWSpellContext& Con
 		{
 			FVector Origin, Extent;
 			Aimed->GetActorBounds(false, Origin, Extent);
-			DrawDebugBox(Context.World, Origin, Extent, Color.ToFColor(true), false, -1.f, 0, 3.f);
+			DrawAimBox(Context.World, Origin, Extent, Color, 3.f);
 			if (In.bPrimaryPressed)
 			{
 				Held = Aimed;
@@ -528,8 +527,7 @@ void UWWSpell_SummonStructure::TickSpell(float DeltaSeconds, const FWWSpellConte
 
 	// Show which way the front (door) will face.
 	const FVector Front = FRotator(0.f, FinalYaw, 0.f).RotateVector(FVector(0.f, -1.f, 0.f));
-	DrawDebugLine(Context.World, Center + FVector(0.f, 0.f, 60.f), Center + Front * Structure.FootprintRadius + FVector(0.f, 0.f, 60.f),
-		Color.ToFColor(true), false, -1.f, 0, 6.f);
+	DrawAimLine(Context.World, Center + FVector(0.f, 0.f, 60.f), Center + Front * Structure.FootprintRadius + FVector(0.f, 0.f, 60.f), Color, 6.f);
 
 	if (In.bPrimaryPressed && !Spend(40.f))
 	{

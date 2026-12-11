@@ -81,4 +81,7 @@ protected:
 
 	/** Draws a ring that follows the ground - the brush indicator. */
 	static void DrawGroundRing(const FWWSpellContext& Context, const FVector& Center, float Radius, const FLinearColor& RingColor);
+	/** An aim line or box for one frame. Unlike DrawDebugLine, these still draw in a Shipping build. */
+	static void DrawAimLine(const UWorld* World, const FVector& Start, const FVector& End, const FLinearColor& LineColor, float Thickness);
+	static void DrawAimBox(const UWorld* World, const FVector& Center, const FVector& Extent, const FLinearColor& LineColor, float Thickness);
 };
