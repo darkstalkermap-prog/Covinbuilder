@@ -455,7 +455,10 @@ void UWWDresserComponent::ApplyCloth(UMaterialInstanceDynamic* MID, const WWText
 	MID->SetScalarParameterValue(TEXT("BandMetal"), bMetalThread ? 1.f : 0.f);
 	MID->SetScalarParameterValue(TEXT("BandHem"), bBand && Em->Placement == AtHem ? 1.f : 0.f);
 	MID->SetScalarParameterValue(TEXT("BandCuff"), bBand && Em->Placement == AtCuffs ? 1.f : 0.f);
-	MID->SetScalarParameterValue(TEXT("BandCollar"), bBand && (Em->Placement == AtCollar || Em->Placement == AtBand) ? 1.f : 0.f);
+	// A gown's "band" is the seam under the bust; on hats it is the hat band (the collar channel there).
+	const bool bSeamed = G.Pattern == ElvenGown;
+	MID->SetScalarParameterValue(TEXT("BandCollar"), bBand && (Em->Placement == AtCollar || (Em->Placement == AtBand && !bSeamed)) ? 1.f : 0.f);
+	MID->SetScalarParameterValue(TEXT("BandSeam"), bBand && Em->Placement == AtBand && bSeamed ? 1.f : 0.f);
 	MID->SetScalarParameterValue(TEXT("BandFront"), bBand && (Em->Placement == AtFront || Em->Placement == AtBack) ? 1.f : 0.f);
 
 	// Trim along every edge.
@@ -467,6 +470,7 @@ void UWWDresserComponent::ApplyCloth(UMaterialInstanceDynamic* MID, const WWText
 	MID->SetScalarParameterValue(TEXT("TrimHem"), 1.f);
 	MID->SetScalarParameterValue(TEXT("TrimCuff"), 1.f);
 	MID->SetScalarParameterValue(TEXT("TrimCollar"), 1.f);
+	MID->SetScalarParameterValue(TEXT("TrimSeam"), bSeamed ? 1.f : 0.f);
 	MID->SetScalarParameterValue(TEXT("TrimFront"), (G.Pattern == CeremonialRobe || G.Pattern == TravelRobe || G.Pattern == Cloak || G.Pattern == Waistcoat) ? 1.f : 0.f);
 }
 

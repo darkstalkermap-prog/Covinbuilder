@@ -40,6 +40,11 @@ Used by `M_WW_TerrainPBR`, which the import script builds and the terrain picks 
 | Stone: Foundations, chimney, hearth, castle walls, pillars | [medieval_blocks_02](https://polyhaven.com/a/medieval_blocks_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Surfaces/Stone/` and `MI_WW_Stone` | Fetched by script |
 | Slate: Roofs | [roof_slates_02](https://polyhaven.com/a/roof_slates_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Surfaces/Slate/` and `MI_WW_Slate` | Fetched by script |
 | Iron: Cauldron, lantern | [rusty_metal_02](https://polyhaven.com/a/rusty_metal_02) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Surfaces/Iron/` and `MI_WW_Iron` | Fetched by script |
+| Thatch: Thatched and mushroom roofs | [thatch_roof_angled](https://polyhaven.com/a/thatch_roof_angled) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Surfaces/Thatch/` and `MI_WW_Thatch` | Fetched by script |
+| Cobble: Lane paving | [mossy_cobblestone](https://polyhaven.com/a/mossy_cobblestone) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Surfaces/Cobble/` and `MI_WW_Cobble` | Fetched by script |
+| Bark: Tree houses and tower trunks | [bark_willow](https://polyhaven.com/a/bark_willow) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Surfaces/Bark/` and `MI_WW_Bark` | Fetched by script |
+| MossyStone: Tower and old walls | [mossy_stone_wall](https://polyhaven.com/a/mossy_stone_wall) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Surfaces/MossyStone/` and `MI_WW_MossyStone` | Fetched by script |
+| Cliff: Karst pillars | [rock_pitted_mossy](https://polyhaven.com/a/rock_pitted_mossy) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Textures/Surfaces/Cliff/` and `MI_WW_Cliff` | Fetched by script |
 
 ## Trees, plants and rocks
 

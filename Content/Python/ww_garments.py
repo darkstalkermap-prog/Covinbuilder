@@ -11,7 +11,8 @@ instance per worn garment and sets them from its WWTextiles::FGarment:
     TrimWidth/TrimColor/TrimMetal + Trim{Hem,Cuff,Collar,Front} (bands of trim along the chosen edges),
     BandWidth/BandColor/BandMetal + Band{Hem,Cuff,Collar,Front} (embroidered motif border next to the trim),
     SecondColor/ColourShift (colour-changing dyes), Glow/GlowColor (luminous fibres and dyes).
-Edge distances come from the mesh's vertex colour (R hem, G cuffs, B collar/hood/band, A front opening; x 0.25 m).
+Edge distances come from the mesh's vertex colour (R hem, G cuffs, B collar/hood/band, A front opening; x 0.25 m);
+an inner seam (Trim/Band + Seam, off by default) from the second UV set's U (x 0.25 m).
 """
 import json
 import os
@@ -46,6 +47,7 @@ def build_cloth_material(normal, height, motif, replace=False):
     wn = wc._tex_param(g, "WeaveNormal", normal, base._NORMAL, weave_uv)
     wh = wc._tex_param(g, "WeaveHeight", height, base._MASKS, weave_uv)
     vc = g.node(unreal.MaterialExpressionVertexColor)
+    uv1 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1)
 
     def edge_distance(prefix):
         """Distance (m) to the nearest edge whose switch (prefix + Hem/Cuff/Collar/Front) is on."""
@@ -57,8 +59,12 @@ def build_cloth_material(normal, height, motif, replace=False):
         g.link(parts[0], "", m1, "A"); g.link(parts[1], "", m1, "B")
         m2 = g.node(unreal.MaterialExpressionMin)
         g.link(parts[2], "", m2, "A"); g.link(parts[3], "", m2, "B")
+        m3 = g.node(unreal.MaterialExpressionMin)
+        g.link(m1, "", m3, "A"); g.link(m2, "", m3, "B")
+        # Seam: a line inside the cloth (the gown's under-bust seam), its distance in the second UV set; off by default
+        seam = g.add(g.mul(g.mask(uv1, "r"), 0.25), g.mul(g.sub(1.0, S(prefix + "Seam", 0.0)), 40.0))
         m = g.node(unreal.MaterialExpressionMin)
-        g.link(m1, "", m, "A"); g.link(m2, "", m, "B")
+        g.link(m3, "", m, "A"); g.link(seam, "", m, "B")
         return m
     d_trim = edge_distance("Trim")
     d_band = edge_distance("Band")

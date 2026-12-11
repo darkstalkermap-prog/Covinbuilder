@@ -6,6 +6,7 @@
 #include "Audio/WWAudioDirector.h"
 #include "Building/WWBuildCatalog.h"
 #include "Building/WWBuildPiece.h"
+#include "Building/WWTownPieces.h"
 #include "EngineUtils.h"
 #include "Game/WWCaptureDirector.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -23,6 +24,8 @@
 #include "World/WWTerrain.h"
 #include "Game/WWGraphics.h"
 #include "World/WWMist.h"
+#include "World/WWGlowGrove.h"
+#include "World/WWKarst.h"
 #include "World/WWVegetationManager.h"
 
 namespace
@@ -63,6 +66,9 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Vegetation = World->SpawnActor<AWWVegetationManager>(AWWVegetationManager::StaticClass(), FTransform::Identity, Params);
 	Vegetation->Initialize(Terrain);
 	Mist = World->SpawnActor<AWWMist>(AWWMist::StaticClass(), FTransform::Identity, Params);
+	Glow = World->SpawnActor<AWWGlowGrove>(AWWGlowGrove::StaticClass(), FTransform::Identity, Params);
+	Karst = World->SpawnActor<AWWKarst>(AWWKarst::StaticClass(), FTransform::Identity, Params);
+	Karst->Initialize(Terrain);
 	Audio = World->SpawnActor<AWWAudioDirector>(AWWAudioDirector::StaticClass(), FTransform::Identity, Params);
 	Audio->Initialize(this);
 	Puzzles = World->SpawnActor<AWWPuzzleManager>(AWWPuzzleManager::StaticClass(), FTransform::Identity, Params);
@@ -156,6 +162,9 @@ void AWWGameMode::GenerateFreshWorld(int32 Seed)
 	}
 	Textiles->Reset(static_cast<uint32>(Seed));
 	SummonClothier();
+	SummonVillage();
+	GenerateKarst(Seed);
+	Glow->Initialize(Terrain, Vegetation, Environment, Seed);
 	Puzzles->GenerateInitial(Seed);
 	UE_LOG(LogArcane, Log, TEXT("Generated world from seed %d: %d plants."), Seed, Vegetation->GetPlantCount());
 }
@@ -190,6 +199,132 @@ void AWWGameMode::SummonClothier()
 			// West of the meadow, its door turned toward where the wizard first stands.
 			SummonStructure(Structure, FVector(-1350.f, 450.f, 0.f), 60.f);
 			return;
+		}
+	}
+}
+
+void AWWGameMode::SummonVillage()
+{
+	VillageSites.Reset();
+	if (!Terrain)
+	{
+		return;
+	}
+	// Ground to keep clear: the wizard's first spot, and everything already built (the cottage,
+	// the clothier, mysteries, the player's own work). A summons levels a circle of 2.2 x its
+	// footprint, so the gap is measured from that circle.
+	struct FKeepOut { FVector2D At; float Radius; bool bVillage; };
+	TArray<FKeepOut> Keep;
+	Keep.Add({ FVector2D(0.f, -350.f), 600.f, false });
+	for (TActorIterator<AWWBuildPiece> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsGhost())
+		{
+			Keep.Add({ FVector2D(It->GetActorLocation()), 350.f, false });
+		}
+	}
+	const FVector2D Hub(-1350.f, 450.f);
+	const float Water = Terrain->GetWaterLevel();
+	for (const FName& Id : WWTown::VillageStructures())
+	{
+		const FWWStructureDef* Def = nullptr;
+		for (const FWWStructureDef& S : FWWBuildCatalog::Structures())
+		{
+			if (S.Id == Id) { Def = &S; }
+		}
+		if (!Def)
+		{
+			continue;
+		}
+		const float Levelled = Def->FootprintRadius * 2.2f;
+		float BestScore = TNumericLimits<float>::Max();
+		FVector2D Best = FVector2D::ZeroVector;
+		for (float Ring = 1600.f; Ring <= 9000.f; Ring += 350.f)
+		{
+			for (int32 Step = 0; Step < 32; ++Step)
+			{
+				const float A = 2.f * PI * (Step + 0.37f * Ring / 350.f) / 32.f;
+				const FVector2D At = Hub + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Ring;
+				if (!Terrain->IsInside(At.X, At.Y, Levelled + 500.f))
+				{
+					continue;
+				}
+				bool bClear = true;
+				for (const FKeepOut& K : Keep)
+				{
+					// Village plots may share the soft outer rim of their levelling: their ground is alike.
+					if (FVector2D::Distance(K.At, At) < K.Radius + (K.bVillage ? 0.6f : 1.f) * Levelled)
+					{
+						bClear = false;
+						break;
+					}
+				}
+				if (!bClear)
+				{
+					continue;
+				}
+				// How uneven is the plot? Sample its middle and two rings.
+				float Lo = TNumericLimits<float>::Max(), Hi = -TNumericLimits<float>::Max();
+				for (int32 S = 0; S < 17; ++S)
+				{
+					const float R = S == 0 ? 0.f : (S <= 8 ? 0.55f : 1.1f) * Def->FootprintRadius;
+					const float B = 2.f * PI * S / 8.f;
+					const float H = Terrain->GetHeightAt(At.X + R * FMath::Cos(B), At.Y + R * FMath::Sin(B));
+					Lo = FMath::Min(Lo, H);
+					Hi = FMath::Max(Hi, H);
+				}
+				if (Lo < Water + 80.f)
+				{
+					continue;
+				}
+				const float Score = (Hi - Lo) + 0.04f * Ring;
+				if (Score < BestScore)
+				{
+					BestScore = Score;
+					Best = At;
+				}
+			}
+		}
+		if (BestScore == TNumericLimits<float>::Max())
+		{
+			UE_LOG(LogArcane, Warning, TEXT("Village: no room for %s."), *Id.ToString());
+			continue;
+		}
+		// Turn the front (local -Y) toward the clothier's meadow.
+		const FVector2D ToHub = (Hub - Best).GetSafeNormal();
+		const float Yaw = FMath::GridSnap(FMath::RadiansToDegrees(FMath::Atan2(ToHub.X, -ToHub.Y)), 15.f);
+		SummonStructure(*Def, FVector(Best.X, Best.Y, 0.f), Yaw);
+		const float Ground = FMath::Max(Terrain->GetHeightAt(Best.X, Best.Y), Water + 30.f);
+		VillageSites.Add({ Id, FVector(Best.X, Best.Y, Ground), Yaw });
+		Keep.Add({ Best, 0.6f * Levelled + 200.f, true });
+		UE_LOG(LogArcane, Log, TEXT("Village: %s at %s, yaw %.0f."), *Id.ToString(), *Best.ToString(), Yaw);
+	}
+}
+
+void AWWGameMode::GenerateKarst(int32 Seed)
+{
+	if (!Karst)
+	{
+		return;
+	}
+	// Places to keep clear: x, y, radius.
+	TArray<FVector4> Keep;
+	Keep.Add(FVector4(0.f, -350.f, 2500.f, 0.f));
+	Keep.Add(FVector4(-1350.f, 450.f, 2000.f, 0.f));
+	for (const FVillageSite& Site : VillageSites)
+	{
+		Keep.Add(FVector4(Site.Location.X, Site.Location.Y, 2500.f, 0.f));
+	}
+	for (TActorIterator<AWWBuildPiece> It(GetWorld()); It; ++It)
+	{
+		Keep.Add(FVector4(It->GetActorLocation().X, It->GetActorLocation().Y, 800.f, 0.f));
+	}
+	Karst->Generate(Seed, Keep);
+	if (Vegetation)
+	{
+		for (const FWWKarstPillar& P : Karst->GetPillars())
+		{
+			Vegetation->RemovePlants(FVector(P.At.X, P.At.Y, 0.f), P.Radius * 1.3f);
 		}
 	}
 }
@@ -242,6 +377,7 @@ bool AWWGameMode::SaveWorld()
 	Save->CellSize = Terrain->GetCellSize();
 	Terrain->GetHeights(Save->Heights);
 	Vegetation->GetAllPlants(Save->Plants);
+	Save->Karst = Karst ? Karst->GetPillars() : TArray<FWWKarstPillar>();
 	Save->TimeOfDay = Environment->GetTimeOfDay();
 	Save->Ruleset = static_cast<uint8>(Ruleset);
 
@@ -355,6 +491,25 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 		// A world saved before the textile trade: the clothier opens a shop in it now.
 		SummonClothier();
 	}
+	bool bHasVillage = false;
+	for (const FWWSavedPiece& Saved : Save->Pieces)
+	{
+		bHasVillage |= Saved.DefId == FName(TEXT("TowerRoof")) || Saved.DefId == FName(TEXT("CobbleLane"));
+	}
+	if (!bHasVillage)
+	{
+		// A world saved before the town kit: the village grows up on open ground, clear of everything built.
+		SummonVillage();
+	}
+	if (Save->Karst.Num() > 0)
+	{
+		Karst->SetPillars(Save->Karst);
+	}
+	else
+	{
+		GenerateKarst(Save->Seed);
+	}
+	Glow->Initialize(Terrain, Vegetation, Environment, Save->Seed);
 }
 
 void AWWGameMode::ApplySaveToPlayer(const UWWSaveGame* Save)

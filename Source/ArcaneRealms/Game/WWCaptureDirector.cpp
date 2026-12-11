@@ -24,6 +24,8 @@
 #include "Magic/WWSpellbookComponent.h"
 #include "Building/WWBuildPiece.h"
 #include "Textiles/WWWardrobeComponent.h"
+#include "World/WWGlowGrove.h"
+#include "World/WWKarst.h"
 
 namespace
 {
@@ -176,6 +178,44 @@ void AWWCaptureDirector::BuildShots()
 		Shots.Add({ TEXT("t11_shop_evening"), 20.5f, L(-650, -1250), 230.f, L(0, 0), 300.f, false, 70.f });
 	}
 
+	// -WWCaptureSet=town: the village from the style brief (crooked lane, tower, mushroom cottage, tree house, thatch).
+	FString TownSet;
+	if (FParse::Value(FCommandLine::Get(), TEXT("WWCaptureSet="), TownSet) && TownSet == TEXT("town"))
+	{
+		Shots.Reset();
+		auto At = [&](const TCHAR* Name, const TCHAR* Site, FVector2D Eye, float EyeUp, FVector2D Target, float TargetUp, float Hour = 10.f, float Fov = 70.f)
+		{
+			FShot Shot{ Name, Hour, Eye, EyeUp, Target, TargetUp, false, Fov };
+			Shot.Site = FName(Site);
+			Shots.Add(Shot);
+		};
+		At(TEXT("v00_lane_from_afar"), TEXT("CrookedLane"), FVector2D(-2400.f, -2600.f), 700.f, FVector2D(0.f, 0.f), 350.f);
+		At(TEXT("v01_lane_entry"), TEXT("CrookedLane"), FVector2D(1250.f, -40.f), 170.f, FVector2D(-500.f, 0.f), 330.f, 10.f, 75.f);
+		At(TEXT("v02_lane_jetties"), TEXT("CrookedLane"), FVector2D(250.f, -150.f), 160.f, FVector2D(-250.f, 120.f), 650.f, 10.f, 80.f);
+		At(TEXT("v03_lane_market"), TEXT("CrookedLane"), FVector2D(-1500.f, -700.f), 200.f, FVector2D(-700.f, 0.f), 250.f);
+		At(TEXT("v04_tower"), TEXT("WizardTower"), FVector2D(-1300.f, -2900.f), 300.f, FVector2D(0.f, 0.f), 950.f);
+		At(TEXT("v05_mushroom"), TEXT("MushroomCottage"), FVector2D(-650.f, -1350.f), 220.f, FVector2D(0.f, 0.f), 330.f);
+		At(TEXT("v06_tree_house"), TEXT("TreeHouse"), FVector2D(-700.f, -1900.f), 250.f, FVector2D(0.f, 0.f), 650.f);
+		At(TEXT("v07_thatched"), TEXT("ThatchedCottage"), FVector2D(-800.f, -1300.f), 220.f, FVector2D(0.f, 0.f), 260.f);
+		At(TEXT("v08_lane_evening"), TEXT("CrookedLane"), FVector2D(1250.f, -40.f), 170.f, FVector2D(-500.f, 0.f), 330.f, 20.6f, 75.f);
+		At(TEXT("v09_tower_night"), TEXT("WizardTower"), FVector2D(-1300.f, -2900.f), 300.f, FVector2D(0.f, 0.f), 950.f, 21.5f);
+		for (int32 Fabric = 0; Fabric < 2; ++Fabric)
+		{
+			FShot Gown{ Fabric == 0 ? TEXT("e01_elven_gown") : TEXT("e02_elven_gown_other_cloth"), 10.f, FVector2D::ZeroVector, 0.f, FVector2D::ZeroVector, 0.f, true, 90.f };
+			Gown.Panel = static_cast<int32>(EWWPanel::Wardrobe);
+			Gown.Station = TEXT("MerchantCounter");
+			Gown.bUI = true;
+			Gown.DesignPattern = WWTextiles::ElvenGown;
+			Gown.DesignFabric = Fabric + 1;
+			Shots.Add(Gown);
+		}
+		At(TEXT("k01_karst"), TEXT("Karst"), FVector2D(-5200.f, -4200.f), 900.f, FVector2D(0.f, 0.f), 1400.f, 9.f, 70.f);
+		At(TEXT("k02_karst_low"), TEXT("Karst"), FVector2D(-3200.f, -900.f), 250.f, FVector2D(0.f, 0.f), 1500.f, 7.5f, 75.f);
+		At(TEXT("g01_glow_forest_night"), TEXT("Glow"), FVector2D(-480.f, -420.f), 165.f, FVector2D(150.f, 130.f), 0.f, 22.f, 80.f);
+		At(TEXT("g02_glow_forest_dusk"), TEXT("Glow"), FVector2D(-480.f, -420.f), 165.f, FVector2D(150.f, 130.f), 0.f, 20.6f, 80.f);
+		At(TEXT("v10_mushroom_evening"), TEXT("MushroomCottage"), FVector2D(-650.f, -1350.f), 220.f, FVector2D(0.f, 0.f), 330.f, 20.4f);
+	}
+
 	// -WWCaptureSet=wind: the same views three times a few seconds apart (plants should have moved).
 	FString WindSet;
 	if (FParse::Value(FCommandLine::Get(), TEXT("WWCaptureSet="), WindSet) && WindSet == TEXT("wind"))
@@ -277,8 +317,38 @@ void AWWCaptureDirector::StartShot()
 	{
 		return Terrain ? FMath::Max(Terrain->GetHeightAt(P.X, P.Y), Terrain->GetWaterLevel()) : 0.f;
 	};
-	const FVector Eye(Shot.Eye.X, Shot.Eye.Y, Ground(Shot.Eye) + Shot.EyeAboveGround);
-	const FVector Target(Shot.Target.X, Shot.Target.Y, Ground(Shot.Target) + Shot.TargetAboveGround);
+	FVector2D EyeAt = Shot.Eye, TargetAt = Shot.Target;
+	float SiteGround = NAN;
+	if (!Shot.Site.IsNone())
+	{
+		for (const AWWGameMode::FVillageSite& Site : Mode->GetVillageSites())
+		{
+			if (Site.Id == Shot.Site)
+			{
+				const FRotator R(0.f, Site.Yaw, 0.f);
+				EyeAt = FVector2D(Site.Location) + FVector2D(R.RotateVector(FVector(Shot.Eye, 0.f)));
+				TargetAt = FVector2D(Site.Location) + FVector2D(R.RotateVector(FVector(Shot.Target, 0.f)));
+				SiteGround = Site.Location.Z;
+			}
+		}
+		// Two places that are not structures: the karst cluster and the thickest glowing undergrowth.
+		const bool bKarst = Shot.Site == FName(TEXT("Karst")) && Mode->GetKarst();
+		const bool bGlow = Shot.Site == FName(TEXT("Glow")) && Mode->GetGlow();
+		if (bKarst || bGlow)
+		{
+			const FVector2D Centre = bKarst ? Mode->GetKarst()->GetCentre() : Mode->GetGlow()->GetDensestSpot();
+			EyeAt = Centre + Shot.Eye;
+			TargetAt = Centre + Shot.Target;
+			SiteGround = bKarst ? Terrain->GetWaterLevel() : Terrain->GetHeightAt(Centre.X, Centre.Y);
+		}
+		if (FMath::IsNaN(SiteGround))
+		{
+			UE_LOG(LogArcane, Warning, TEXT("Capture: no village site %s."), *Shot.Site.ToString());
+		}
+	}
+	const float EyeGround = FMath::IsNaN(SiteGround) ? Ground(EyeAt) : FMath::Max(Ground(EyeAt), SiteGround);
+	const FVector Eye(EyeAt.X, EyeAt.Y, EyeGround + Shot.EyeAboveGround);
+	const FVector Target(TargetAt.X, TargetAt.Y, (FMath::IsNaN(SiteGround) ? Ground(TargetAt) : SiteGround) + Shot.TargetAboveGround);
 	Camera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
 	Camera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
 	PC->SetViewTarget(Camera);
@@ -425,6 +495,10 @@ void AWWCaptureDirector::SetUpPanel(const FShot& Shot)
 	const bool bStation = Panel != EWWPanel::Wardrobe && Panel != EWWPanel::Looks;
 	Wardrobe->OpenPanel(Panel, bStation ? Station : nullptr);
 	if (Shot.PanelRow >= 0) { Wardrobe->SetSelectedRow(Shot.PanelRow); }
+	if (Shot.DesignPattern >= 0)
+	{
+		Wardrobe->CaptureWearDesign(Shot.DesignPattern, Shot.DesignFabric, 3, 0, WWTextiles::AtBand, WWTextiles::GoldThread);
+	}
 }
 
 float AWWCaptureDirector::SettleFor(const FShot& Shot) const

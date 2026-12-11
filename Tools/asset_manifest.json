@@ -1,139 +1,595 @@
 {
   "_comment": "Single source of truth for third-party assets. Tools/fetch_assets.py downloads them, Content/Python/ww_import_assets.py imports them, docs/ASSET_REGISTRY.md is generated from this file by Tools/build_registry.py.",
   "sources": {
-    "polyhaven": { "name": "Poly Haven", "license": "CC0 1.0", "license_url": "https://polyhaven.com/license", "page": "https://polyhaven.com/a/{id}" },
-    "ambientcg": { "name": "ambientCG", "license": "CC0 1.0", "license_url": "https://docs.ambientcg.com/license/", "page": "https://ambientcg.com/view?id={id}" },
-    "kenney": { "name": "Kenney", "license": "CC0 1.0", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "page": "https://kenney.nl/assets/impact-sounds" }
+    "polyhaven": {
+      "name": "Poly Haven",
+      "license": "CC0 1.0",
+      "license_url": "https://polyhaven.com/license",
+      "page": "https://polyhaven.com/a/{id}"
+    },
+    "ambientcg": {
+      "name": "ambientCG",
+      "license": "CC0 1.0",
+      "license_url": "https://docs.ambientcg.com/license/",
+      "page": "https://ambientcg.com/view?id={id}"
+    },
+    "kenney": {
+      "name": "Kenney",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "page": "https://kenney.nl/assets/impact-sounds"
+    }
   },
   "terrain_layers": [
-    { "slot": "ForestFloor", "id": "forest_leaves_03", "size_cm": 230, "use": "Forest floor: leaf litter (terrain base layer)" },
-    { "slot": "Meadow",      "id": "Grass007", "source": "ambientcg", "size_cm": 300, "tint": [0.62, 0.66, 0.42], "use": "Meadow grass seen from above (toned down in the terrain material: parameter MeadowTint)" },
-    { "slot": "Rock",        "id": "mossy_rock",       "size_cm": 600, "use": "Cliffs and steep slopes" },
-    { "slot": "RockAlt",     "id": "rock_wall_02",     "size_cm": 900, "use": "Second rock (weathered grey), blended into the cliffs in large patches to break up repetition" },
-    { "slot": "MeadowAlt",   "id": "grass_ground",     "size_cm": 300, "use": "Drier, browner field grass, mixed into the meadow in large patches" },
-    { "slot": "Shore",       "id": "river_small_rocks","size_cm": 290, "use": "River and lake shores, lake beds" },
-    { "slot": "Snow",        "id": "snow_02",          "size_cm": 200, "use": "High peaks" },
-    { "slot": "Moss",        "id": "Moss003", "source": "ambientcg", "size_cm": 200, "use": "Ground moss on damp, shaded woodland ground" },
-    { "slot": "Mud",         "id": "brown_mud_leaves_01", "size_cm": 250, "use": "Wet hollows, gullies and river banks (also drawn darker and glossier where wet)" },
-    { "slot": "Needles",     "id": "forest_leaves_04", "size_cm": 250, "use": "Pine-needle litter under conifers" },
-    { "slot": "Scree",       "id": "rocks_ground_02",  "size_cm": 300, "use": "Loose stones at the foot of cliffs and on high ground" }
+    {
+      "slot": "ForestFloor",
+      "id": "forest_leaves_03",
+      "size_cm": 230,
+      "use": "Forest floor: leaf litter (terrain base layer)"
+    },
+    {
+      "slot": "Meadow",
+      "id": "Grass007",
+      "source": "ambientcg",
+      "size_cm": 300,
+      "tint": [
+        0.62,
+        0.66,
+        0.42
+      ],
+      "use": "Meadow grass seen from above (toned down in the terrain material: parameter MeadowTint)"
+    },
+    {
+      "slot": "Rock",
+      "id": "mossy_rock",
+      "size_cm": 600,
+      "use": "Cliffs and steep slopes"
+    },
+    {
+      "slot": "RockAlt",
+      "id": "rock_wall_02",
+      "size_cm": 900,
+      "use": "Second rock (weathered grey), blended into the cliffs in large patches to break up repetition"
+    },
+    {
+      "slot": "MeadowAlt",
+      "id": "grass_ground",
+      "size_cm": 300,
+      "use": "Drier, browner field grass, mixed into the meadow in large patches"
+    },
+    {
+      "slot": "Shore",
+      "id": "river_small_rocks",
+      "size_cm": 290,
+      "use": "River and lake shores, lake beds"
+    },
+    {
+      "slot": "Snow",
+      "id": "snow_02",
+      "size_cm": 200,
+      "use": "High peaks"
+    },
+    {
+      "slot": "Moss",
+      "id": "Moss003",
+      "source": "ambientcg",
+      "size_cm": 200,
+      "use": "Ground moss on damp, shaded woodland ground"
+    },
+    {
+      "slot": "Mud",
+      "id": "brown_mud_leaves_01",
+      "size_cm": 250,
+      "use": "Wet hollows, gullies and river banks (also drawn darker and glossier where wet)"
+    },
+    {
+      "slot": "Needles",
+      "id": "forest_leaves_04",
+      "size_cm": 250,
+      "use": "Pine-needle litter under conifers"
+    },
+    {
+      "slot": "Scree",
+      "id": "rocks_ground_02",
+      "size_cm": 300,
+      "use": "Loose stones at the foot of cliffs and on high ground"
+    }
   ],
   "surfaces": [
-    { "slot": "Plaster", "id": "plastered_wall",       "size_cm": 200, "use": "Cottage walls and gables" },
-    { "slot": "Timber",  "id": "medieval_wood",        "size_cm": 200, "use": "Timber frame, beams, legs, posts" },
-    { "slot": "Oak",     "id": "wood_planks",          "size_cm": 150, "use": "Plank floors, furniture, stairs, crates" },
-    { "slot": "Stone",   "id": "medieval_blocks_02",   "size_cm": 150, "use": "Foundations, chimney, hearth, castle walls, pillars" },
-    { "slot": "Slate",   "id": "roof_slates_02",       "size_cm": 300, "use": "Roofs" },
-    { "slot": "Iron",    "id": "rusty_metal_02",       "size_cm": 100, "use": "Cauldron, lantern" }
+    {
+      "slot": "Plaster",
+      "id": "plastered_wall",
+      "size_cm": 200,
+      "use": "Cottage walls and gables"
+    },
+    {
+      "slot": "Timber",
+      "id": "medieval_wood",
+      "size_cm": 200,
+      "use": "Timber frame, beams, legs, posts"
+    },
+    {
+      "slot": "Oak",
+      "id": "wood_planks",
+      "size_cm": 150,
+      "use": "Plank floors, furniture, stairs, crates"
+    },
+    {
+      "slot": "Stone",
+      "id": "medieval_blocks_02",
+      "size_cm": 150,
+      "use": "Foundations, chimney, hearth, castle walls, pillars"
+    },
+    {
+      "slot": "Slate",
+      "id": "roof_slates_02",
+      "size_cm": 300,
+      "use": "Roofs"
+    },
+    {
+      "slot": "Iron",
+      "id": "rusty_metal_02",
+      "size_cm": 100,
+      "use": "Cauldron, lantern"
+    },
+    {
+      "slot": "Thatch",
+      "id": "thatch_roof_angled",
+      "size_cm": 250,
+      "use": "Thatched and mushroom roofs"
+    },
+    {
+      "slot": "Cobble",
+      "id": "mossy_cobblestone",
+      "size_cm": 200,
+      "use": "Lane paving"
+    },
+    {
+      "slot": "Bark",
+      "id": "bark_willow",
+      "size_cm": 200,
+      "use": "Tree houses and tower trunks"
+    },
+    {
+      "slot": "MossyStone",
+      "id": "mossy_stone_wall",
+      "size_cm": 250,
+      "use": "Tower and old walls"
+    },
+    {
+      "slot": "Cliff",
+      "id": "rock_pitted_mossy",
+      "size_cm": 400,
+      "use": "Karst pillars"
+    }
   ],
   "models": [
-    { "slot": "Pine",       "id": "fir_tree_01",         "use": "Conifer forest (large: about 0.5 GB, 7.8 M triangles, needs Nanite)" },
-    { "slot": "Pine",       "id": "pine_sapling_small",  "use": "Young conifers" },
-    { "slot": "Oak",        "id": "island_tree_02",      "use": "Broadleaf forest" },
-    { "slot": "Oak",        "id": "tree_small_02",       "use": "Broadleaf forest variant" },
-    { "slot": "Bush",       "id": "shrub_02",            "use": "Undergrowth" },
-    { "slot": "Bush",       "id": "fern_02",             "use": "Undergrowth" },
-    { "slot": "Wildflower", "id": "dandelion_01",        "use": "Meadow flowers" },
-    { "slot": "Wildflower", "id": "periwinkle_plant",    "use": "Meadow flowers" },
-    { "slot": "Boulder",    "id": "boulder_01",          "use": "Scattered boulders" },
-    { "slot": "Boulder",    "id": "rock_moss_set_01",    "use": "Mossy forest rocks" },
-    { "slot": "Boulder",    "id": "rock_moss_set_02",    "use": "Mossy forest rocks" },
-    { "slot": "Pine",       "id": "fir_sapling_medium",  "use": "Half-grown firs at forest edges" },
-    { "slot": "Oak",        "id": "island_tree_01",      "use": "Broadleaf forest variant" },
-    { "slot": "Bush",       "id": "shrub_03",            "use": "Undergrowth" },
-    { "slot": "Bush",       "id": "shrub_04",            "use": "Undergrowth" },
-    { "slot": "Grass",      "id": "grass_medium_02",     "use": "Meadow and clearing grass clumps" },
-    { "slot": "Grass",      "id": "grass_bermuda_01",    "use": "Short grass at paths and banks" },
-    { "slot": "Fern",       "id": "fern_02",             "use": "Woodland ferns" },
-    { "slot": "Fern",       "id": "nettle_plant",        "use": "Nettles on damp, rich ground" },
-    { "slot": "Fern",       "id": "weed_plant_02",       "use": "Low weeds at forest edges" },
-    { "slot": "Deadwood",   "id": "dead_tree_trunk",     "use": "Fallen trunks in old forest" },
-    { "slot": "Deadwood",   "id": "dead_tree_trunk_02",  "use": "Fallen trunks in old forest" },
-    { "slot": "Deadwood",   "id": "tree_stump_01",       "use": "Stumps" },
-    { "slot": "Deadwood",   "id": "tree_stump_02",       "use": "Stumps" },
-    { "slot": "Deadwood",   "id": "dry_branches_medium_01", "use": "Fallen branches" },
-    { "slot": "Litter",     "id": "moss_01",             "use": "Moss cushions on the forest floor" },
-    { "slot": "Litter",     "id": "pine_roots",          "use": "Exposed roots under conifers" },
-    { "slot": "Litter",     "id": "root_cluster_01",     "use": "Exposed roots under broadleaf trees" }
+    {
+      "slot": "Pine",
+      "id": "fir_tree_01",
+      "use": "Conifer forest (large: about 0.5 GB, 7.8 M triangles, needs Nanite)"
+    },
+    {
+      "slot": "Pine",
+      "id": "pine_sapling_small",
+      "use": "Young conifers"
+    },
+    {
+      "slot": "Oak",
+      "id": "island_tree_02",
+      "use": "Broadleaf forest"
+    },
+    {
+      "slot": "Oak",
+      "id": "tree_small_02",
+      "use": "Broadleaf forest variant"
+    },
+    {
+      "slot": "Bush",
+      "id": "shrub_02",
+      "use": "Undergrowth"
+    },
+    {
+      "slot": "Bush",
+      "id": "fern_02",
+      "use": "Undergrowth"
+    },
+    {
+      "slot": "Wildflower",
+      "id": "dandelion_01",
+      "use": "Meadow flowers"
+    },
+    {
+      "slot": "Wildflower",
+      "id": "periwinkle_plant",
+      "use": "Meadow flowers"
+    },
+    {
+      "slot": "Boulder",
+      "id": "boulder_01",
+      "use": "Scattered boulders"
+    },
+    {
+      "slot": "Boulder",
+      "id": "rock_moss_set_01",
+      "use": "Mossy forest rocks"
+    },
+    {
+      "slot": "Boulder",
+      "id": "rock_moss_set_02",
+      "use": "Mossy forest rocks"
+    },
+    {
+      "slot": "Pine",
+      "id": "fir_sapling_medium",
+      "use": "Half-grown firs at forest edges"
+    },
+    {
+      "slot": "Oak",
+      "id": "island_tree_01",
+      "use": "Broadleaf forest variant"
+    },
+    {
+      "slot": "Bush",
+      "id": "shrub_03",
+      "use": "Undergrowth"
+    },
+    {
+      "slot": "Bush",
+      "id": "shrub_04",
+      "use": "Undergrowth"
+    },
+    {
+      "slot": "Grass",
+      "id": "grass_medium_02",
+      "use": "Meadow and clearing grass clumps"
+    },
+    {
+      "slot": "Grass",
+      "id": "grass_bermuda_01",
+      "use": "Short grass at paths and banks"
+    },
+    {
+      "slot": "Fern",
+      "id": "fern_02",
+      "use": "Woodland ferns"
+    },
+    {
+      "slot": "Fern",
+      "id": "nettle_plant",
+      "use": "Nettles on damp, rich ground"
+    },
+    {
+      "slot": "Fern",
+      "id": "weed_plant_02",
+      "use": "Low weeds at forest edges"
+    },
+    {
+      "slot": "Deadwood",
+      "id": "dead_tree_trunk",
+      "use": "Fallen trunks in old forest"
+    },
+    {
+      "slot": "Deadwood",
+      "id": "dead_tree_trunk_02",
+      "use": "Fallen trunks in old forest"
+    },
+    {
+      "slot": "Deadwood",
+      "id": "tree_stump_01",
+      "use": "Stumps"
+    },
+    {
+      "slot": "Deadwood",
+      "id": "tree_stump_02",
+      "use": "Stumps"
+    },
+    {
+      "slot": "Deadwood",
+      "id": "dry_branches_medium_01",
+      "use": "Fallen branches"
+    },
+    {
+      "slot": "Litter",
+      "id": "moss_01",
+      "use": "Moss cushions on the forest floor"
+    },
+    {
+      "slot": "Litter",
+      "id": "pine_roots",
+      "use": "Exposed roots under conifers"
+    },
+    {
+      "slot": "Litter",
+      "id": "root_cluster_01",
+      "use": "Exposed roots under broadleaf trees"
+    }
   ],
   "bundled_audio": [
-    { "event": "Footstep.Grass", "folder": "Footsteps/Grass", "source": "kenney", "files": "footstep_grass_00[0-4]" },
-    { "event": "Footstep.Snow",  "folder": "Footsteps/Snow",  "source": "kenney", "files": "footstep_snow_00[0-4]" },
-    { "event": "Footstep.Wood",  "folder": "Footsteps/Wood",  "source": "kenney", "files": "footstep_wood_00[0-4]" },
-    { "event": "Footstep.Stone", "folder": "Footsteps/Stone", "source": "kenney", "files": "footstep_concrete_00[0-4]" },
-    { "event": "Movement.Land",  "folder": "Movement/Land",   "source": "kenney", "files": "impactSoft_heavy_00[0-4]" },
-    { "event": "Build.Settle.Wood", "folder": "Build/SettleWood", "source": "kenney", "files": "impactWood_heavy_00[0-4]" }
+    {
+      "event": "Footstep.Grass",
+      "folder": "Footsteps/Grass",
+      "source": "kenney",
+      "files": "footstep_grass_00[0-4]"
+    },
+    {
+      "event": "Footstep.Snow",
+      "folder": "Footsteps/Snow",
+      "source": "kenney",
+      "files": "footstep_snow_00[0-4]"
+    },
+    {
+      "event": "Footstep.Wood",
+      "folder": "Footsteps/Wood",
+      "source": "kenney",
+      "files": "footstep_wood_00[0-4]"
+    },
+    {
+      "event": "Footstep.Stone",
+      "folder": "Footsteps/Stone",
+      "source": "kenney",
+      "files": "footstep_concrete_00[0-4]"
+    },
+    {
+      "event": "Movement.Land",
+      "folder": "Movement/Land",
+      "source": "kenney",
+      "files": "impactSoft_heavy_00[0-4]"
+    },
+    {
+      "event": "Build.Settle.Wood",
+      "folder": "Build/SettleWood",
+      "source": "kenney",
+      "files": "impactWood_heavy_00[0-4]"
+    }
   ],
   "freesound_queries": {
     "_comment": "Used only by `fetch_assets.py --freesound-key`. Each query is searched on freesound.org restricted to CC0 licences; the top-rated results within the duration range are downloaded. Results are NOT hand-picked - audition them.",
-    "Footstep.Mud":    { "query": "footstep mud", "max_s": 2 },
-    "Footstep.Gravel": { "query": "footstep gravel", "max_s": 2 },
-    "Footstep.Rock":   { "query": "footstep rock stone", "max_s": 2 },
-    "Footstep.Water":  { "query": "footstep water wading splash", "max_s": 3 },
-    "Movement.Jump":   { "query": "cloth movement jump foley", "max_s": 2 },
-    "Ambience.Forest.Day":   { "query": "forest ambience birds day", "min_s": 60, "max_s": 400 },
-    "Ambience.Forest.Night": { "query": "forest night crickets ambience", "min_s": 60, "max_s": 400 },
-    "Ambience.Meadow.Day":   { "query": "meadow field ambience summer insects", "min_s": 60, "max_s": 400 },
-    "Ambience.Meadow.Night": { "query": "night field crickets ambience", "min_s": 60, "max_s": 400 },
-    "Ambience.Interior":     { "query": "room tone old house wood creak", "min_s": 30, "max_s": 400 },
-    "Water.River.Loop":      { "query": "river stream flowing", "min_s": 20, "max_s": 300 },
-    "Water.Shore.Loop":      { "query": "lake water lapping shore", "min_s": 20, "max_s": 300 },
-    "Fire.Hearth.Loop":      { "query": "fireplace crackling fire", "min_s": 20, "max_s": 300 },
-    "Alchemy.Cauldron.Loop": { "query": "boiling bubbling pot thick", "min_s": 10, "max_s": 200 },
-    "Wildlife.Birdsong":     { "query": "bird song single call", "max_s": 8 },
-    "Wildlife.Owl":          { "query": "owl hoot", "max_s": 10 },
-    "Foliage.Rustle":        { "query": "leaves rustle bush", "max_s": 5 },
-    "Build.Settle.Stone":    { "query": "stone block drop heavy thud", "max_s": 4 },
-    "Weather.Wind.Light":    { "query": "light wind breeze trees", "min_s": 30, "max_s": 400 },
-    "Weather.Wind.Strong":   { "query": "strong wind mountain howling", "min_s": 30, "max_s": 400 },
-    "Spell.Terraform.Cast":    { "query": "rock rumble crack start", "max_s": 4 },
-    "Spell.Terraform.Loop":    { "query": "rocks grinding stone scrape", "min_s": 4, "max_s": 60 },
-    "Spell.Terraform.Rumble":  { "query": "earthquake rumble low", "min_s": 6, "max_s": 120 },
-    "Spell.Terraform.Release": { "query": "rocks falling debris pebbles", "max_s": 6 },
-    "Spell.Growth.Cast":       { "query": "magic nature whoosh soft", "max_s": 4 },
-    "Spell.Growth.Loop":       { "query": "wood creaking stretching", "min_s": 4, "max_s": 60 },
-    "Spell.Growth.Release":    { "query": "leaves settle rustle short", "max_s": 4 },
-    "Spell.Growth.Clear":      { "query": "dry leaves crunch crackle", "max_s": 5 },
-    "Spell.Conjure.Place":     { "query": "magic appear whoosh", "max_s": 3 },
-    "Spell.Conjure.Dismiss":   { "query": "magic disappear reverse", "max_s": 3 },
-    "Spell.Levitate.Grab":     { "query": "whoosh rising air", "max_s": 3 },
-    "Spell.Levitate.Loop":     { "query": "air hum wind tunnel soft", "min_s": 4, "max_s": 60 },
-    "Spell.Levitate.Release":  { "query": "whoosh falling air", "max_s": 3 },
-    "Spell.Summon.Cast":       { "query": "magic spell charge deep", "max_s": 5 },
-    "Spell.Summon.Impact":     { "query": "heavy impact boom wood stone", "max_s": 6 },
-    "Spell.Summon.Echo":       { "query": "distant explosion echo mountains", "max_s": 10 },
-    "Spell.Blink.Depart":      { "query": "teleport whoosh in", "max_s": 3 },
-    "Spell.Blink.Arrive":      { "query": "teleport whoosh out", "max_s": 3 },
-    "Spell.Fizzle":            { "query": "fizzle sputter extinguish", "max_s": 3 },
-    "Puzzle.Mechanism":        { "query": "stone grind mechanism", "max_s": 4 },
-    "Puzzle.Activate":         { "query": "magic chime shimmer", "max_s": 4 },
-    "Puzzle.Fail":             { "query": "magic fail dissipate", "max_s": 4 },
-    "Puzzle.Solve":            { "query": "stone door open rumble", "max_s": 8 },
-    "Music.Explore.Day":       { "query": "medieval fantasy ambient music loop", "min_s": 60, "max_s": 600 },
-    "Music.Explore.Night":     { "query": "dark fantasy ambient music calm", "min_s": 60, "max_s": 600 }
+    "Footstep.Mud": {
+      "query": "footstep mud",
+      "max_s": 2
+    },
+    "Footstep.Gravel": {
+      "query": "footstep gravel",
+      "max_s": 2
+    },
+    "Footstep.Rock": {
+      "query": "footstep rock stone",
+      "max_s": 2
+    },
+    "Footstep.Water": {
+      "query": "footstep water wading splash",
+      "max_s": 3
+    },
+    "Movement.Jump": {
+      "query": "cloth movement jump foley",
+      "max_s": 2
+    },
+    "Ambience.Forest.Day": {
+      "query": "forest ambience birds day",
+      "min_s": 60,
+      "max_s": 400
+    },
+    "Ambience.Forest.Night": {
+      "query": "forest night crickets ambience",
+      "min_s": 60,
+      "max_s": 400
+    },
+    "Ambience.Meadow.Day": {
+      "query": "meadow field ambience summer insects",
+      "min_s": 60,
+      "max_s": 400
+    },
+    "Ambience.Meadow.Night": {
+      "query": "night field crickets ambience",
+      "min_s": 60,
+      "max_s": 400
+    },
+    "Ambience.Interior": {
+      "query": "room tone old house wood creak",
+      "min_s": 30,
+      "max_s": 400
+    },
+    "Water.River.Loop": {
+      "query": "river stream flowing",
+      "min_s": 20,
+      "max_s": 300
+    },
+    "Water.Shore.Loop": {
+      "query": "lake water lapping shore",
+      "min_s": 20,
+      "max_s": 300
+    },
+    "Fire.Hearth.Loop": {
+      "query": "fireplace crackling fire",
+      "min_s": 20,
+      "max_s": 300
+    },
+    "Alchemy.Cauldron.Loop": {
+      "query": "boiling bubbling pot thick",
+      "min_s": 10,
+      "max_s": 200
+    },
+    "Wildlife.Birdsong": {
+      "query": "bird song single call",
+      "max_s": 8
+    },
+    "Wildlife.Owl": {
+      "query": "owl hoot",
+      "max_s": 10
+    },
+    "Foliage.Rustle": {
+      "query": "leaves rustle bush",
+      "max_s": 5
+    },
+    "Build.Settle.Stone": {
+      "query": "stone block drop heavy thud",
+      "max_s": 4
+    },
+    "Weather.Wind.Light": {
+      "query": "light wind breeze trees",
+      "min_s": 30,
+      "max_s": 400
+    },
+    "Weather.Wind.Strong": {
+      "query": "strong wind mountain howling",
+      "min_s": 30,
+      "max_s": 400
+    },
+    "Spell.Terraform.Cast": {
+      "query": "rock rumble crack start",
+      "max_s": 4
+    },
+    "Spell.Terraform.Loop": {
+      "query": "rocks grinding stone scrape",
+      "min_s": 4,
+      "max_s": 60
+    },
+    "Spell.Terraform.Rumble": {
+      "query": "earthquake rumble low",
+      "min_s": 6,
+      "max_s": 120
+    },
+    "Spell.Terraform.Release": {
+      "query": "rocks falling debris pebbles",
+      "max_s": 6
+    },
+    "Spell.Growth.Cast": {
+      "query": "magic nature whoosh soft",
+      "max_s": 4
+    },
+    "Spell.Growth.Loop": {
+      "query": "wood creaking stretching",
+      "min_s": 4,
+      "max_s": 60
+    },
+    "Spell.Growth.Release": {
+      "query": "leaves settle rustle short",
+      "max_s": 4
+    },
+    "Spell.Growth.Clear": {
+      "query": "dry leaves crunch crackle",
+      "max_s": 5
+    },
+    "Spell.Conjure.Place": {
+      "query": "magic appear whoosh",
+      "max_s": 3
+    },
+    "Spell.Conjure.Dismiss": {
+      "query": "magic disappear reverse",
+      "max_s": 3
+    },
+    "Spell.Levitate.Grab": {
+      "query": "whoosh rising air",
+      "max_s": 3
+    },
+    "Spell.Levitate.Loop": {
+      "query": "air hum wind tunnel soft",
+      "min_s": 4,
+      "max_s": 60
+    },
+    "Spell.Levitate.Release": {
+      "query": "whoosh falling air",
+      "max_s": 3
+    },
+    "Spell.Summon.Cast": {
+      "query": "magic spell charge deep",
+      "max_s": 5
+    },
+    "Spell.Summon.Impact": {
+      "query": "heavy impact boom wood stone",
+      "max_s": 6
+    },
+    "Spell.Summon.Echo": {
+      "query": "distant explosion echo mountains",
+      "max_s": 10
+    },
+    "Spell.Blink.Depart": {
+      "query": "teleport whoosh in",
+      "max_s": 3
+    },
+    "Spell.Blink.Arrive": {
+      "query": "teleport whoosh out",
+      "max_s": 3
+    },
+    "Spell.Fizzle": {
+      "query": "fizzle sputter extinguish",
+      "max_s": 3
+    },
+    "Puzzle.Mechanism": {
+      "query": "stone grind mechanism",
+      "max_s": 4
+    },
+    "Puzzle.Activate": {
+      "query": "magic chime shimmer",
+      "max_s": 4
+    },
+    "Puzzle.Fail": {
+      "query": "magic fail dissipate",
+      "max_s": 4
+    },
+    "Puzzle.Solve": {
+      "query": "stone door open rumble",
+      "max_s": 8
+    },
+    "Music.Explore.Day": {
+      "query": "medieval fantasy ambient music loop",
+      "min_s": 60,
+      "max_s": 600
+    },
+    "Music.Explore.Night": {
+      "query": "dark fantasy ambient music calm",
+      "min_s": 60,
+      "max_s": 600
+    }
   },
   "manual": [
-    { "need": "Animated human wizard body", "status": "manual", "why": "Needs an Epic account or the editor; cannot be downloaded by script.",
+    {
+      "need": "Animated human wizard body",
+      "status": "manual",
+      "why": "Needs an Epic account or the editor; cannot be downloaded by script.",
       "option": "Unreal 'Third Person' content pack (free, ships with the engine)",
-      "steps": "In the editor: Content Browser > Add > Add Feature or Content Pack > Third Person > Add to Project. The game detects the mannequin and its animations on the next Play; no other setup." },
-    { "need": "Realistic wizard face, body, robes", "status": "manual", "why": "MetaHuman and Fab assets are licensed per Epic account and must be added through the Epic launcher or Fab.",
+      "steps": "In the editor: Content Browser > Add > Add Feature or Content Pack > Third Person > Add to Project. The game detects the mannequin and its animations on the next Play; no other setup."
+    },
+    {
+      "need": "Realistic wizard face, body, robes",
+      "status": "manual",
+      "why": "MetaHuman and Fab assets are licensed per Epic account and must be added through the Epic launcher or Fab.",
       "option": "MetaHuman (free with Unreal Engine) plus a robe or cloak from Fab",
-      "link": "https://www.unrealengine.com/metahuman", "link2": "https://www.fab.com/search?q=wizard%20robe&is_free=1",
-      "steps": "Create a MetaHuman, add it to the project, then tell me its folder name and I will switch the wizard to it." },
-    { "need": "Fire, smoke and spell particle effects", "status": "manual", "why": "Niagara effects cannot be authored from code or Python; they are built in the editor or come from a pack.",
+      "link": "https://www.unrealengine.com/metahuman",
+      "link2": "https://www.fab.com/search?q=wizard%20robe&is_free=1",
+      "steps": "Create a MetaHuman, add it to the project, then tell me its folder name and I will switch the wizard to it."
+    },
+    {
+      "need": "Fire, smoke and spell particle effects",
+      "status": "manual",
+      "why": "Niagara effects cannot be authored from code or Python; they are built in the editor or come from a pack.",
       "option": "A free Niagara VFX pack from Fab",
       "link": "https://www.fab.com/search?q=niagara%20fire%20magic&is_free=1",
-      "steps": "Add a pack to the project and tell me its folder; I will attach its effects to hearths, lanterns and spells." },
-    { "need": "Flowing rivers, waterfalls, shoreline foam", "status": "manual", "why": "Unreal's Water plugin works on Landscape actors placed in the editor; the prototype terrain is generated at runtime.",
+      "steps": "Add a pack to the project and tell me its folder; I will attach its effects to hearths, lanterns and spells."
+    },
+    {
+      "need": "Flowing rivers, waterfalls, shoreline foam",
+      "status": "manual",
+      "why": "Unreal's Water plugin works on Landscape actors placed in the editor; the prototype terrain is generated at runtime.",
       "option": "Unreal Water plugin (ships with the engine) once the world moves to a Landscape",
-      "steps": "No action yet. The generated water material is improved in the meantime." },
-    { "need": "Sculpted medieval cottage and castle meshes", "status": "manual", "why": "No CC0 modular medieval kit of AAA quality is available by API; good kits are on Fab under per-account licences.",
+      "steps": "No action yet. The generated water material is improved in the meantime."
+    },
+    {
+      "need": "Sculpted medieval cottage and castle meshes",
+      "status": "manual",
+      "why": "No CC0 modular medieval kit of AAA quality is available by API; good kits are on Fab under per-account licences.",
       "option": "A modular medieval building kit from Fab",
       "link": "https://www.fab.com/search?q=modular%20medieval%20village&is_free=1",
-      "steps": "Until then the building pieces use scanned plaster, timber, stone and slate materials from Poly Haven on generated geometry." },
-    { "need": "More scanned terrain and vegetation", "status": "optional", "why": "Megascans is distributed through Fab and needs an Epic account.",
+      "steps": "Until then the building pieces use scanned plaster, timber, stone and slate materials from Poly Haven on generated geometry."
+    },
+    {
+      "need": "More scanned terrain and vegetation",
+      "status": "optional",
+      "why": "Megascans is distributed through Fab and needs an Epic account.",
       "option": "Quixel Megascans on Fab",
       "link": "https://www.fab.com/sellers/Quixel",
-      "steps": "Check each listing's price and licence; drop tree or rock meshes into Content/ArcaneRealms/Nature/<Slot>/ and the game uses them." }
+      "steps": "Check each listing's price and licence; drop tree or rock meshes into Content/ArcaneRealms/Nature/<Slot>/ and the game uses them."
+    }
   ]
 }

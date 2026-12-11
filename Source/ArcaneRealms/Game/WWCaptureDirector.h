@@ -46,7 +46,10 @@ private:
 		int32 Panel = 0;       // textiles set: a craft panel (EWWPanel) opened before the picture, drawn with the HUD
 		FName Station;         // ... at the nearest build piece of this kind (the wizard is put in front of it)
 		int32 PanelRow = -1;
+		int32 DesignPattern = -1;  // a sewing design to show on the body (with DesignFabric from the sample cloth)
+		int32 DesignFabric = 0;
 		bool bUI = false;
+		FName Site;            // town set: Eye and Target are in this village structure's own frame (front -Y)
 	};
 
 	/** One scripted cast in the play-through: a spell held at a point for a while. */

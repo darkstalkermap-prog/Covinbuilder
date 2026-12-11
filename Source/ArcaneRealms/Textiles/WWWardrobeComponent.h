@@ -79,6 +79,9 @@ public:
 	/** For the picture-taking run: choose a line, and fill the bags with some yarn and cloth to work with. */
 	void SetSelectedRow(int32 InRow) { Row = InRow; PreviewChanged(); }
 	void GiveSampleMaterials();
+	/** For the picture-taking run: makes a garment of this pattern in the given sample cloth, with trim and an embroidered
+	 *  band, and wears it alone over the shirt (robe, cloak and hat taken off). */
+	void CaptureWearDesign(int32 Pattern, int32 Fabric, int32 Trim, int32 Motif, int32 Placement, int32 Thread);
 	/** Cloth to draw as a woven swatch next to the panel (loom and sewing table). */
 	bool GetClothPreview(WWTextiles::FFabric& Out) const;
 	/** Motif editor: the motif and cursor. */

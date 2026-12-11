@@ -6,6 +6,10 @@ public class ArcaneRealms : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// Each source file compiles on its own. In a unity build the files' private helpers
+		// (several files have their own ToF / Env / Forest) clash once they are merged.
+		bUseUnity = false;
+
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",

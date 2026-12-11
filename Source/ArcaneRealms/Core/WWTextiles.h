@@ -638,7 +638,7 @@ namespace WWTextiles
 
 	enum EPattern : int32_t
 	{
-		CeremonialRobe, TravelRobe, PointedHat, WideBrimHat, Cloak, Tunic, Trousers, Dress, Waistcoat, Boots, Belt, Satchel, Gloves, Shawl, Undershirt, PatternCount
+		CeremonialRobe, TravelRobe, PointedHat, WideBrimHat, Cloak, Tunic, Trousers, Dress, Waistcoat, Boots, Belt, Satchel, Gloves, Shawl, Undershirt, ElvenGown, PatternCount
 	};
 
 	struct FPatternDef
@@ -708,6 +708,10 @@ namespace WWTextiles
 			{ { "Length", "Length", 0.5f, 0.6f }, { "Wrapped", "Wrapped", 0.5f, 0.f }, {}, {}, {}, {} }, "Textile.Pattern.Shawl", false, false },
 		{ "Undershirt", "Linen undershirt", SlotUnder, "Undershirt", 1.6f, Measure | Cut | Seams | Hem | Sleeves, 5.f,
 			{ { "Sleeve length", "SleeveLength", 0.9f, 0.3f }, {}, {}, {}, {}, {} }, "Textile.Pattern.Undershirt", false, true },
+		{ "ElvenGown", "Elven gown", SlotBody, "ElvenGown", 5.0f, Measure | Draft | Cut | Seams | Hem | Sleeves | Gather, 18.f,
+			{ { "Length", "Length", 1.0f, 1.0f }, { "Sleeve length", "SleeveLength", 1.0f, 0.4f }, { "Trailing sleeves", "Trail", 0.7f, 0.8f },
+			  { "Sleeve width", "SleeveWidth", 0.4f, 0.5f }, { "Fullness", "Fullness", 0.5f, 1.5f }, {} },
+			"Textile.Pattern.ElvenGown", false, false },
 	};
 
 	inline int32_t FindPattern(const char* Id)

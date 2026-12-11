@@ -11,24 +11,35 @@ namespace WWBuildSlot
 	enum Type : int32 { Primary = 0, Secondary = 1, Accent = 2, Count = 3 };
 }
 
-/** A convex prism: a convex polygon in the piece's YZ plane, extruded along X. */
+/**
+ * A convex prism: a convex polygon in the part's local YZ plane, extruded along local X.
+ * The far (+X) end may be scaled (EndScale < 1 makes a frustum or, near 0, a cone), and the
+ * whole part may be turned about its centre, so round towers, roofs and leaning walls use the
+ * same data.
+ */
 struct FWWPartDef
 {
 	FVector Center = FVector::ZeroVector;
 	float LengthX = 100.f;
 	TArray<FVector2D> Profile;
 	int32 Slot = WWBuildSlot::Primary;
+	FRotator Rotation = FRotator::ZeroRotator;
+	float EndScale = 1.f;
 
 	/** The 2*N corner points in piece space. */
 	void GetCorners(TArray<FVector>& Out) const
 	{
 		Out.Reset(Profile.Num() * 2);
+		const bool bTurned = !Rotation.IsNearlyZero();
+		const FQuat Q = Rotation.Quaternion();
 		for (int32 Side = 0; Side < 2; ++Side)
 		{
-			const float X = Center.X + (Side == 0 ? -0.5f : 0.5f) * LengthX;
+			const float X = (Side == 0 ? -0.5f : 0.5f) * LengthX;
+			const float S = Side == 0 ? 1.f : EndScale;
 			for (const FVector2D& P : Profile)
 			{
-				Out.Add(FVector(X, Center.Y + P.X, Center.Z + P.Y));
+				const FVector Local(X, P.X * S, P.Y * S);
+				Out.Add(Center + (bTurned ? Q.RotateVector(Local) : Local));
 			}
 		}
 	}
@@ -67,6 +78,51 @@ struct FWWPieceDef
 		Parts.Add(MoveTemp(Part));
 		return *this;
 	}
+
+	/** A box turned about its own centre (yaw, pitch, roll in degrees). */
+	FWWPieceDef& TurnedBox(const FVector& Center, const FVector& Size, const FRotator& Rotation, int32 Slot = WWBuildSlot::Primary)
+	{
+		Box(Center, Size, Slot);
+		Parts.Last().Rotation = Rotation;
+		return *this;
+	}
+
+	/**
+	 * An upright round column (Sides-gon) standing on Base, Height tall. TopScale < 1 narrows it to a
+	 * frustum; near 0 it is a cone. Tilt leans it from its base (pitch / roll in degrees).
+	 */
+	FWWPieceDef& Column(const FVector& Base, float Radius, float Height, int32 Sides, int32 Slot = WWBuildSlot::Primary,
+		float TopScale = 1.f, float Twist = 0.f, const FRotator& Tilt = FRotator::ZeroRotator)
+	{
+		FWWPartDef Part;
+		const FQuat TiltQ = Tilt.Quaternion();
+		Part.Center = Base + TiltQ.RotateVector(FVector(0.f, 0.f, Height * 0.5f));
+		Part.LengthX = Height;
+		Part.Slot = Slot;
+		Part.EndScale = TopScale;
+		// Local X runs up; the polygon lies in the horizontal plane.
+		Part.Rotation = (TiltQ * FRotator(90.f, 0.f, 0.f).Quaternion()).Rotator();
+		for (int32 I = 0; I < Sides; ++I)
+		{
+			const float A = (2.f * PI * I) / Sides + FMath::DegreesToRadians(Twist);
+			Part.Profile.Add(FVector2D(Radius * FMath::Cos(A), Radius * FMath::Sin(A)));
+		}
+		Parts.Add(MoveTemp(Part));
+		return *this;
+	}
+
+	/** Turns every part made so far (from index First on) about the piece origin: leans walls, twists towers. */
+	FWWPieceDef& TurnAll(const FRotator& Rotation, const FVector& Pivot = FVector::ZeroVector, int32 First = 0)
+	{
+		const FQuat Q = Rotation.Quaternion();
+		for (int32 I = First; I < Parts.Num(); ++I)
+		{
+			FWWPartDef& Part = Parts[I];
+			Part.Center = Pivot + Q.RotateVector(Part.Center - Pivot);
+			Part.Rotation = (Q * Part.Rotation.Quaternion()).Rotator();
+		}
+		return *this;
+	}
 };
 
 /** One piece of a pre-designed structure, relative to the structure origin. */
@@ -75,6 +131,8 @@ struct FWWStructureEntry
 	FName PieceId;
 	FVector Location = FVector::ZeroVector;
 	float Yaw = 0.f;
+	/** Paint for the primary slot (plaster in a lane comes in many colours); alpha 0 keeps the piece's own. */
+	FLinearColor Paint = FLinearColor(0.f, 0.f, 0.f, 0.f);
 };
 
 /** A complete structure that can be summoned in one cast and then edited piece by piece. */
@@ -92,6 +150,13 @@ struct FWWStructureDef
 		Entry.Location = Location;
 		Entry.Yaw = Yaw;
 		Entries.Add(Entry);
+		return *this;
+	}
+
+	FWWStructureDef& AddPainted(const TCHAR* PieceId, const FVector& Location, float Yaw, const FLinearColor& Paint)
+	{
+		Add(PieceId, Location, Yaw);
+		Entries.Last().Paint = FLinearColor(Paint.R, Paint.G, Paint.B, 1.f);
 		return *this;
 	}
 };

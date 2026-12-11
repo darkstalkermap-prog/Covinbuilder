@@ -381,6 +381,27 @@ void UWWWardrobeComponent::ResetDesign(int32 Pattern)
 	Design.Name = GPatterns[Design.Pattern].Name;
 }
 
+void UWWWardrobeComponent::CaptureWearDesign(int32 Pattern, int32 Fabric, int32 Trim, int32 Motif, int32 Placement, int32 Thread)
+{
+	ResetDesign(Pattern);
+	Design.Trim = FMath::Clamp(Trim, 0, 3);
+	SewFabric = Inv.Fabrics.empty() ? 0 : Fabric % static_cast<int32>(Inv.Fabrics.size());
+	SewLining = -1;
+	TrimColour = 0;
+	EmMotif = Motif;
+	EmPlacement = Placement;
+	EmThread = Thread;
+	FGarment G = DesignPreview();
+	G.Quality = 0.9f;
+	Inv.Garments.push_back(G);
+	for (const int32 Off : { static_cast<int32>(SlotOuter), static_cast<int32>(SlotCloak), static_cast<int32>(SlotHead), static_cast<int32>(SlotWaist) })
+	{
+		Worn[Off] = -1;
+	}
+	Worn[GPatterns[G.Pattern].Slot] = static_cast<int32>(Inv.Garments.size()) - 1;
+	RefreshBody();
+}
+
 FGarment UWWWardrobeComponent::DesignPreview() const
 {
 	FGarment G = Design;
@@ -519,7 +540,7 @@ void UWWWardrobeComponent::Lessons(TArray<FString>& Ids, TArray<int32>& Prices) 
 		{ TEXT("Textile.Sew.Collar"), 300 }, { TEXT("Textile.Sew.Fasteners"), 300 }, { TEXT("Textile.Sew.Pleats"), 400 }, { TEXT("Textile.Sew.Gather"), 300 },
 		{ TEXT("Textile.Sew.Blocking"), 500 }, { TEXT("Textile.Sew.Leather"), 500 }, { TEXT("Textile.Pattern.TravelRobe"), 600 },
 		{ TEXT("Textile.Pattern.CeremonialRobe"), 900 }, { TEXT("Textile.Pattern.PointedHat"), 500 }, { TEXT("Textile.Pattern.WideBrimHat"), 500 },
-		{ TEXT("Textile.Pattern.Cloak"), 600 }, { TEXT("Textile.Pattern.Dress"), 800 }, { TEXT("Textile.Pattern.Waistcoat"), 600 },
+		{ TEXT("Textile.Pattern.Cloak"), 600 }, { TEXT("Textile.Pattern.Dress"), 800 }, { TEXT("Textile.Pattern.ElvenGown"), 1400 }, { TEXT("Textile.Pattern.Waistcoat"), 600 },
 		{ TEXT("Textile.Embroidery"), 600 }, { TEXT("Textile.Design"), 500 }, { TEXT("Textile.Trade"), 300 }, { TEXT("Textile.Boutique"), 1000 },
 		{ TEXT("Textile.Enchant.Waterproof"), 1500 }, { TEXT("Textile.Enchant.SelfCleaning"), 1500 }, { TEXT("Textile.Enchant.MoonGlow"), 2000 },
 	};

@@ -37,6 +37,8 @@ public:
 	AWWTerrain* GetTerrain() const { return Terrain; }
 	AWWVegetationManager* GetVegetation() const { return Vegetation; }
 	AWWEnvironment* GetEnvironment() const { return Environment; }
+	class AWWKarst* GetKarst() const { return Karst; }
+	class AWWGlowGrove* GetGlow() const { return Glow; }
 	AWWAudioDirector* GetAudio() const { return Audio; }
 	AWWPuzzleManager* GetPuzzles() const { return Puzzles; }
 	AWWTextileWorld* GetTextiles() const { return Textiles; }
@@ -52,6 +54,10 @@ public:
 
 	/** Levels the ground, clears vegetation and places every piece of a structure. */
 	void SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw);
+
+	/** Where the village plan put each of its structures (empty in a world loaded from a save). */
+	struct FVillageSite { FName Id; FVector Location; float Yaw; };
+	const TArray<FVillageSite>& GetVillageSites() const { return VillageSites; }
 
 	/** Shows a short notice on the HUD. */
 	void ShowMessage(const FString& Text, float Duration = 4.f);
@@ -71,12 +77,19 @@ private:
 	void DestroyAllPieces();
 	/** Builds the clothier's shop at its place in the meadow. */
 	void SummonClothier();
+	/** Finds level, dry ground near the clothier for each village structure and builds it there. */
+	void SummonVillage();
+	/** Places the karst pillars clear of the start, the shop, the village and everything built. */
+	void GenerateKarst(int32 Seed);
+	TArray<FVillageSite> VillageSites;
 	FTransform GetDefaultStartTransform() const;
 	UWWSaveGame* ReadSaveSlot() const;
 
 	UPROPERTY() TObjectPtr<AWWTerrain> Terrain;
 	UPROPERTY() TObjectPtr<AWWVegetationManager> Vegetation;
 	UPROPERTY() TObjectPtr<AWWMist> Mist;
+	UPROPERTY() TObjectPtr<class AWWGlowGrove> Glow;
+	UPROPERTY() TObjectPtr<class AWWKarst> Karst;
 	UPROPERTY() TObjectPtr<AWWEnvironment> Environment;
 	UPROPERTY() TObjectPtr<AWWAudioDirector> Audio;
 	UPROPERTY() TObjectPtr<AWWPuzzleManager> Puzzles;

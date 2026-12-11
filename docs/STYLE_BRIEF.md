@@ -30,10 +30,13 @@ A lived-in, handmade fairy-tale world. Nothing is square: roofs sag, walls lean,
 ## In the game now
 - A clothier's shop (Tamsin Weft's) built from the game's own building pieces: a timber frame, a shingle roof, a hanging sign, a lantern by the door, a cloth line outside, dress forms, a bolt shelf, a loom, a spinning wheel, a sewing table and dye vats.
 - A realistic human (MakeHuman CC0 base) with face, body, age, skin, eye, hair and beard choices. Eleven garments: robe, hooded travelling robe, dress, tunic, trousers, boots, belt, waistcoat, cloak, pointed hat and wide-brimmed hat. Each takes any cloth, colour, weave or motif, and fits the body sliders.
+- **Village kit** (building pieces, all also placeable by hand): straight and leaning timber-frame walls with braces, small-paned and bow windows, doors and shop fronts, jettied upper floors, steep gables and roofs in slate or thatch, crooked chimneys, wall lanterns, cobbled lane slabs, market stalls, barrels and drying lines. New worlds grow a small village on open ground near the clothier: a **crooked lane** of ten leaning, jettied houses in plaster colours (cream, ochre, rose, sage, sky, chalk) with signs, lanterns and two stalls; a **crooked wizard tower** (five storeys, each turned and leaning a little further, conical roof, a glowing star on top); a **mushroom cottage** with a spotted cap; a **witch's hollow tree** with a leafy crown; and a **thatched cottage**. Older saves get the village too, clear of anything already built.
+- **Elven gown** (pattern "Elven gown", taught at the clothier's): fitted bodice with a scooped neck, a seam under the bust, a skirt that falls straight from it to the floor, and sleeves that open below the elbow into long hanging points. Measurements: length, sleeve length, trailing sleeves, sleeve width, fullness. The cloth material has a new **seam channel**: trim runs along the gown's under-bust seam as well as its edges, and embroidery placed as a "band" goes on that seam.
+- **Glowing undergrowth:** clusters of blue mushrooms and green glow-bulbs at the feet of trees, ferns and fallen wood, only where the forest is thick. Faint by day, lit at night, with a low blue mist gathering between the trees where they grow thickest.
+- **Karst pillars:** a cluster of up to fourteen fluted limestone stacks standing in the wettest low ground or lake of each world, with pines and bushes on their flat tops. They are solid, kept in the save, and the lake mist already gathers round them.
 
-## Still to come (in order)
-1. Lean, jettied upper storeys and bow windows as building pieces, so whole crooked lanes can be built.
-2. Elven gown cut: fitted bodice and trailing sleeves, plus a border/trim channel on the cloth material.
-3. Glowing undergrowth and mist for forests at night.
-4. Thatch and mushroom-cap roof pieces.
-5. A wizard-tower kit and karst pillars in the terrain generator.
+## Weak points and next steps
+1. The tree house's crown and the mushroom cap are built from flat-sided blocks: they read as toys next to the scanned surfaces. A smoother, generated mesh for each would help.
+2. The glowing undergrowth is small and sparse: from a distance it shows as a few blue specks. Glowing ferns, or small lights in the densest groves, would carry it further.
+3. No waterfalls from the karst pillars yet, and no rope bridges or water villages.
+4. Night mist in the forest shows only faintly in pictures.

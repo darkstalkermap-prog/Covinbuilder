@@ -1,20 +1,14 @@
 // Arcane Realms: The Worldweaver
 #include "Building/WWBuildCatalog.h"
 
+#include "Building/WWBuildColors.h"
 #include "Building/WWBuildPiece.h"
+#include "Building/WWTownPieces.h"
 #include "Engine/World.h"
 
 namespace
 {
-	// Shared colours.
-	const FLinearColor Plaster(0.62f, 0.57f, 0.47f);
-	const FLinearColor Timber(0.075f, 0.048f, 0.028f);
-	const FLinearColor Oak(0.22f, 0.13f, 0.06f);
-	const FLinearColor Stone(0.26f, 0.25f, 0.23f);
-	const FLinearColor Slate(0.085f, 0.095f, 0.11f);
-	const FLinearColor Glass(0.25f, 0.42f, 0.50f);
-	const FLinearColor Iron(0.03f, 0.03f, 0.035f);
-	const FLinearColor Linen(0.70f, 0.66f, 0.56f);
+	using namespace WWBuildColors;
 
 	// Module dimensions (cm).
 	const float WallLength = 300.f;
@@ -454,6 +448,7 @@ namespace
 			Out.Add(D);
 		}
 
+		WWTown::AddPieces(Out);
 		return Out;
 	}
 
@@ -598,6 +593,7 @@ namespace
 		}
 		Out.Add(S);
 
+		WWTown::AddStructures(Out);
 		return Out;
 	}
 }
@@ -622,7 +618,8 @@ const FWWPieceDef* FWWBuildCatalog::Find(FName Id)
 
 EWWSurface FWWBuildCatalog::SurfaceOf(FName Id)
 {
-	static const FName StoneIds[] = { TEXT("Foundation"), TEXT("Chimney"), TEXT("Fireplace"), TEXT("StoneWall"), TEXT("Pillar"), TEXT("PortalArch") };
+	static const FName StoneIds[] = { TEXT("Foundation"), TEXT("Chimney"), TEXT("Fireplace"), TEXT("StoneWall"), TEXT("Pillar"), TEXT("PortalArch"),
+		TEXT("CobbleLane"), TEXT("TowerBase"), TEXT("TowerStorey"), TEXT("TowerStoreyLit") };
 	for (const FName& StoneId : StoneIds)
 	{
 		if (Id == StoneId)
@@ -647,6 +644,10 @@ const TCHAR* FWWBuildCatalog::SurfaceNameOf(const FLinearColor& Color)
 	if (Color.Equals(Stone))   { return TEXT("Stone"); }
 	if (Color.Equals(Slate))   { return TEXT("Slate"); }
 	if (Color.Equals(Iron))    { return TEXT("Iron"); }
+	if (Color.Equals(Thatch))  { return TEXT("Thatch"); }
+	if (Color.Equals(Cobble))  { return TEXT("Cobble"); }
+	if (Color.Equals(Bark))    { return TEXT("Bark"); }
+	if (Color.Equals(MossyStone)) { return TEXT("MossyStone"); }
 	return nullptr;
 }
 
@@ -680,6 +681,15 @@ void FWWBuildCatalog::SpawnStructure(UWorld* World, const FWWStructureDef& Struc
 	for (const FWWStructureEntry& Entry : Structure.Entries)
 	{
 		const FTransform Local(FRotator(0.f, Entry.Yaw, 0.f), Entry.Location);
-		SpawnPiece(World, Entry.PieceId, Local * Origin);
+		AWWBuildPiece* Piece = SpawnPiece(World, Entry.PieceId, Local * Origin);
+		if (Piece && Entry.Paint.A > 0.f)
+		{
+			TArray<FLinearColor> Colors = Piece->GetColors();
+			if (Colors.Num() > 0)
+			{
+				Colors[0] = FLinearColor(Entry.Paint.R, Entry.Paint.G, Entry.Paint.B, 1.f);
+				Piece->SetColors(Colors);
+			}
+		}
 	}
 }

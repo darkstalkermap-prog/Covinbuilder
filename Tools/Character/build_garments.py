@@ -176,7 +176,7 @@ class Garment(object):
         self.d = {k: [] for k in BODY_MORPHS}
         self.gm = {}                     # garment morph -> list of delta arrays (filled per block)
         self.faces = []
-        self.tags = {"hem": set(), "cuff": set(), "collar": set(), "front": set()}
+        self.tags = {"hem": set(), "cuff": set(), "collar": set(), "front": set(), "seam": set()}
         self.n = 0
 
     def add(self, co, w, d=None, frame="trunk", gm=None):
@@ -367,8 +367,9 @@ def weights_trunk_skirt(p, x_side_share=0.32):
     return w
 
 
-def skirt(g, top_loop, hem_z0, hem_z1, fullness0, fullness1, ease, rings=22, folds=11, fold_amp=0.012, gm_names=("Length", "Fullness")):
-    """A skirt from a loop round the waist or hips down to the hem. Morphs: Length (hem_z0 -> hem_z1), Fullness."""
+def skirt(g, top_loop, hem_z0, hem_z1, fullness0, fullness1, ease, rings=22, folds=11, fold_amp=0.012, gm_names=("Length", "Fullness"), drape=False):
+    """A skirt from a loop round the waist or hips down to the hem. Morphs: Length (hem_z0 -> hem_z1), Fullness.
+    drape: the cloth falls from the widest point above it (hips, bust) instead of following the legs in."""
     co, w, d, gm = g.arrays()
     L = sort_loop_by_angle(list(top_loop), co)
     P0 = co[L]
@@ -384,13 +385,17 @@ def skirt(g, top_loop, hem_z0, hem_z1, fullness0, fullness1, ease, rings=22, fol
 
     def shape(hz, full):
         R = np.zeros((rings, len(L), 3))
+        widest = np.zeros(len(L))
         for r in range(rings):
             t = r / (rings - 1)
             for j in range(len(L)):
                 z = z0[j] + (hz - z0[j]) * t
                 a = ang[j]
                 r0 = np.hypot(P0[j, 0] - CENTER[0], P0[j, 1] - CENTER[1])
-                body = trunk_radius(min(z, z0[j]), a) + ease + 0.025 * smooth(0.0, 0.4, t)
+                body = trunk_radius(min(z, z0[j]), a)
+                if drape:
+                    widest[j] = body = max(body, widest[j])
+                body += ease + 0.025 * smooth(0.0, 0.4, t)
                 flare = (0.02 + 0.24 * full) * t ** 1.25 * (1.0 + 0.25 * math.cos(a) ** 2)
                 fold = (fold_amp * 0.6 + 0.016 * full) * smooth(0.1, 0.8, t) * (0.5 + 0.5 * math.sin(folds * a + 1.3 * math.sin(3 * a))) * (0.75 + 0.25 * math.sin(4 * a + 2.0))
                 rad = max(r0 * (1 - smooth(0, 0.2, t)), body) + flare + fold
@@ -417,8 +422,9 @@ def skirt(g, top_loop, hem_z0, hem_z1, fullness0, fullness1, ease, rings=22, fol
     return grid
 
 
-def sleeve(g, loop, side, end0, end1, bell0, bell1, ease, rings=16, names=("SleeveLength", "SleeveWidth"), fitted_taper=0.74):
-    """Sleeve from the elbow loop toward the wrist. end = share of elbow->wrist; bell = extra width at the end (m)."""
+def sleeve(g, loop, side, end0, end1, bell0, bell1, ease, rings=16, names=("SleeveLength", "SleeveWidth"), fitted_taper=0.74, trail=None):
+    """Sleeve from the elbow loop toward the wrist. end = share of elbow->wrist; bell = extra width at the end (m).
+    trail = (base, morph) metres the underside hangs below the arm at the end (an elven trailing sleeve); morph "Trail"."""
     s = "_l" if side == "l" else "_r"
     E, H = J["lowerarm" + s], J["hand" + s]
     ax = unit(H - E)
@@ -432,7 +438,7 @@ def sleeve(g, loop, side, end0, end1, bell0, bell1, ease, rings=16, names=("Slee
 
     Lc = P0.mean(0)
 
-    def shape(end, bell):
+    def shape(end, bell, tr=0.0):
         R = np.zeros((rings, len(L), 3))
         for r in range(rings):
             t = r / (rings - 1)
@@ -447,15 +453,25 @@ def sleeve(g, loop, side, end0, end1, bell0, bell1, ease, rings=16, names=("Slee
                 fit = rr * (1 + (fitted_taper - 1) * min(sdist / length, 1.0)) + ease * smooth(0, 0.3, t)
                 hang = max(np.dot(dirn, down), -0.3)
                 target = c + dirn * (fit + b * (0.55 + 0.45 * hang)) + down * b * 0.5
+                if tr > 0.0:
+                    # the underside falls straight down in a long point, the upper side stays on the arm
+                    under = max(np.dot(dirn, down), 0.0) ** 2.2
+                    target = target + np.array([0.0, 0.0, -1.0]) * tr * smooth(0.2, 1.0, t) ** 1.7 * under
                 follow = P0[j] + ax * sdist
                 R[r, j] = follow + (target - follow) * smooth(0.0, 0.45, t)
             if r == 0:
                 R[r] = P0
+        if trail:
+            # a straight sleeve on a bent arm: keep the back of the elbow inside the cloth
+            R[1:] = push_out(R[1:].reshape(-1, 3), 0.012).reshape(rings - 1, len(L), 3)
         return R
-    base = shape(end0, bell0)
-    morphs = {names[0]: shape(end1, bell0) - base}
+    tr0 = trail[0] if trail else 0.0
+    base = shape(end0, bell0, tr0)
+    morphs = {names[0]: shape(end1, bell0, tr0) - base}
     if names[1]:
-        morphs[names[1]] = shape(end0, bell1) - base
+        morphs[names[1]] = shape(end0, bell1, tr0) - base
+    if trail:
+        morphs["Trail"] = shape(end0, bell0, trail[1]) - base
     new = base[1:].reshape(-1, 3)
     near, dd = morph_of_nearest(new)
     ww = np.zeros((len(new), NB))
@@ -746,6 +762,30 @@ def tunic(name="Tunic"):
     return g
 
 
+def elven_gown():
+    """Elven gown: a fitted bodice with a scooped neck, a seam under the bust, a skirt that falls from it to the floor,
+    and sleeves close on the upper arm that open into long points hanging below the wrists."""
+    g = Garment("ElvenGown", "Body")
+    ease = 0.005
+    seam_z = 1.23
+    keep = keep_torso_arms(seam_z) & (LEGW < 0.5)
+    # the seam is level with the elbows: cut the body only, the arms end at the elbow cuts
+    cuts = [neck_cut(0.045), elbow_cut("l"), elbow_cut("r"),
+            (np.array([0, 0, seam_z]), np.array([0, 0, -1.0]), (lambda p, l, r: l < 0.3 and r < 0.3))]
+    idx, loops = shell(g, keep, cuts, lambda p, w: ease, trunk_frame)
+    co = g.arrays()[0]
+    seam = find_loop(loops, co, np.array([0, CENTER[1], seam_z]))
+    neck = find_loop(loops, co, np.array([0, 0, 1.49]), exclude=[seam])
+    el_l = find_loop(loops, co, J["lowerarm_l"], exclude=[seam, neck])
+    el_r = find_loop(loops, co, J["lowerarm_r"], exclude=[seam, neck, el_l])
+    skirt(g, seam, 0.42, 0.015, 0.22, 0.8, 0.008, rings=30, folds=15, fold_amp=0.010, drape=True)
+    for side, loop in (("l", el_l), ("r", el_r)):
+        sleeve(g, loop, side, 0.85, 1.2, 0.03, 0.10, 0.016, rings=22, fitted_taper=1.0, trail=(0.12, 0.62))
+    g.tags["collar"] |= set(neck)
+    g.tags["seam"] |= set(seam)
+    return g
+
+
 def trousers():
     g = Garment("Trousers", "Legs")
     keep = SKIN & (LEGW + bsum(W, lambda n: n in ("pelvis", "spine_01")) > 0.5) & (CO[:, 2] < 1.08) & (FOOTW < 0.5) & (ARMW < 0.2)
@@ -822,6 +862,8 @@ def build_all():
         out["TravelRobe"] = robe_like("TravelRobe", "Outer", 0.026, 1.0, (0.55, 0.12), (0.1, 0.7), (0.55, 1.1), (0.03, 0.22), with_hood=True)
     if want("Dress"):
         out["Dress"] = robe_like("Dress", "Body", 0.014, 1.04, (0.55, 0.05), (0.2, 1.0), (0.5, 1.15), (0.0, 0.28))
+    if want("ElvenGown"):
+        out["ElvenGown"] = elven_gown()
     if want("Tunic"):
         out["Tunic"] = tunic()
     if want("Trousers"):
@@ -962,6 +1004,14 @@ def write(g):
         seeds = sorted(g.tags[tag])
         if seeds:
             col[:, ch] = np.clip(distances(co, faces, seeds) / 0.25, 0, 1)
+    # a second UV set carries the distance to an inner seam (the gown's under-bust line); 1 = far from any
+    seamd = np.ones(n)
+    if g.tags["seam"]:
+        seamd = np.clip(distances(co, faces, sorted(g.tags["seam"])) / 0.25, 0, 1)
+    uv2 = mesh.uv_layers.new(name="Seam")
+    for p in mesh.polygons:
+        for l in p.loop_indices:
+            uv2.data[l].uv = (float(seamd[mesh.loops[l].vertex_index]), 0.0)
     attr = mesh.color_attributes.new("Col", "BYTE_COLOR", "POINT")
     for i in range(n):
         attr.data[i].color = tuple(float(x) for x in col[i])
