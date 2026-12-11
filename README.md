@@ -29,8 +29,9 @@ follows from what they understand. See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.
 | Sky | Dynamic sun, moon, atmosphere, volumetric clouds and fog with a running day/night cycle (Lumen) |
 | Shape the Land | Raise, lower, flatten, smooth. Dig below the waterline and it fills: that is how you make lakes and rivers |
 | Verdant Growth | Seed forests, meadows and thickets that grow over time; accelerate or clear them |
-| Conjure | Free-form building from 23 pieces (walls, floors, roofs, stairs, furniture, garden), no world grid, optional local snapping, rotate, resize, recolour, dismiss |
+| Conjure | Free-form building from over 80 pieces (walls, floors, roofs, stairs, furniture, garden, town, doors and mechanisms, decor), picked from a build menu with pictures (Tab), no world grid, optional local snapping, rotate, resize, recolour, dismiss |
 | Levitate | Pick up anything built, carry, rotate, resize, set down |
+| Player-made puzzles | Levers, pressure plates, password lecterns, offering bowls and rune dials tied by the Enchant spell's threads to doors, sinking walls, rising stairs, trapdoors, treasure chests and paired teleport circles; any / all / in-order rules, stay open or close after a time, the other way round; illusory walls; all saved (`docs/PUZZLES.md`) |
 | Summon Structure | Summon a complete furnished cottage or herb garden; the ground levels itself; every piece stays editable |
 | Save / load | Terrain edits, every plant, every piece, time of day and the wizard persist; the world auto-loads on start |
 | Mysteries | Thirteen optional puzzles per world, five kinds: rune vaults (number sequences in an old numeral script), elemental circles, scattered rune blocks moved by levitation, speaking stones with riddles, halls of mirrors. Generated from a seed and checked to be solvable; four difficulties; hints you can turn off; progress saved |
@@ -68,15 +69,15 @@ Python Editor Script Plugin, Editor Scripting Utilities.
 | F | Toggle flight (Space up, Ctrl down, Shift fast) |
 | X | Blink to where you are looking |
 | V | First / third person |
-| 1 to 6 | Select spell: Shape the Land, Verdant Growth, Conjure, Levitate, Summon Structure, Elements |
-| R | Interact with a puzzle part (turn a pillar or mirror, listen to a speaking stone) |
+| 1 to 7 | Select spell: Shape the Land, Verdant Growth, Conjure, Levitate, Summon Structure, Elements, Enchant |
+| R | Interact: a mystery's part (turn a pillar or mirror, listen to a speaking stone); pull a lever, open a door or chest, speak at a lectern, turn a dial, make an offering; with Enchant in hand, the aimed puzzle piece's settings |
 | B | Study what is in front of you (a hearth, water, bare rock, the high air, old carvings) |
 | J | Grimoire, worked with the mouse: chapters, a note under every idea, chapters of your own with text and a drawing; Up / Down choose a chapter; J or Esc closes |
 | K | Learning mode: Natural discovery, Guided, Creative |
 | H / Shift+H | Ask the journal for a hint / turn hints on or off |
 | LMB / RMB | Cast / secondary cast (reverse, clear, dismiss) |
 | Mouse wheel | Brush radius, piece selection, or hold distance |
-| Tab / Shift+Tab | Next / previous spell mode or piece |
+| Tab / Shift+Tab | The build menu (with Conjure or Summon Structure); next / previous mode for other spells |
 | Q E / Z C | Rotate / resize |
 | G | Toggle snapping (Conjure) |
 | MMB | Recolour the aimed piece (Conjure); weave two elements together (Elements) |
@@ -184,11 +185,12 @@ Source/ArcaneRealms/
   Puzzle/     Puzzle actor (five kinds built from parts), puzzle manager (placement, rewards, riddles, hints)
   Game/       Game mode (world bootstrap, save/load), shared types, asset access
   World/      Terrain (chunked, editable), vegetation (instanced, growing), sky and time
-  Building/   Piece and structure catalogue, placed-piece actor with generated mesh and collision
-  Magic/      Spell base class, spellbook (mana, selection), the six starting spells
+  Building/   Piece and structure catalogue, placed-piece actor with generated mesh, collision and moving parts,
+              the mechanism subsystem that runs player-made puzzles
+  Magic/      Spell base class, spellbook (mana, selection), the seven starting spells
   Audio/      Audio director (events, mix, ambience, reverb), footsteps
   Player/     Wizard character, camera, input
-  UI/         HUD
+  UI/         HUD and the mouse screens (grimoire, new world, build menu, enchantment), all made in C++
   Save/       Save-game format
 ```
 
@@ -228,6 +230,9 @@ The rules of the game that do not depend on Unreal are kept in `Source/ArcaneRea
 
 - **Grimoire and starting knowledge**: chapter order and moving, drawing limits, and ticking an idea ticking what it
   rests on (and unticking what rests on it).
+- **Player-made puzzles**: any / all / in-order rules (one out of turn starts again), staying open or closing a set time
+  after being let go, the other way round, lectern words (capitals and spaces aside), the dial's numerals, and
+  threads (no doubles, at most eight, moving and pruning).
 
 These pass. The game itself is checked by scripted playtests in the packaged build (`docs/PLAYTEST.md`).
 
@@ -235,5 +240,6 @@ These pass. The game itself is checked by scripted playtests in the packaged bui
 
 The full plan, including the puzzle and knowledge systems, is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-The first build is done (Unreal Engine 5.8, Visual Studio 2022). Next: a play-through of the existing features
-to find what misbehaves at run time, then Phase 3 (gathering, inventory, crafting).
+Done: the first build (Unreal Engine 5.8, Visual Studio 2022), the play-through of phases 1 to 2b, phase 3
+(gathering, inventory, crafting, the grimoire screen) and the first part of phase 4 (the build menu, doors, decor
+and player-made puzzles). Next: the rest of phase 4.

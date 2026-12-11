@@ -22,7 +22,7 @@ set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
 call "%VCVARS%" >nul
 
 set FAILED=0
-for %%T in (test_core test_puzzles test_knowledge test_economy test_textiles test_items test_grimoire) do (
+for %%T in (test_core test_puzzles test_knowledge test_economy test_textiles test_items test_grimoire test_mechanisms) do (
     cl /nologo /std:c++17 /O2 /EHsc /W4 /WX /wd4100 /wd4127 /D_CRT_SECURE_NO_WARNINGS "%HERE%%%T.cpp" /Fe:"%OUT%\%%T.exe" /Fo:"%OUT%\\" >"%OUT%\%%T.build.txt"
     if errorlevel 1 (
         type "%OUT%\%%T.build.txt"

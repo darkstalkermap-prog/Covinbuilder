@@ -4,6 +4,7 @@
 #include "Building/WWBuildColors.h"
 #include "Building/WWBuildPiece.h"
 #include "Building/WWTownPieces.h"
+#include "Core/WWMechanisms.h"
 #include "Engine/World.h"
 
 namespace
@@ -37,6 +38,291 @@ namespace
 		if (bBottomBeam)
 		{
 			Def.Box(FVector(0.f, 0.f, 10.f), FVector(260.f, 26.f, 20.f), WWBuildSlot::Secondary);
+		}
+	}
+
+	// ------------------------------------------------------- Doors and mechanisms
+	// Player-made puzzles (rules in Core/WWMechanisms.h): triggers tied by the Enchant spell to things that open.
+
+	/** Castle-wall stonework, 300 wide, 300 tall, 50 thick (sinking and illusory walls). */
+	void AddStoneSlab(FWWPieceDef& D, float Z0)
+	{
+		D.Box(FVector(0.f, 0.f, Z0 + 150.f), FVector(300.f, 50.f, 300.f));
+		for (int32 Row = 0; Row < 5; ++Row)
+		{
+			// Mortar lines a few millimetres proud of the face, so the courses read from a distance.
+			D.Box(FVector(0.f, 0.f, Z0 + 60.f * (Row + 1)), FVector(302.f, 52.f, 2.5f), WWBuildSlot::Secondary);
+		}
+	}
+
+	void AddMechanismPieces(TArray<FWWPieceDef>& Out)
+	{
+		using namespace WWMechanisms;
+		const TCHAR* Cat = TEXT("Doors and mechanisms");
+		const FLinearColor Parchment(0.86f, 0.80f, 0.64f);
+		const FLinearColor Violet(0.45f, 0.2f, 1.f);
+		const FLinearColor Azure(0.35f, 0.85f, 1.f);
+		{
+			// Hangs in a Doorway Wall's opening (x -55..55, z 0..220) and swings inward (+Y) on iron straps.
+			FWWPieceDef D = Make(TEXT("PlankDoor"), TEXT("Plank Door"), Cat, Oak, Timber, Iron);
+			D.Opens = Door;
+			D.bFitsDoorway = true;
+			D.Box(FVector(0.f, 0.f, 1.f), FVector(110.f, 24.f, 2.f), WWBuildSlot::Secondary);
+			D.Moving(FVector(-53.f, 0.f, 0.f), FRotator(0.f, 100.f, 0.f), FVector::ZeroVector, 0.9f);
+			for (int32 I = 0; I < 4; ++I)
+			{
+				D.Box(FVector(-39.75f + I * 26.5f, 0.f, 110.f), FVector(26.f, 5.f, 216.f));
+			}
+			D.Box(FVector(0.f, 4.5f, 50.f), FVector(100.f, 4.f, 12.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 4.5f, 175.f), FVector(100.f, 4.f, 12.f), WWBuildSlot::Secondary);
+			for (const float Z : { 45.f, 180.f })
+			{
+				D.Box(FVector(-30.f, -3.f, Z), FVector(46.f, 2.f, 6.f), WWBuildSlot::Accent);
+			}
+			D.Box(FVector(38.f, -4.f, 105.f), FVector(9.f, 3.f, 9.f), WWBuildSlot::Accent);
+			D.Box(FVector(38.f, 4.f, 105.f), FVector(9.f, 3.f, 9.f), WWBuildSlot::Accent);
+			D.Roughness[WWBuildSlot::Accent] = 0.45f;
+			Out.Add(D);
+		}
+		{
+			// A secret door: a full bookshelf in a doorway that swings aside on a hidden hinge.
+			FWWPieceDef D = Make(TEXT("ShelfDoor"), TEXT("Bookshelf Door"), Cat, Oak, FLinearColor(0.30f, 0.06f, 0.05f), FLinearColor(0.06f, 0.12f, 0.28f));
+			D.Opens = Door;
+			D.bFitsDoorway = true;
+			D.Box(FVector(0.f, 0.f, 1.f), FVector(110.f, 24.f, 2.f), WWBuildSlot::Primary);
+			D.Moving(FVector(-54.f, 13.f, 0.f), FRotator(0.f, 90.f, 0.f), FVector::ZeroVector, 1.6f);
+			D.Box(FVector(-51.f, 0.f, 109.f), FVector(4.f, 26.f, 218.f));
+			D.Box(FVector(51.f, 0.f, 109.f), FVector(4.f, 26.f, 218.f));
+			D.Box(FVector(0.f, 11.f, 109.f), FVector(98.f, 4.f, 218.f));
+			for (int32 Shelf = 0; Shelf < 5; ++Shelf)
+			{
+				const float Z = 4.f + Shelf * 53.f;
+				D.Box(FVector(0.f, 0.f, Z), FVector(98.f, 26.f, 4.f));
+				if (Shelf < 4)
+				{
+					D.Box(FVector(-24.f, -1.f, Z + 20.f), FVector(44.f, 18.f, 36.f), WWBuildSlot::Secondary);
+					D.Box(FVector(24.f, -1.f, Z + 17.f), FVector(44.f, 17.f, 30.f), WWBuildSlot::Accent);
+				}
+			}
+			D.Roughness[WWBuildSlot::Accent] = 0.7f;
+			Out.Add(D);
+		}
+		{
+			// A hatch in a floor. It falls open downward: over a pit, a trap.
+			FWWPieceDef D = Make(TEXT("Trapdoor"), TEXT("Trapdoor"), Cat, Oak, Timber, Iron);
+			D.Opens = Trapdoor;
+			D.Box(FVector(0.f, 60.f, 3.f), FVector(130.f, 10.f, 6.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, -60.f, 3.f), FVector(130.f, 10.f, 6.f), WWBuildSlot::Secondary);
+			D.Box(FVector(60.f, 0.f, 3.f), FVector(10.f, 110.f, 6.f), WWBuildSlot::Secondary);
+			D.Box(FVector(-60.f, 0.f, 3.f), FVector(10.f, 110.f, 6.f), WWBuildSlot::Secondary);
+			D.Moving(FVector(-55.f, 0.f, 6.f), FRotator(-95.f, 0.f, 0.f), FVector::ZeroVector, 0.35f);
+			for (int32 I = 0; I < 4; ++I)
+			{
+				D.Box(FVector(0.f, -41.25f + I * 27.5f, 3.f), FVector(108.f, 27.f, 5.f));
+			}
+			D.Box(FVector(-20.f, 0.f, 6.f), FVector(6.f, 100.f, 2.f), WWBuildSlot::Accent);
+			D.Box(FVector(30.f, 0.f, 6.f), FVector(6.f, 100.f, 2.f), WWBuildSlot::Accent);
+			Out.Add(D);
+		}
+		{
+			// A stretch of stonework that sinks into the ground: a secret passage.
+			FWWPieceDef D = Make(TEXT("SinkingWall"), TEXT("Sinking Stone Wall"), Cat, Stone, Cobble, Glass);
+			D.Opens = Wall;
+			D.Box(FVector(0.f, 0.f, 1.f), FVector(304.f, 56.f, 2.f), WWBuildSlot::Secondary);
+			D.Moving(FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.f, 0.f, -305.f), 2.6f);
+			AddStoneSlab(D, 0.f);
+			Out.Add(D);
+		}
+		{
+			// Fourteen stone steps hidden under the ground. Opened, they rise into a stair 2.8 m high.
+			FWWPieceDef D = Make(TEXT("RisingStair"), TEXT("Rising Stair"), Cat, Stone, Cobble, Glass);
+			D.Opens = Stair;
+			D.Box(FVector(0.f, 0.f, 1.f), FVector(424.f, 126.f, 2.f), WWBuildSlot::Secondary);
+			D.Moving(FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.f, 0.f, 282.f), 3.f);
+			for (int32 I = 0; I < 14; ++I)
+			{
+				const float Height = (I + 1) * 20.f;
+				D.Box(FVector(-195.f + I * 30.f, 0.f, -282.f + Height * 0.5f), FVector(30.f, 120.f, Height));
+			}
+			Out.Add(D);
+		}
+		{
+			// Indistinguishable from stonework; the wizard walks straight through it.
+			FWWPieceDef D = Make(TEXT("IllusoryWall"), TEXT("Illusory Wall"), Cat, Stone, Cobble, Glass);
+			D.bWalkThrough = true;
+			AddStoneSlab(D, 0.f);
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("Lever"), TEXT("Lever"), Cat, Stone, Iron, Oak);
+			D.Trigger = Lever;
+			D.Box(FVector(0.f, 0.f, 12.f), FVector(36.f, 30.f, 24.f));
+			D.Box(FVector(0.f, 0.f, 25.f), FVector(28.f, 8.f, 3.f), WWBuildSlot::Secondary);
+			// The handle leans back 30 degrees; pulled, it leans 30 degrees forward.
+			D.Moving(FVector(0.f, 0.f, 24.f), FRotator(-60.f, 0.f, 0.f), FVector::ZeroVector, 0.3f);
+			D.TurnedBox(FVector(-20.f, 0.f, 24.f + 34.6f), FVector(5.f, 5.f, 80.f), FRotator(30.f, 0.f, 0.f), WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(-40.f, 0.f, 24.f + 69.3f), FVector(10.f, 10.f, 16.f), FRotator(30.f, 0.f, 0.f), WWBuildSlot::Accent);
+			D.Roughness[WWBuildSlot::Secondary] = 0.45f;
+			Out.Add(D);
+		}
+		{
+			// Pressed by the wizard's weight, or by anything heavy set down on it (a crate, a rune block).
+			FWWPieceDef D = Make(TEXT("PressurePlate"), TEXT("Pressure Plate"), Cat, Stone, Cobble, Glass);
+			D.Trigger = Plate;
+			D.Box(FVector(0.f, 0.f, 2.f), FVector(104.f, 104.f, 4.f), WWBuildSlot::Secondary);
+			D.Moving(FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.f, 0.f, -3.5f), 0.12f);
+			D.Box(FVector(0.f, 0.f, 6.f), FVector(88.f, 88.f, 6.f));
+			Out.Add(D);
+		}
+		{
+			// Speak its word (R) and it is set off. The book glows while it holds the right word.
+			FWWPieceDef D = Make(TEXT("Lectern"), TEXT("Password Lectern"), Cat, Oak, Timber, Parchment);
+			D.Trigger = Lectern;
+			D.Box(FVector(0.f, 0.f, 4.f), FVector(54.f, 44.f, 8.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 58.f), FVector(16.f, 16.f, 104.f), WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(0.f, 0.f, 112.f), FVector(60.f, 44.f, 6.f), FRotator(0.f, 0.f, 22.f));
+			D.TurnedBox(FVector(-12.f, -1.f, 116.f), FVector(22.f, 32.f, 2.5f), FRotator(0.f, 0.f, 22.f), WWBuildSlot::Accent);
+			D.TurnedBox(FVector(12.f, -1.f, 116.f), FVector(22.f, 32.f, 2.5f), FRotator(0.f, 0.f, 22.f), WWBuildSlot::Accent);
+			D.Emissive[WWBuildSlot::Accent] = 0.02f;
+			D.Roughness[WWBuildSlot::Accent] = 0.95f;
+			Out.Add(D);
+		}
+		{
+			// Set the thing it wants in its bowl (R) and it is set off; take it back and it lets go.
+			FWWPieceDef D = Make(TEXT("OfferingBowl"), TEXT("Offering Bowl"), Cat, Stone, Iron, FLinearColor(1.f, 0.72f, 0.35f));
+			D.Trigger = Bowl;
+			D.Column(FVector(0.f, 0.f, 0.f), 26.f, 10.f, 8, WWBuildSlot::Primary);
+			D.Column(FVector(0.f, 0.f, 10.f), 15.f, 80.f, 8, WWBuildSlot::Primary, 0.85f);
+			D.Column(FVector(0.f, 0.f, 90.f), 20.f, 12.f, 12, WWBuildSlot::Secondary, 1.45f);
+			D.Column(FVector(0.f, 0.f, 99.f), 24.f, 2.f, 12, WWBuildSlot::Accent);
+			D.Emissive[WWBuildSlot::Accent] = 0.02f;
+			D.Roughness[WWBuildSlot::Secondary] = 0.45f;
+			Out.Add(D);
+		}
+		{
+			// Turn it (R) through the builders' numerals 0 to 9; it is set off while it shows the right one.
+			FWWPieceDef D = Make(TEXT("RuneDial"), TEXT("Rune Dial"), Cat, Stone, Cobble, Azure);
+			D.Trigger = Dial;
+			D.Box(FVector(0.f, 0.f, 6.f), FVector(56.f, 56.f, 12.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 66.f), FVector(44.f, 44.f, 108.f));
+			D.Box(FVector(0.f, 0.f, 124.f), FVector(52.f, 52.f, 8.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, -22.5f, 74.f), FVector(34.f, 1.f, 70.f), WWBuildSlot::Accent);
+			D.FaceCenter = FVector(0.f, -23.2f, 74.f);
+			D.FaceOut = FVector(0.f, -1.f, 0.f);
+			D.Emissive[WWBuildSlot::Accent] = 0.03f;
+			D.Colors[WWBuildSlot::Accent] = FLinearColor(0.05f, 0.07f, 0.09f);
+			Out.Add(D);
+		}
+		{
+			// Step into it while it is awake and you step out of the circle it is paired with.
+			FWWPieceDef D = Make(TEXT("TeleportCircle"), TEXT("Teleport Circle"), Cat, Stone, Cobble, Violet);
+			D.Opens = Circle;
+			for (int32 I = 0; I < 12; ++I)
+			{
+				const float A = 2.f * PI * I / 12.f;
+				D.Column(FVector(100.f * FMath::Cos(A), 100.f * FMath::Sin(A), 0.f), 10.f, 16.f, 6, WWBuildSlot::Primary, 0.8f);
+			}
+			for (int32 I = 0; I < 24; ++I)
+			{
+				const float A = 2.f * PI * I / 24.f;
+				D.TurnedBox(FVector(82.f * FMath::Cos(A), 82.f * FMath::Sin(A), 1.f), FVector(6.f, 22.f, 2.f),
+					FRotator(0.f, FMath::RadiansToDegrees(A), 0.f), WWBuildSlot::Accent);
+			}
+			D.Column(FVector(0.f, 0.f, 0.f), 12.f, 1.5f, 8, WWBuildSlot::Accent);
+			D.Emissive[WWBuildSlot::Accent] = 0.4f;
+			Out.Add(D);
+		}
+		{
+			// A reward: whatever the builder put in it. Locked while its triggers are not set off.
+			FWWPieceDef D = Make(TEXT("Chest"), TEXT("Treasure Chest"), Cat, Oak, Timber, Iron);
+			D.Opens = Chest;
+			D.Box(FVector(0.f, 0.f, 25.f), FVector(90.f, 56.f, 50.f));
+			D.Box(FVector(-30.f, 0.f, 25.f), FVector(6.f, 58.f, 52.f), WWBuildSlot::Accent);
+			D.Box(FVector(30.f, 0.f, 25.f), FVector(6.f, 58.f, 52.f), WWBuildSlot::Accent);
+			D.Box(FVector(0.f, 0.f, 2.f), FVector(94.f, 60.f, 4.f), WWBuildSlot::Secondary);
+			D.Moving(FVector(0.f, 28.f, 50.f), FRotator(0.f, 0.f, 105.f), FVector::ZeroVector, 0.7f);
+			D.Box(FVector(0.f, 0.f, 58.f), FVector(92.f, 58.f, 16.f));
+			D.Box(FVector(-30.f, 0.f, 58.f), FVector(6.f, 60.f, 18.f), WWBuildSlot::Accent);
+			D.Box(FVector(30.f, 0.f, 58.f), FVector(6.f, 60.f, 18.f), WWBuildSlot::Accent);
+			D.Box(FVector(0.f, -29.5f, 52.f), FVector(12.f, 3.f, 14.f), WWBuildSlot::Accent);
+			D.Roughness[WWBuildSlot::Accent] = 0.4f;
+			Out.Add(D);
+		}
+	}
+
+	// ------------------------------------------------------- Decor
+	void AddDecorPieces(TArray<FWWPieceDef>& Out)
+	{
+		const TCHAR* Cat = TEXT("Decor");
+		{
+			FWWPieceDef D = Make(TEXT("Rug"), TEXT("Woven Rug"), Cat, FLinearColor(0.32f, 0.07f, 0.06f), FLinearColor(0.07f, 0.045f, 0.03f), FLinearColor(0.72f, 0.52f, 0.20f));
+			D.Box(FVector(0.f, 0.f, 0.6f), FVector(240.f, 160.f, 1.2f));
+			D.Box(FVector(0.f, 72.f, 0.8f), FVector(240.f, 10.f, 1.4f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, -72.f, 0.8f), FVector(240.f, 10.f, 1.4f), WWBuildSlot::Secondary);
+			D.Box(FVector(112.f, 0.f, 0.8f), FVector(10.f, 134.f, 1.4f), WWBuildSlot::Secondary);
+			D.Box(FVector(-112.f, 0.f, 0.8f), FVector(10.f, 134.f, 1.4f), WWBuildSlot::Secondary);
+			for (int32 I = -2; I <= 2; ++I)
+			{
+				D.TurnedBox(FVector(36.f * I, 0.f, 0.9f), FVector(22.f, 22.f, 1.4f), FRotator(0.f, 45.f, 0.f), WWBuildSlot::Accent);
+			}
+			D.Roughness[WWBuildSlot::Primary] = D.Roughness[WWBuildSlot::Accent] = 0.98f;
+			Out.Add(D);
+		}
+		{
+			// Hangs flat against a wall (back toward +Y), its rod 2.4 m up.
+			FWWPieceDef D = Make(TEXT("Tapestry"), TEXT("Tapestry"), Cat, FLinearColor(0.06f, 0.10f, 0.24f), Timber, FLinearColor(0.75f, 0.56f, 0.22f));
+			D.Box(FVector(0.f, 0.f, 238.f), FVector(160.f, 5.f, 5.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 1.f, 160.f), FVector(140.f, 2.f, 150.f));
+			D.Box(FVector(0.f, -0.5f, 228.f), FVector(140.f, 1.5f, 8.f), WWBuildSlot::Accent);
+			D.Box(FVector(0.f, -0.5f, 92.f), FVector(140.f, 1.5f, 8.f), WWBuildSlot::Accent);
+			D.TurnedBox(FVector(0.f, -0.5f, 162.f), FVector(46.f, 1.5f, 46.f), FRotator(0.f, 0.f, 45.f), WWBuildSlot::Accent);
+			D.Box(FVector(0.f, -0.8f, 162.f), FVector(16.f, 1.5f, 16.f), WWBuildSlot::Secondary);
+			D.Roughness[WWBuildSlot::Primary] = D.Roughness[WWBuildSlot::Accent] = 0.97f;
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("CandleStand"), TEXT("Candle Stand"), Cat, FLinearColor(0.80f, 0.74f, 0.58f), Iron, FLinearColor(1.f, 0.55f, 0.15f));
+			D.Column(FVector(0.f, 0.f, 0.f), 18.f, 3.f, 8, WWBuildSlot::Secondary);
+			D.Column(FVector(0.f, 0.f, 3.f), 2.5f, 120.f, 6, WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 122.f), FVector(50.f, 3.f, 3.f), WWBuildSlot::Secondary);
+			for (int32 I = -1; I <= 1; ++I)
+			{
+				D.Column(FVector(22.f * I, 0.f, 123.5f), 3.f, I == 0 ? 20.f : 16.f, 8, WWBuildSlot::Primary);
+				D.Column(FVector(22.f * I, 0.f, 123.5f + (I == 0 ? 20.f : 16.f)), 1.2f, 4.f, 6, WWBuildSlot::Accent, 0.1f);
+			}
+			D.Emissive[WWBuildSlot::Accent] = 4.f;
+			Out.Add(D);
+		}
+		{
+			// A shelf fixed to a wall at 1.5 m (back toward +Y), with jars and two books.
+			FWWPieceDef D = Make(TEXT("WallShelf"), TEXT("Wall Shelf"), Cat, Oak, Timber, Glass);
+			D.Box(FVector(0.f, 0.f, 150.f), FVector(120.f, 26.f, 4.f));
+			D.TurnedBox(FVector(-48.f, 6.f, 140.f), FVector(4.f, 4.f, 26.f), FRotator(0.f, 0.f, -35.f), WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(48.f, 6.f, 140.f), FVector(4.f, 4.f, 26.f), FRotator(0.f, 0.f, -35.f), WWBuildSlot::Secondary);
+			D.Column(FVector(-38.f, 0.f, 152.f), 7.f, 18.f, 10, WWBuildSlot::Accent);
+			D.Column(FVector(-20.f, 0.f, 152.f), 5.f, 13.f, 10, WWBuildSlot::Accent);
+			D.Box(FVector(18.f, 2.f, 166.f), FVector(6.f, 18.f, 28.f), WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(28.f, 2.f, 164.f), FVector(6.f, 18.f, 25.f), FRotator(-14.f, 0.f, 0.f), WWBuildSlot::Secondary);
+			D.Column(FVector(46.f, 0.f, 152.f), 6.f, 9.f, 10, WWBuildSlot::Primary, 0.75f);
+			D.Roughness[WWBuildSlot::Accent] = 0.1f;
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("PottedFern"), TEXT("Potted Fern"), Cat, FLinearColor(0.45f, 0.20f, 0.10f), FLinearColor(0.05f, 0.035f, 0.02f), FLinearColor(0.10f, 0.26f, 0.07f));
+			D.Column(FVector(0.f, 0.f, 0.f), 16.f, 32.f, 12, WWBuildSlot::Primary, 1.35f);
+			D.Column(FVector(0.f, 0.f, 30.f), 20.f, 2.f, 12, WWBuildSlot::Secondary);
+			for (int32 I = 0; I < 9; ++I)
+			{
+				const float Yaw = I * 40.f;
+				const float Lean = 38.f + 14.f * ((I * 7) % 3);
+				const FVector Dir = FRotator(0.f, Yaw, 0.f).RotateVector(FVector(1.f, 0.f, 0.f));
+				const float L = FMath::DegreesToRadians(Lean);
+				// A frond 46 cm long rising from the pot's middle and leaning out by Lean degrees.
+				D.TurnedBox(FVector(0.f, 0.f, 32.f) + Dir * (23.f * FMath::Sin(L)) + FVector(0.f, 0.f, 23.f * FMath::Cos(L)),
+					FVector(6.f, 1.5f, 46.f), FRotator(-Lean, Yaw, 0.f), WWBuildSlot::Accent);
+			}
+			D.Roughness[WWBuildSlot::Accent] = 0.75f;
+			Out.Add(D);
 		}
 	}
 
@@ -448,6 +734,8 @@ namespace
 			Out.Add(D);
 		}
 
+		AddMechanismPieces(Out);
+		AddDecorPieces(Out);
 		WWTown::AddPieces(Out);
 		return Out;
 	}

@@ -10,6 +10,15 @@
 #include "WWSaveGame.generated.h"
 
 USTRUCT()
+struct FWWItemStack
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() int32 Count = 0;
+};
+
+USTRUCT()
 struct FWWSavedPiece
 {
 	GENERATED_BODY()
@@ -17,15 +26,23 @@ struct FWWSavedPiece
 	UPROPERTY() FName DefId;
 	UPROPERTY() FTransform Transform;
 	UPROPERTY() TArray<FLinearColor> Colors;
-};
 
-USTRUCT()
-struct FWWItemStack
-{
-	GENERATED_BODY()
-
-	UPROPERTY() FString Id;
-	UPROPERTY() int32 Count = 0;
+	// Player-made puzzles (Building/WWMechanismSubsystem): zero and empty for ordinary pieces and older saves.
+	UPROPERTY() int32 Uid = 0;
+	UPROPERTY() TArray<int32> Ties;
+	UPROPERTY() int32 Partner = 0;
+	UPROPERTY() uint8 When = 0;
+	UPROPERTY() bool bStays = false;
+	UPROPERTY() float Seconds = 0.f;
+	UPROPERTY() bool bReversed = false;
+	UPROPERTY() FString Word;
+	UPROPERTY() int32 Number = 0;
+	UPROPERTY() int32 Value = 0;
+	UPROPERTY() bool bOpen = false;
+	UPROPERTY() bool bActive = false;
+	UPROPERTY() bool bLatched = false;
+	UPROPERTY() int32 Progress = 0;
+	UPROPERTY() TArray<FWWItemStack> Items;
 };
 
 /** Everything needed to restore a world exactly as the wizard left it. */

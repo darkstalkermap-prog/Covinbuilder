@@ -181,10 +181,19 @@ sometimes the numerals or an element, and a named keepsake held in the grimoire 
 
 ### Player-made puzzles
 
-Players will build their own secret rooms, enchanted locks, password doors, traps, moving stairs, illusory
-walls, rune vaults, labyrinths and teleport chambers, wiring triggers to conditions to mechanisms to rewards in
-a visual editor with no programming. The part/condition/reward structure of the framework is the basis for
-this; rune blocks are already a buildable piece.
+Players build their own secret rooms, enchanted locks, password doors, moving stairs, illusory walls, vaults and
+teleport chambers with no programming. In the game since phase 4 (`docs/PUZZLES.md`):
+
+- **Triggers**: lever, pressure plate (the wizard or anything built resting on it), password lectern, offering bowl,
+  rune dial (the old numeral script).
+- **Things that open**: plank and bookshelf doors, trapdoors, sinking walls, rising stairs, treasure chests (the
+  reward: whatever the builder put in), paired teleport circles. And the illusory wall, which only looks solid.
+- **The wiring**: the Enchant spell draws a glowing thread from a trigger to what it opens. On the Enchantment screen
+  the builder says when it opens (any one, all, all in order), what then (stays open, or closes again after so many
+  seconds) and whether it works the other way round.
+
+Still planned: traps, labyrinths, underground rooms, ready-made puzzle structures, and a diagram view of a whole
+puzzle. Rune blocks are a buildable piece and press plates.
 
 ## 6. World building, life simulation and the rest
 

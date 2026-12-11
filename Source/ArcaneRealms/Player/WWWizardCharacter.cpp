@@ -6,6 +6,7 @@
 #include "Audio/WWFootstepComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/EditableTextBox.h"
 #include "Components/PointLightComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -37,6 +38,9 @@
 #include "World/WWTerrain.h"
 #include "UI/WWGrimoireWidget.h"
 #include "UI/WWNewWorldWidget.h"
+#include "UI/WWBuildMenuWidget.h"
+#include "UI/WWEnchantWidget.h"
+#include "Building/WWMechanismSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -217,6 +221,7 @@ void AWWWizardCharacter::BeginPlay()
 		Spellbook->LearnSpell(UWWSpell_Levitate::StaticClass());
 		Spellbook->LearnSpell(UWWSpell_SummonStructure::StaticClass());
 		Spellbook->LearnSpell(UWWSpell_Elements::StaticClass());
+		Spellbook->LearnSpell(UWWSpell_Enchant::StaticClass());
 	}
 
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -253,6 +258,10 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 		HandleMovement(PC);
 	}
 	HandleSystemKeys(PC);
+	if (!bPanel && PC->WasInputKeyJustPressed(EKeys::Tab) && IsBuildSpellSelected())
+	{
+		bBuildMenuOpen = true;
+	}
 	SyncScreens(PC);
 	UpdateStudioView(PC, DeltaSeconds);
 
@@ -270,7 +279,7 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 	else
 	{
 		HandleMysteries(PC, Context);
-		if (!HandleStations(PC, Context) && AimPrompt.IsEmpty())
+		if (!HandleMechanisms(PC, Context) && !HandleStations(PC, Context) && AimPrompt.IsEmpty())
 		{
 			HandleGathering(PC, Context);
 		}
@@ -542,7 +551,8 @@ void AWWWizardCharacter::BuildSpellContext(APlayerController* PC, FWWSpellContex
 	In.bSecondaryPressed = PC->WasInputKeyJustPressed(EKeys::RightMouseButton);
 	In.bTertiaryPressed = PC->WasInputKeyJustPressed(EKeys::MiddleMouseButton);
 	const bool bShift = PC->IsInputKeyDown(EKeys::LeftShift);
-	const bool bTab = PC->WasInputKeyJustPressed(EKeys::Tab);
+	// Tab steps through modes, except with Conjure or Summon Structure in hand: there it opens the build menu.
+	const bool bTab = PC->WasInputKeyJustPressed(EKeys::Tab) && !IsBuildSpellSelected();
 	In.bNextMode = bTab && !bShift;
 	In.bPrevMode = bTab && bShift;
 	In.bToggleSnap = PC->WasInputKeyJustPressed(EKeys::G);
@@ -638,12 +648,52 @@ void AWWWizardCharacter::UpdateStudioView(APlayerController* PC, float DeltaSeco
 
 bool AWWWizardCharacter::IsAnyPanelOpen() const
 {
-	return Wardrobe->IsPanelOpen() || Satchel->IsOpen() || Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen;
+	return Wardrobe->IsPanelOpen() || Satchel->IsOpen() || IsScreenOpen();
 }
 
 bool AWWWizardCharacter::IsScreenOpen() const
 {
-	return Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen;
+	return Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen || bBuildMenuOpen || EnchantTarget.IsValid() || WordTarget.IsValid();
+}
+
+void AWWWizardCharacter::OpenEnchantScreen(AWWBuildPiece* Piece)
+{
+	EnchantTarget = Piece;
+}
+
+bool AWWWizardCharacter::IsBuildSpellSelected() const
+{
+	const UWWSpell* Spell = Spellbook ? Spellbook->GetSelectedSpell() : nullptr;
+	return Spell && (Spell->IsA<UWWSpell_Conjure>() || Spell->IsA<UWWSpell_SummonStructure>());
+}
+
+bool AWWWizardCharacter::HandleMechanisms(APlayerController* PC, const FWWSpellContext& Context)
+{
+	UWWMechanismSubsystem* Mechanisms = UWWMechanismSubsystem::Get(this);
+	const bool bEnchant = Spellbook && Cast<UWWSpell_Enchant>(Spellbook->GetSelectedSpell()) != nullptr;
+	// The Enchant spell reaches its settings from across a room; a hand only what is close.
+	const float Reach = bEnchant ? 2500.f : 450.f;
+	AWWBuildPiece* Piece = Mechanisms && Context.bHasAim && FVector::Dist(GetActorLocation(), Context.Aim.ImpactPoint) < Reach
+		? Mechanisms->Aimed(Context.Aim) : nullptr;
+	if (!Mechanisms || !Piece)
+	{
+		return false;
+	}
+	if (bEnchant)
+	{
+		AimPrompt = FString::Printf(TEXT("R  enchantment of the %s"), *Piece->GetDisplayName().ToLower());
+		if (PC->WasInputKeyJustPressed(EKeys::R))
+		{
+			EnchantTarget = Piece;
+		}
+		return true;
+	}
+	AimPrompt = Mechanisms->Prompt(Piece, Satchel);
+	if (PC->WasInputKeyJustPressed(EKeys::R) && Mechanisms->Use(Piece, Satchel))
+	{
+		WordTarget = Piece;
+	}
+	return !AimPrompt.IsEmpty();
 }
 
 void AWWWizardCharacter::SetNewWorldMenuOpen(bool bOpen)
@@ -666,53 +716,79 @@ void AWWWizardCharacter::BeginAnew(const TArray<FName>& Known)
 
 void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 {
-	// The two screens never show together: the new-world menu wins.
+	// One screen at a time, in this order: the new-world menu, the grimoire, a piece's enchantment, the lectern's
+	// word line, the build menu. A screen that gives way to a higher one is closed, not hidden behind it.
 	if (bNewWorldMenuOpen && Knowledge->IsGrimoireOpen())
 	{
 		Knowledge->SetGrimoireOpen(false);
 	}
-	const bool bWantGrimoire = Knowledge->IsGrimoireOpen();
-	const bool bWantMenu = bNewWorldMenuOpen;
-	const bool bGrimoireShown = GrimoireScreen && GrimoireScreen->IsInViewport();
-	const bool bMenuShown = NewWorldScreen && NewWorldScreen->IsInViewport();
-	if (bWantGrimoire == bGrimoireShown && bWantMenu == bMenuShown)
+	if (WordTarget.IsValid() && FVector::Dist(GetActorLocation(), WordTarget->GetActorLocation()) > 900.f)
+	{
+		WordTarget.Reset();
+	}
+	int32 Want = 0;
+	if (bNewWorldMenuOpen) { Want = 1; }
+	else if (Knowledge->IsGrimoireOpen()) { Want = 2; }
+	else if (EnchantTarget.IsValid()) { Want = 3; }
+	else if (WordTarget.IsValid()) { Want = 4; }
+	else if (bBuildMenuOpen) { Want = 5; }
+	if (Want != 0)
+	{
+		if (Want != 3) { EnchantTarget.Reset(); }
+		if (Want != 4) { WordTarget.Reset(); }
+		if (Want != 5) { bBuildMenuOpen = false; }
+	}
+	auto WidgetOf = [this](int32 Screen) -> UUserWidget*
+	{
+		switch (Screen)
+		{
+		case 1: return NewWorldScreen;
+		case 2: return GrimoireScreen;
+		case 3: return EnchantScreen;
+		case 4: return WordScreen;
+		case 5: return BuildMenuScreen;
+		default: return nullptr;
+		}
+	};
+	UUserWidget* Shown = WidgetOf(ShownScreen);
+	const bool bShownUp = Shown && Shown->IsInViewport();
+	// The enchantment screen follows the piece aimed at: R on another piece while it is open shows that one.
+	const bool bOtherPiece = Want == 3 && ShownScreen == 3 && EnchantScreen && EnchantScreen->GetPiece() != EnchantTarget.Get();
+	if (Want == ShownScreen && (Want == 0 || bShownUp) && !bOtherPiece)
 	{
 		// Keep the keyboard on the open screen (a widget that had it may have been rebuilt away).
-		UUserWidget* Open = bWantMenu ? static_cast<UUserWidget*>(NewWorldScreen) : (bWantGrimoire ? static_cast<UUserWidget*>(GrimoireScreen) : nullptr);
-		if (Open && !Open->HasKeyboardFocus() && !Open->HasFocusedDescendants())
+		if (Shown && !Shown->HasKeyboardFocus() && !Shown->HasFocusedDescendants())
 		{
-			Open->SetFocus();
+			Shown->SetFocus();
 		}
 		return;
 	}
 
-	if (bGrimoireShown && !bWantGrimoire) { GrimoireScreen->RemoveFromParent(); }
-	if (bMenuShown && !bWantMenu) { NewWorldScreen->RemoveFromParent(); }
-
-	UUserWidget* Focus = nullptr;
-	if (bWantGrimoire && !bGrimoireShown)
+	if (bShownUp)
 	{
-		if (!GrimoireScreen)
-		{
-			GrimoireScreen = CreateWidget<UWWGrimoireWidget>(PC, UWWGrimoireWidget::StaticClass());
-			GrimoireScreen->Setup(Knowledge);
-		}
-		GrimoireScreen->AddToViewport(50);
-		GrimoireScreen->Refresh();
-		Focus = GrimoireScreen;
+		Shown->RemoveFromParent();
 	}
-	if (bWantMenu && !bMenuShown)
+	TWeakObjectPtr<AWWWizardCharacter> WeakThis(this);
+	auto Resync = [WeakThis]()
 	{
+		if (WeakThis.IsValid())
+		{
+			if (APlayerController* P = Cast<APlayerController>(WeakThis->GetController())) { WeakThis->SyncScreens(P); }
+		}
+	};
+	UWidget* Focus = nullptr;
+	switch (Want)
+	{
+	case 1:
 		if (!NewWorldScreen)
 		{
 			NewWorldScreen = CreateWidget<UWWNewWorldWidget>(PC, UWWNewWorldWidget::StaticClass());
-			TWeakObjectPtr<AWWWizardCharacter> WeakThis(this);
-			NewWorldScreen->OnDone = [WeakThis](bool bWoven)
+			NewWorldScreen->OnDone = [WeakThis, Resync](bool bWoven)
 			{
 				if (!WeakThis.IsValid()) { return; }
 				if (bWoven) { WeakThis->LastNewWizardKnowledge = WeakThis->NewWorldScreen->GetTicked(); }
 				WeakThis->bNewWorldMenuOpen = false;
-				if (APlayerController* P = Cast<APlayerController>(WeakThis->GetController())) { WeakThis->SyncScreens(P); }
+				Resync();
 			};
 			LastNewWizardKnowledge.Reset();
 			for (int32 I = 0; I < WWKnowledge::GNumTopics; ++I)
@@ -723,9 +799,82 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 		NewWorldScreen->AddToViewport(60);
 		NewWorldScreen->Open(LastNewWizardKnowledge);
 		Focus = NewWorldScreen;
+		break;
+	case 2:
+		if (!GrimoireScreen)
+		{
+			GrimoireScreen = CreateWidget<UWWGrimoireWidget>(PC, UWWGrimoireWidget::StaticClass());
+			GrimoireScreen->Setup(Knowledge);
+		}
+		GrimoireScreen->AddToViewport(50);
+		GrimoireScreen->Refresh();
+		Focus = GrimoireScreen;
+		break;
+	case 3:
+		if (!EnchantScreen)
+		{
+			EnchantScreen = CreateWidget<UWWEnchantWidget>(PC, UWWEnchantWidget::StaticClass());
+			EnchantScreen->OnDone = [WeakThis, Resync]()
+			{
+				if (WeakThis.IsValid()) { WeakThis->EnchantTarget.Reset(); Resync(); }
+			};
+		}
+		EnchantScreen->AddToViewport(45);
+		EnchantScreen->Open(EnchantTarget.Get(), Satchel);
+		Focus = EnchantScreen;
+		break;
+	case 4:
+		if (!WordScreen)
+		{
+			WordScreen = CreateWidget<UWWWordWidget>(PC, UWWWordWidget::StaticClass());
+			WordScreen->OnDone = [WeakThis, Resync](const TOptional<FString>& Word)
+			{
+				if (!WeakThis.IsValid()) { return; }
+				AWWBuildPiece* Lectern = WeakThis->WordTarget.Get();
+				WeakThis->WordTarget.Reset();
+				if (Word.IsSet() && Lectern)
+				{
+					if (UWWMechanismSubsystem* Mechanisms = UWWMechanismSubsystem::Get(Lectern)) { Mechanisms->Say(Lectern, Word.GetValue()); }
+				}
+				Resync();
+			};
+		}
+		WordScreen->AddToViewport(45);
+		WordScreen->Open();
+		Focus = WordScreen->GetWordBox();   // the player types the word straight away
+		break;
+	case 5:
+		if (!BuildMenuScreen)
+		{
+			BuildMenuScreen = CreateWidget<UWWBuildMenuWidget>(PC, UWWBuildMenuWidget::StaticClass());
+			BuildMenuScreen->OnPick = [WeakThis, Resync](int32 Index)
+			{
+				if (!WeakThis.IsValid()) { return; }
+				UWWSpell* Spell = WeakThis->Spellbook->GetSelectedSpell();
+				if (Index >= 0)
+				{
+					if (UWWSpell_Conjure* Conjure = Cast<UWWSpell_Conjure>(Spell)) { Conjure->SetPieceIndex(Index); }
+					else if (UWWSpell_SummonStructure* Summon = Cast<UWWSpell_SummonStructure>(Spell)) { Summon->SetStructureIndex(Index); }
+				}
+				WeakThis->bBuildMenuOpen = false;
+				Resync();
+			};
+		}
+		{
+			UWWSpell* Spell = Spellbook->GetSelectedSpell();
+			const UWWSpell_SummonStructure* Summon = Cast<UWWSpell_SummonStructure>(Spell);
+			const UWWSpell_Conjure* Conjure = Cast<UWWSpell_Conjure>(Spell);
+			BuildMenuScreen->AddToViewport(45);
+			BuildMenuScreen->Open(Summon != nullptr, Summon ? Summon->GetStructureIndex() : (Conjure ? Conjure->GetPieceIndex() : -1));
+		}
+		Focus = BuildMenuScreen->GetFindBox();   // typing finds by name straight away
+		break;
+	default:
+		break;
 	}
+	ShownScreen = Want;
 
-	const bool bAnyScreen = bWantGrimoire || bWantMenu;
+	const bool bAnyScreen = Want != 0;
 	PC->FlushPressedKeys();
 	if (bAnyScreen)
 	{

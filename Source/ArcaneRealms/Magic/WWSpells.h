@@ -64,6 +64,10 @@ public:
 	virtual FString GetStatusText() const override;
 	virtual FString GetHelpText() const override;
 
+	/** The build menu (Tab) picks a piece by its catalogue index. */
+	int32 GetPieceIndex() const { return PieceIndex; }
+	void SetPieceIndex(int32 Index);
+
 private:
 	void DestroyGhost();
 
@@ -106,9 +110,37 @@ public:
 	virtual FString GetStatusText() const override;
 	virtual FString GetHelpText() const override;
 
+	int32 GetStructureIndex() const { return StructureIndex; }
+	void SetStructureIndex(int32 Index);
+
 private:
 	int32 StructureIndex = 0;
 	float Yaw = 0.f;
+};
+
+/**
+ * Enchantment: ties player-made puzzles together with glowing threads. A thread runs from a trigger (lever,
+ * pressure plate, password lectern, offering bowl, rune dial) to something it opens (door, sinking wall, rising
+ * stair, trapdoor, chest, teleport circle), or from one teleport circle to another to pair them. R on a piece
+ * opens its settings (Building/WWMechanismSubsystem, UI/WWEnchantWidget).
+ */
+UCLASS()
+class ARCANEREALMS_API UWWSpell_Enchant : public UWWSpell
+{
+	GENERATED_BODY()
+
+public:
+	UWWSpell_Enchant();
+	virtual void OnDeselected() override;
+	virtual void TickSpell(float DeltaSeconds, const FWWSpellContext& Context) override;
+	virtual FString GetStatusText() const override { return Status; }
+	virtual FString GetHelpText() const override;
+
+	AWWBuildPiece* GetThreadStart() const { return From.Get(); }
+
+private:
+	TWeakObjectPtr<AWWBuildPiece> From;
+	FString Status;
 };
 
 /**

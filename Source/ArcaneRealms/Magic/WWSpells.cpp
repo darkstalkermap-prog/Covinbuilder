@@ -5,6 +5,7 @@
 #include "Audio/WWAudioDirector.h"
 #include "Building/WWBuildCatalog.h"
 #include "Building/WWBuildPiece.h"
+#include "Building/WWMechanismSubsystem.h"
 #include "Game/WWGameMode.h"
 #include "Knowledge/WWKnowledgeComponent.h"
 #include "Player/WWWizardCharacter.h"
@@ -263,6 +264,15 @@ void UWWSpell_Conjure::OnDeselected()
 	DestroyGhost();
 }
 
+void UWWSpell_Conjure::SetPieceIndex(int32 Index)
+{
+	if (FWWBuildCatalog::Pieces().IsValidIndex(Index) && Index != PieceIndex)
+	{
+		PieceIndex = Index;
+		DestroyGhost();
+	}
+}
+
 void UWWSpell_Conjure::DestroyGhost()
 {
 	if (AWWBuildPiece* Piece = Ghost.Get())
@@ -340,7 +350,13 @@ void UWWSpell_Conjure::TickSpell(float DeltaSeconds, const FWWSpellContext& Cont
 			FinalYaw += BaseYaw;
 		}
 	}
-	const FTransform Target(FRotator(0.f, FinalYaw, 0.f), Location, FVector(PieceScale));
+	FTransform Target(FRotator(0.f, FinalYaw, 0.f), Location, FVector(PieceScale));
+	// A door aimed at a Doorway Wall hangs in its opening.
+	if (Catalog[PieceIndex].bFitsDoorway && AimedPiece && AimedPiece->GetDefId() == FName(TEXT("WallDoor")))
+	{
+		Target = AimedPiece->GetActorTransform();
+		Location = Target.GetLocation();
+	}
 
 	// Keep the preview in sync with the selection.
 	const FName WantedId = Catalog[PieceIndex].Id;
@@ -395,7 +411,7 @@ FString UWWSpell_Conjure::GetStatusText() const
 
 FString UWWSpell_Conjure::GetHelpText() const
 {
-	return TEXT("LMB place   RMB dismiss aimed piece   MMB recolour   Wheel/Tab piece   Q/E rotate   Z/C size   G snap");
+	return TEXT("LMB place   RMB dismiss aimed piece   MMB recolour   Tab build menu   Wheel next piece   Q/E rotate   Z/C size   G snap");
 }
 
 // ------------------------------------------------------------------- Levitate
@@ -502,6 +518,14 @@ UWWSpell_SummonStructure::UWWSpell_SummonStructure()
 	Color = FLinearColor(0.8f, 0.5f, 1.f);
 }
 
+void UWWSpell_SummonStructure::SetStructureIndex(int32 Index)
+{
+	if (FWWBuildCatalog::Structures().IsValidIndex(Index))
+	{
+		StructureIndex = Index;
+	}
+}
+
 void UWWSpell_SummonStructure::TickSpell(float DeltaSeconds, const FWWSpellContext& Context)
 {
 	const FWWSpellInput& In = Context.Input;
@@ -560,7 +584,155 @@ FString UWWSpell_SummonStructure::GetStatusText() const
 
 FString UWWSpell_SummonStructure::GetHelpText() const
 {
-	return TEXT("LMB summon (levels the ground)   Wheel/Tab structure   Q/E rotate   then edit it with Conjure and Levitate");
+	return TEXT("LMB summon (levels the ground)   Tab build menu   Wheel next structure   Q/E rotate   then edit it with Conjure and Levitate");
+}
+
+// -------------------------------------------------------------------- Enchant
+
+UWWSpell_Enchant::UWWSpell_Enchant()
+{
+	DisplayName = TEXT("Enchant");
+	School = EWWMagicSchool::Enchantment;
+	Color = FLinearColor(1.f, 0.72f, 0.3f);
+}
+
+void UWWSpell_Enchant::OnDeselected()
+{
+	From.Reset();
+}
+
+void UWWSpell_Enchant::TickSpell(float DeltaSeconds, const FWWSpellContext& Context)
+{
+	UWWMechanismSubsystem* Mechanisms = UWWMechanismSubsystem::Get(Context.World);
+	if (!Mechanisms || !Context.Caster)
+	{
+		return;
+	}
+	const FWWSpellInput& In = Context.Input;
+	auto Say = [&Context](const FString& Text) { if (Context.GameMode) { Context.GameMode->ShowMessage(Text, 4.f); } };
+	auto Play = [&Context](const TCHAR* Event, const FVector& At) { if (Context.Audio) { Context.Audio->PlayAt(FName(Event), At); } };
+
+	AWWBuildPiece* Aimed = AimWithin(Context, GBuildReach) ? Mechanisms->Aimed(Context.Aim) : nullptr;
+	if (From.IsValid() && From->IsActorBeingDestroyed())
+	{
+		From.Reset();
+	}
+
+	// The threads round the wizard, drawn as light: gold from a trigger that is set off, dim amber otherwise;
+	// pale violet between paired circles.
+	TArray<TPair<AWWBuildPiece*, AWWBuildPiece*>> Threads;
+	Mechanisms->ThreadsNear(Context.Caster->GetActorLocation(), 6000.f, Threads);
+	for (const TPair<AWWBuildPiece*, AWWBuildPiece*>& Thread : Threads)
+	{
+		const bool bCircles = Thread.Key->GetOpens() == WWMechanisms::Circle;
+		const bool bLive = bCircles ? Mechanisms->IsAwake(Thread.Key) : Mechanisms->IsTriggerActive(Thread.Key);
+		const FLinearColor Glow = bCircles ? FLinearColor(0.7f, 0.5f, 1.f) : (bLive ? FLinearColor(1.f, 0.8f, 0.3f) : FLinearColor(0.6f, 0.32f, 0.1f));
+		DrawAimLine(Context.World, Thread.Key->GetThreadPoint(), Thread.Value->GetThreadPoint(), Glow, bLive ? 4.f : 2.5f);
+	}
+	if (Aimed)
+	{
+		const FBox Box = Aimed->GetComponentsBoundingBox(false);
+		DrawAimBox(Context.World, Box.GetCenter(), Box.GetExtent() + FVector(6.f), Color, 2.f);
+	}
+	if (AWWBuildPiece* Start = From.Get())
+	{
+		const FVector End = Aimed ? Aimed->GetThreadPoint() : (Context.bHasAim ? FVector(Context.Aim.ImpactPoint) : Context.ViewLocation + Context.ViewDirection * 800.f);
+		DrawAimLine(Context.World, Start->GetThreadPoint(), End, FLinearColor(1.f, 0.9f, 0.55f), 3.5f);
+		Context.Caster->SetCastGlow(Start->GetThreadPoint(), Color);
+	}
+
+	if (In.bPrimaryPressed)
+	{
+		AWWBuildPiece* Start = From.Get();
+		if (!Aimed)
+		{
+			if (Start)
+			{
+				From.Reset();
+				Say(TEXT("The thread fades."));
+			}
+			else
+			{
+				Say(TEXT("Aim at a trigger (lever, pressure plate, lectern, bowl, dial) or a teleport circle to start a thread."));
+			}
+		}
+		else if (!Start)
+		{
+			if (UWWMechanismSubsystem::CanStartThread(Aimed))
+			{
+				From = Aimed;
+				Play(TEXT("Puzzle.Activate"), Aimed->GetActorLocation());
+				Say(Aimed->GetOpens() == WWMechanisms::Circle
+					? FString(TEXT("A thread from the circle: now click the circle it should lead to."))
+					: FString::Printf(TEXT("A thread from the %s: now click what it should open."), *Aimed->GetDisplayName().ToLower()));
+			}
+			else
+			{
+				Say(FString::Printf(TEXT("Start a thread at a trigger and tie it to the %s."), *Aimed->GetDisplayName().ToLower()));
+			}
+		}
+		else if (Aimed == Start)
+		{
+			From.Reset();
+			Say(TEXT("The thread fades."));
+		}
+		else if (!Spend(3.f))
+		{
+			Play(TEXT("Spell.Fizzle"), Context.ViewLocation);
+		}
+		else
+		{
+			bool bTied = false;
+			const FString Result = Mechanisms->Tie(Start, Aimed, bTied);
+			Say(Result);
+			if (bTied)
+			{
+				From.Reset();
+				Play(TEXT("Puzzle.Solve"), Aimed->GetActorLocation());
+			}
+			else if (Start->GetTrigger() >= 0 && Aimed->GetTrigger() >= 0)
+			{
+				From = Aimed;   // clicked another trigger: the thread starts there instead
+				Say(FString::Printf(TEXT("The thread now starts at the %s."), *Aimed->GetDisplayName().ToLower()));
+			}
+			else
+			{
+				Play(TEXT("Puzzle.Fail"), Aimed->GetActorLocation());
+			}
+		}
+	}
+	else if (In.bSecondaryPressed)
+	{
+		if (From.IsValid())
+		{
+			From.Reset();
+			Say(TEXT("The thread fades."));
+		}
+		else if (Aimed)
+		{
+			const int32 Cut = Mechanisms->CutThreads(Aimed);
+			Play(TEXT("Spell.Conjure.Dismiss"), Aimed->GetActorLocation());
+			Say(Cut > 0 ? FString::Printf(TEXT("%d thread%s cut."), Cut, Cut == 1 ? TEXT("") : TEXT("s")) : FString(TEXT("No threads to cut here.")));
+		}
+	}
+
+	if (const AWWBuildPiece* Start = From.Get())
+	{
+		Status = FString::Printf(TEXT("Thread from the %s: click what it ties to"), *Start->GetDisplayName().ToLower());
+	}
+	else if (Aimed)
+	{
+		Status = FString::Printf(TEXT("%s: %s"), *Aimed->GetDisplayName(), *Mechanisms->StatePhrase(Aimed));
+	}
+	else
+	{
+		Status = TEXT("Aim at a trigger, a door or a circle");
+	}
+}
+
+FString UWWSpell_Enchant::GetHelpText() const
+{
+	return TEXT("LMB start / tie a thread   RMB cut threads   R settings of the aimed piece");
 }
 
 // -------------------------------------------------------------------- Elements

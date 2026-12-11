@@ -112,6 +112,11 @@ bool UWWSatchelComponent::AddItem(const FString& Id, int32 N)
 	return Bag.Add(TCHAR_TO_ANSI(*Id), N);
 }
 
+bool UWWSatchelComponent::RemoveItem(const FString& Id, int32 N)
+{
+	return N > 0 && Bag.Remove(TCHAR_TO_ANSI(*Id), N);
+}
+
 bool UWWSatchelComponent::AddItemNamed(const FString& Name)
 {
 	const int32 I = FindItemByName(TCHAR_TO_ANSI(*Name));

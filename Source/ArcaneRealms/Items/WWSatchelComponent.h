@@ -51,6 +51,8 @@ public:
 	int32 Count(const FString& Id) const { return Bag.Count(TCHAR_TO_ANSI(*Id)); }
 	/** Adds an item by id; false for an unknown id. */
 	bool AddItem(const FString& Id, int32 N = 1);
+	/** Takes N of an item out; false (and nothing taken) if there are fewer. */
+	bool RemoveItem(const FString& Id, int32 N = 1);
 	/** Adds the item with this name (the old places name their rewards); false if no item has it. */
 	bool AddItemNamed(const FString& Name);
 	static FString ItemName(const FString& Id);

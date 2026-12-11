@@ -158,7 +158,9 @@ void AWWHUD::DrawHUD()
 		return;
 	}
 	const TArray<TObjectPtr<UWWSpell>>& Spells = Book->GetSpells();
-	const float SlotW = 190.f * UI, SlotH = 44.f * UI, Gap = 8.f * UI;
+	// Slots narrow if the bar would not fit the window (seven spells in a small window).
+	const float Gap = 8.f * UI, SlotH = 44.f * UI;
+	const float SlotW = FMath::Min(190.f * UI, (W * 0.94f - FMath::Max(0, Spells.Num() - 1) * Gap) / FMath::Max(1, Spells.Num()));
 	const float TotalW = Spells.Num() * SlotW + FMath::Max(0, Spells.Num() - 1) * Gap;
 	const float BarY = H - SlotH - 56.f * UI;
 	float X = CX - TotalW * 0.5f;

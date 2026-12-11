@@ -60,6 +60,36 @@ struct FWWPieceDef
 	float Emissive[WWBuildSlot::Count] = { 0.f, 0.f, 0.f };
 	float Roughness[WWBuildSlot::Count] = { 0.9f, 0.8f, 0.3f };
 
+	/** Player-made puzzles: what kind of trigger it is (WWMechanisms::ETrigger) or what kind of thing it opens
+	 *  (WWMechanisms::EOpens); -1 for neither. */
+	int32 Trigger = -1;
+	int32 Opens = -1;
+	/** Parts from this index on move together when it opens or is set off (a door leaf, a chest lid, a lever's
+	 *  handle, a wall that sinks). -1: nothing moves. Fully open, they turn by Turn about Pivot, then shift by Shift. */
+	int32 FirstMoving = -1;
+	FVector Pivot = FVector::ZeroVector;
+	FRotator Turn = FRotator::ZeroRotator;
+	FVector Shift = FVector::ZeroVector;
+	float OpenSeconds = 0.8f;
+	/** Looks solid, but the wizard walks through it (an illusory wall). Spells still see it. */
+	bool bWalkThrough = false;
+	/** Sits in a doorway: conjured while aiming at a Doorway Wall, it snaps into the opening. */
+	bool bFitsDoorway = false;
+	/** Where a glowing face for numerals goes (rune dial): centre and the outward direction, piece space. */
+	FVector FaceCenter = FVector::ZeroVector;
+	FVector FaceOut = FVector::ZeroVector;
+
+	/** Every part added after this call moves (see FirstMoving). */
+	FWWPieceDef& Moving(const FVector& InPivot, const FRotator& InTurn, const FVector& InShift, float Seconds)
+	{
+		FirstMoving = Parts.Num();
+		Pivot = InPivot;
+		Turn = InTurn;
+		Shift = InShift;
+		OpenSeconds = Seconds;
+		return *this;
+	}
+
 	FWWPieceDef& Box(const FVector& Center, const FVector& Size, int32 Slot = WWBuildSlot::Primary)
 	{
 		FWWPartDef Part;
@@ -136,14 +166,14 @@ struct FWWPieceDef
 	}
 
 	/** Turns every part made so far (from index First on) about the piece origin: leans walls, twists towers. */
-	FWWPieceDef& TurnAll(const FRotator& Rotation, const FVector& Pivot = FVector::ZeroVector, int32 First = 0)
+	FWWPieceDef& TurnAll(const FRotator& Rotation, const FVector& About = FVector::ZeroVector, int32 First = 0)
 	{
 		const FQuat Q = Rotation.Quaternion();
 		for (int32 I = First; I < Parts.Num(); ++I)
 		{
 			FWWPartDef& Part = Parts[I];
-			Part.Center = Pivot + Q.RotateVector(Part.Center - Pivot);
-			Part.SmoothCenter = Pivot + Q.RotateVector(Part.SmoothCenter - Pivot);
+			Part.Center = About + Q.RotateVector(Part.Center - About);
+			Part.SmoothCenter = About + Q.RotateVector(Part.SmoothCenter - About);
 			Part.Rotation = (Q * Part.Rotation.Quaternion()).Rotator();
 		}
 		return *this;

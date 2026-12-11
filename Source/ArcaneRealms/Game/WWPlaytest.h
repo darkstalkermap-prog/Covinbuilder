@@ -22,6 +22,7 @@ class UWidget;
  *   -WWPlaytestSet=craft / craftload            gather, make and drink, save and quit; the satchel must come back
  *   -WWPlaytestSet=grimoire / grimoireload      the grimoire screen with the mouse: notes, own chapter, drawing, order
  *   -WWPlaytestSet=newworld / newworldload      F7 menu: a new wizard with chosen starting knowledge and seed
+ *   -WWPlaytestSet=mechanisms / mechanismsload  build menu, doors, levers, lectern, plate, dial, chest, circles, Enchant
  *   -WWPlaytestSet=manual                       no script, only the playtest save slot (for hand checks)
  * Options: -WWPlaytestHour=<h> (walk), -WWPlaytestFrames=0 (no pictures: clean frame timings).
  * Frames go to <folder>/frames/f_00000.png with their times in frames.csv; results in result.txt.
@@ -82,6 +83,16 @@ private:
 	bool UiDrag(UWidget* Widget, const TArray<FVector2D>& Points);
 	void UiKey(const FKey& Key, bool bControl = false);
 	void UiType(const FString& Text);
+	// Player-made puzzles (Game/WWPlaytestMechanisms.cpp): the build menu with the mouse, threads tied by aiming the
+	// Enchant spell, settings on its screen, then every puzzle solved with R and the wizard's feet; the load set
+	// checks it all came back and still works.
+	void TickMechanisms(float DeltaSeconds);
+	void TickMechanismsLoad(float DeltaSeconds);
+	/** Turns the aim onto Point; true when the wizard's own aim ray lands on Target (as the spells and R see it). */
+	bool AimOn(const AActor* Target, const FVector& Point, float DeltaSeconds);
+	TMap<FName, TWeakObjectPtr<AActor>> Mech;
+	FVector MechCentre = FVector::ZeroVector;
+	int32 MechTaps = 0;
 	TArray<FName> Ticked;
 	FName TopicA;
 	FName TopicB;

@@ -7,6 +7,7 @@
 #include "Building/WWBuildCatalog.h"
 #include "Building/WWBuildPiece.h"
 #include "Building/WWTownPieces.h"
+#include "Building/WWMechanismSubsystem.h"
 #include "EngineUtils.h"
 #include "Game/WWCaptureDirector.h"
 #include "Game/WWPlaytest.h"
@@ -84,7 +85,8 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	const FString PlaytestSet = AWWPlaytest::RequestedSet();
 	const bool bFreshForTest = !AWWCaptureDirector::RequestedFolder().IsEmpty()
 		|| (!PlaytestSet.IsEmpty() && PlaytestSet != TEXT("reload") && PlaytestSet != TEXT("craftload")
-			&& PlaytestSet != TEXT("grimoireload") && PlaytestSet != TEXT("newworldload") && PlaytestSet != TEXT("manual"));
+			&& PlaytestSet != TEXT("grimoireload") && PlaytestSet != TEXT("newworldload") && PlaytestSet != TEXT("mechanismsload")
+			&& PlaytestSet != TEXT("manual"));
 	UWWSaveGame* Save = (bAutoLoadOnStart && !bFreshForTest) ? ReadSaveSlot() : nullptr;
 	if (Save)
 	{
@@ -531,6 +533,7 @@ bool AWWGameMode::SaveWorld()
 		Saved.DefId = It->GetDefId();
 		Saved.Transform = It->GetActorTransform();
 		Saved.Colors = It->GetColors();
+		UWWMechanismSubsystem::Capture(*It, Saved);
 	}
 
 	Save->bHasPuzzles = true;
@@ -618,12 +621,22 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 	Environment->SetTimeOfDay(Save->TimeOfDay);
 	Ruleset = static_cast<EWWRuleset>(FMath::Min<int32>(Save->Ruleset, static_cast<int32>(EWWRuleset::Count) - 1));
 
+	UWWMechanismSubsystem* Mechanisms = UWWMechanismSubsystem::Get(this);
 	for (const FWWSavedPiece& Saved : Save->Pieces)
 	{
 		if (AWWBuildPiece* Piece = FWWBuildCatalog::SpawnPiece(GetWorld(), Saved.DefId, Saved.Transform))
 		{
 			Piece->SetColors(Saved.Colors);
+			if (Mechanisms)
+			{
+				Mechanisms->Restore(Piece, Saved);
+			}
 		}
+	}
+	if (Mechanisms)
+	{
+		// Levers, doors and chests take their saved places at once, and nothing counts as just set off.
+		Mechanisms->SettleAll();
 	}
 
 	if (Save->bHasPuzzles)

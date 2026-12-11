@@ -18,6 +18,10 @@ class UWWWardrobeComponent;
 class UWWSatchelComponent;
 class UWWGrimoireWidget;
 class UWWNewWorldWidget;
+class UWWBuildMenuWidget;
+class UWWEnchantWidget;
+class UWWWordWidget;
+class AWWBuildPiece;
 
 /**
  * The player's wizard: walking, sprinting, flying, blink teleport, first/third
@@ -49,6 +53,15 @@ public:
 	UWWGrimoireWidget* GetGrimoireScreen() const { return GrimoireScreen; }
 	UWWNewWorldWidget* GetNewWorldScreen() const { return NewWorldScreen; }
 	bool IsNewWorldMenuOpen() const { return bNewWorldMenuOpen; }
+	/** The build menu (Tab with Conjure or Summon Structure), a puzzle piece's Enchantment screen (R with Enchant)
+	 *  and the lectern's word line (R at a lectern); null until first opened. */
+	UWWBuildMenuWidget* GetBuildMenuScreen() const { return BuildMenuScreen; }
+	UWWEnchantWidget* GetEnchantScreen() const { return EnchantScreen; }
+	UWWWordWidget* GetWordScreen() const { return WordScreen; }
+	bool IsBuildMenuOpen() const { return bBuildMenuOpen; }
+	AWWBuildPiece* GetEnchantTarget() const { return EnchantTarget.Get(); }
+	AWWBuildPiece* GetWordTarget() const { return WordTarget.Get(); }
+	void OpenEnchantScreen(AWWBuildPiece* Piece);
 	/** The grimoire or the new-world menu has the mouse and keyboard. */
 	bool IsScreenOpen() const;
 	void SetNewWorldMenuOpen(bool bOpen);
@@ -97,6 +110,10 @@ private:
 	void UpdateStudioView(APlayerController* PC, float DeltaSeconds);
 	/** R at a spinning wheel, loom, dye vat, tailor's table or shop counter. */
 	bool HandleStations(APlayerController* PC, const FWWSpellContext& Context);
+	/** R on a player-made puzzle piece: pull a lever, open a door, speak at a lectern; with Enchant, its settings. */
+	bool HandleMechanisms(APlayerController* PC, const FWWSpellContext& Context);
+	/** Conjure or Summon Structure is in hand (Tab opens the build menu for them). */
+	bool IsBuildSpellSelected() const;
 	/** R on a tree, plant, stone or the water's edge gathers from it. */
 	void HandleGathering(APlayerController* PC, const FWWSpellContext& Context);
 	/** Either panel (textiles or satchel) has the keyboard, or a screen (grimoire, new world) is open. */
@@ -122,6 +139,14 @@ private:
 	TArray<FName> LastNewWizardKnowledge;
 	bool bNewWorldMenuOpen = false;
 	bool bScreenShown = false;
+	UPROPERTY() TObjectPtr<UWWBuildMenuWidget> BuildMenuScreen;
+	UPROPERTY() TObjectPtr<UWWEnchantWidget> EnchantScreen;
+	UPROPERTY() TObjectPtr<UWWWordWidget> WordScreen;
+	bool bBuildMenuOpen = false;
+	TWeakObjectPtr<AWWBuildPiece> EnchantTarget;
+	TWeakObjectPtr<AWWBuildPiece> WordTarget;
+	/** Which screen is on show: 0 none, 1 new world, 2 grimoire, 3 enchantment, 4 word, 5 build menu. */
+	int32 ShownScreen = 0;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Robe;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Head;

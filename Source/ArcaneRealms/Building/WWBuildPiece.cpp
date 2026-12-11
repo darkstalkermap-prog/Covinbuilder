@@ -3,6 +3,7 @@
 
 #include "ArcaneRealms.h"
 #include "Building/WWBuildCatalog.h"
+#include "Building/WWMechanismSubsystem.h"
 #include "Components/PointLightComponent.h"
 #include "Game/WWAssets.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -107,6 +108,65 @@ namespace
 			AddFace(B, Poly, Centroid, Part.SmoothRadii.X > 0.f ? &Part : nullptr);
 		}
 	}
+
+	/** A part moved so that Origin becomes its zero (the moving mesh is built about its pivot). */
+	FWWPartDef Shifted(const FWWPartDef& Part, const FVector& Origin)
+	{
+		FWWPartDef Out = Part;
+		Out.Center -= Origin;
+		Out.SmoothCenter -= Origin;
+		return Out;
+	}
+
+	/** Builds parts [From, To) into Target's sections (one per material slot) and its collision hulls. */
+	void BuildMesh(UProceduralMeshComponent* Target, const FWWPieceDef& Def, int32 From, int32 To, const FVector& Origin, bool bCollide)
+	{
+		Target->ClearAllMeshSections();
+		for (int32 Slot = 0; Slot < WWBuildSlot::Count; ++Slot)
+		{
+			FMeshBuffers Buffers;
+			for (int32 I = From; I < To; ++I)
+			{
+				if (Def.Parts[I].Slot == Slot)
+				{
+					AddPart(Buffers, Shifted(Def.Parts[I], Origin));
+				}
+			}
+			if (Buffers.Vertices.Num() > 0)
+			{
+				Target->CreateMeshSection_LinearColor(Slot, Buffers.Vertices, Buffers.Triangles, Buffers.Normals, Buffers.UVs,
+					TArray<FLinearColor>(), Buffers.Tangents, false);
+			}
+		}
+		if (!bCollide)
+		{
+			Target->ClearCollisionConvexMeshes();
+			Target->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Target->SetCastShadow(false);
+			return;
+		}
+		TArray<TArray<FVector>> Hulls;
+		for (int32 I = From; I < To; ++I)
+		{
+			if (Def.Parts[I].Profile.Num() >= 3)
+			{
+				Shifted(Def.Parts[I], Origin).GetCorners(Hulls.AddDefaulted_GetRef());
+			}
+		}
+		Target->SetCollisionConvexMeshes(Hulls);
+	}
+
+	/** One glowing box (builders' numerals on a dial face). */
+	void AddBox(FMeshBuffers& B, const FVector& Center, const FVector& Size, const FRotator& Rotation)
+	{
+		FWWPartDef Part;
+		Part.Center = Center;
+		Part.LengthX = Size.X;
+		Part.Rotation = Rotation;
+		const float Hy = Size.Y * 0.5f, Hz = Size.Z * 0.5f;
+		Part.Profile = { FVector2D(-Hy, -Hz), FVector2D(Hy, -Hz), FVector2D(Hy, Hz), FVector2D(-Hy, Hz) };
+		AddPart(B, Part);
+	}
 }
 
 AWWBuildPiece::AWWBuildPiece()
@@ -139,43 +199,42 @@ void AWWBuildPiece::InitPiece(FName InDefId, bool bInGhost)
 		Colors.Add(Def->Colors[Slot]);
 	}
 
-	Mesh->ClearAllMeshSections();
-	for (int32 Slot = 0; Slot < WWBuildSlot::Count; ++Slot)
+	TriggerKind = Def->Trigger;
+	OpensKind = Def->Opens;
+	const int32 NumParts = Def->Parts.Num();
+	const int32 FirstMoving = Def->FirstMoving >= 0 && Def->FirstMoving < NumParts ? Def->FirstMoving : NumParts;
+	BuildMesh(Mesh, *Def, 0, FirstMoving, FVector::ZeroVector, !bGhost);
+
+	if (FirstMoving < NumParts)
 	{
-		FMeshBuffers Buffers;
-		for (const FWWPartDef& Part : Def->Parts)
-		{
-			if (Part.Slot == Slot)
-			{
-				AddPart(Buffers, Part);
-			}
-		}
-		if (Buffers.Vertices.Num() > 0)
-		{
-			Mesh->CreateMeshSection_LinearColor(Slot, Buffers.Vertices, Buffers.Triangles, Buffers.Normals, Buffers.UVs,
-				TArray<FLinearColor>(), Buffers.Tangents, false);
-		}
+		// The moving part is its own mesh, built about its pivot, so turning or shifting the component opens it.
+		MovingMesh = NewObject<UProceduralMeshComponent>(this, TEXT("Moving"));
+		MovingMesh->SetupAttachment(Mesh);
+		MovingMesh->SetMobility(EComponentMobility::Movable);
+		MovingMesh->bUseComplexAsSimpleCollision = false;
+		MovingMesh->bUseAsyncCooking = false;
+		MovingMesh->SetCollisionProfileName(TEXT("BlockAll"));
+		MovingMesh->SetRelativeLocation(Def->Pivot);
+		BuildMesh(MovingMesh, *Def, FirstMoving, NumParts, Def->Pivot, !bGhost);
+		MovingMesh->RegisterComponent();
+	}
+	if (!Def->FaceOut.IsNearlyZero())
+	{
+		FaceMesh = NewObject<UProceduralMeshComponent>(this, TEXT("Face"));
+		FaceMesh->SetupAttachment(Mesh);
+		FaceMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FaceMesh->SetCastShadow(false);
+		FaceMesh->RegisterComponent();
+	}
+	if (Def->bWalkThrough && !bGhost)
+	{
+		// Seen by spells and the eye; the wizard and the camera pass through.
+		Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	}
 
-	if (bGhost)
+	if (!bGhost)
 	{
-		Mesh->ClearCollisionConvexMeshes();
-		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Mesh->SetCastShadow(false);
-	}
-	else
-	{
-		TArray<TArray<FVector>> Hulls;
-		Hulls.Reserve(Def->Parts.Num());
-		for (const FWWPartDef& Part : Def->Parts)
-		{
-			if (Part.Profile.Num() >= 3)
-			{
-				Part.GetCorners(Hulls.AddDefaulted_GetRef());
-			}
-		}
-		Mesh->SetCollisionConvexMeshes(Hulls);
-
 		// Anything that burns lights its surroundings with a shadow-casting firelight.
 		const float Flame = Def->Emissive[WWBuildSlot::Accent];
 		const FLinearColor Accent = Def->Colors[WWBuildSlot::Accent];
@@ -231,11 +290,165 @@ void AWWBuildPiece::InitPiece(FName InDefId, bool bInGhost)
 	}
 
 	ApplyMaterials();
+	if (FaceMesh)
+	{
+		SetFace(0);
+	}
+	if (!bGhost && HasMechanism())
+	{
+		if (UWWMechanismSubsystem* Mechanisms = UWWMechanismSubsystem::Get(this))
+		{
+			Mechanisms->Register(this);
+		}
+	}
+}
+
+void AWWBuildPiece::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (!bGhost && HasMechanism())
+	{
+		if (UWWMechanismSubsystem* Mechanisms = UWWMechanismSubsystem::Get(this))
+		{
+			Mechanisms->Unregister(this);
+		}
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AWWBuildPiece::SetOpen(bool bOpen, bool bInstant)
+{
+	bOpenTarget = bOpen;
+	if (!MovingMesh)
+	{
+		OpenAmount = bOpen ? 1.f : 0.f;
+		return;
+	}
+	if (bInstant)
+	{
+		OpenAmount = bOpen ? 1.f : 0.f;
+		ApplyOpenAmount();
+		return;
+	}
+	SetActorTickEnabled(true);
+}
+
+void AWWBuildPiece::ApplyOpenAmount()
+{
+	const FWWPieceDef* Def = FWWBuildCatalog::Find(DefId);
+	if (!Def || !MovingMesh)
+	{
+		return;
+	}
+	// Eased at both ends, so a door starts and stops softly and a wall settles into the ground.
+	const float E = OpenAmount * OpenAmount * (3.f - 2.f * OpenAmount);
+	MovingMesh->SetRelativeLocationAndRotation(Def->Pivot + Def->Shift * E,
+		FRotator(Def->Turn.Pitch * E, Def->Turn.Yaw * E, Def->Turn.Roll * E), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void AWWBuildPiece::SetLit(float Amount)
+{
+	const float Clamped = FMath::Clamp(Amount, 0.f, 1.f);
+	if (!FMath::IsNearlyEqual(Clamped, Lit, 0.01f))
+	{
+		Lit = Clamped;
+		ApplyLit();
+	}
+}
+
+void AWWBuildPiece::ApplyLit()
+{
+	const FWWPieceDef* Def = FWWBuildCatalog::Find(DefId);
+	if (!Def)
+	{
+		return;
+	}
+	for (int32 I = 0; I < LitMaterials.Num(); ++I)
+	{
+		if (UMaterialInstanceDynamic* Material = LitMaterials[I])
+		{
+			// The last entry is the dial's face when it has one: it always glows a little, brighter on the right number.
+			const bool bFace = FaceMesh && I == LitMaterials.Num() - 1;
+			const float Base = bFace ? 1.2f : Def->Emissive[WWBuildSlot::Accent];
+			Material->SetScalarParameterValue(TEXT("Emissive"), Base + Lit * (bFace ? 5.f : 4.f));
+		}
+	}
+}
+
+void AWWBuildPiece::SetFace(int32 Value)
+{
+	const FWWPieceDef* Def = FWWBuildCatalog::Find(DefId);
+	if (!FaceMesh || !Def || Value == FaceShown)
+	{
+		return;
+	}
+	FaceShown = Value;
+	// Builders' numerals, as on the old vaults: a bar is five, a dot is one, zero is an upright stroke.
+	const WWMechanisms::FNumeral N = WWMechanisms::Numeral(Value);
+	const FVector Out = Def->FaceOut.GetSafeNormal();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Out).GetSafeNormal();
+	const FRotator Facing = Right.Rotation();
+	const FVector C = Def->FaceCenter + Out * 0.6f;
+	FMeshBuffers B;
+	if (N.bZero)
+	{
+		AddBox(B, C, FVector(4.f, 1.2f, 30.f), Facing);
+	}
+	float Z = -24.f;
+	for (int32 I = 0; I < N.Bars; ++I, Z += 10.f)
+	{
+		AddBox(B, C + FVector(0.f, 0.f, Z), FVector(26.f, 1.2f, 5.f), Facing);
+	}
+	if (N.Dots > 0)
+	{
+		Z += 4.f;
+		for (int32 I = 0; I < N.Dots; ++I)
+		{
+			AddBox(B, C + Right * ((I - (N.Dots - 1) * 0.5f) * 7.f) + FVector(0.f, 0.f, Z), FVector(5.f, 1.2f, 5.f), Facing);
+		}
+	}
+	FaceMesh->ClearAllMeshSections();
+	if (B.Vertices.Num() > 0)
+	{
+		FaceMesh->CreateMeshSection_LinearColor(0, B.Vertices, B.Triangles, B.Normals, B.UVs, TArray<FLinearColor>(), B.Tangents, false);
+	}
+	ApplyMaterials();
+}
+
+FVector AWWBuildPiece::GetThreadPoint() const
+{
+	// The middle of what shows above the piece's base, a little low: a hidden stair's steps underground, or a wall
+	// that has sunk, do not count.
+	FBox Box(ForceInit);
+	if (Mesh) { Box += Mesh->Bounds.GetBox(); }
+	if (MovingMesh) { Box += MovingMesh->Bounds.GetBox(); }
+	if (!Box.IsValid)
+	{
+		return GetActorLocation();
+	}
+	Box.Min.Z = FMath::Max(Box.Min.Z, GetActorLocation().Z);
+	Box.Max.Z = FMath::Max(Box.Max.Z, Box.Min.Z);
+	const FVector Middle = Box.GetCenter();
+	return FVector(Middle.X, Middle.Y, Box.Min.Z + (Box.Max.Z - Box.Min.Z) * 0.4f);
 }
 
 void AWWBuildPiece::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (MovingMesh)
+	{
+		const float Target = bOpenTarget ? 1.f : 0.f;
+		if (OpenAmount != Target)
+		{
+			const FWWPieceDef* Def = FWWBuildCatalog::Find(DefId);
+			const float Seconds = Def ? FMath::Max(Def->OpenSeconds, 0.05f) : 0.8f;
+			OpenAmount = FMath::FInterpConstantTo(OpenAmount, Target, DeltaSeconds, 1.f / Seconds);
+			ApplyOpenAmount();
+		}
+		else if (!Glow)
+		{
+			SetActorTickEnabled(false);
+		}
+	}
 	if (Glow)
 	{
 		GlowPhase += DeltaSeconds;
@@ -304,19 +517,29 @@ void AWWBuildPiece::ApplyMaterials()
 	{
 		return;
 	}
-	for (int32 Slot = 0; Slot < WWBuildSlot::Count; ++Slot)
+	LitMaterials.Reset();
+	for (UProceduralMeshComponent* Target : { Mesh.Get(), MovingMesh.Get() })
 	{
-		if (Slot >= Mesh->GetNumSections())
+		if (!Target)
 		{
-			break;
+			continue;
 		}
-		if (bGhost)
+		for (int32 Slot = 0; Slot < WWBuildSlot::Count; ++Slot)
 		{
-			const FLinearColor Tint = bGhostValid ? FLinearColor(0.35f, 0.75f, 1.f) : FLinearColor(1.f, 0.2f, 0.15f);
-			Mesh->SetMaterial(Slot, WWAssets::MakeGlow(this, Tint, 0.4f, 1.5f));
-		}
-		else if (Colors.IsValidIndex(Slot))
-		{
+			if (Slot >= Target->GetNumSections())
+			{
+				break;
+			}
+			if (bGhost)
+			{
+				const FLinearColor Tint = bGhostValid ? FLinearColor(0.35f, 0.75f, 1.f) : FLinearColor(1.f, 0.2f, 0.15f);
+				Target->SetMaterial(Slot, WWAssets::MakeGlow(this, Tint, 0.4f, 1.5f));
+				continue;
+			}
+			if (!Colors.IsValidIndex(Slot))
+			{
+				continue;
+			}
 			// Stock colours stand for real materials: use the scanned surface when it is installed.
 			// A recoloured piece keeps its surface and is painted over it.
 			UMaterialInstanceDynamic* Surface = nullptr;
@@ -334,19 +557,37 @@ void AWWBuildPiece::ApplyMaterials()
 			}
 			if (Surface)
 			{
-				Mesh->SetMaterial(Slot, Surface);
+				Target->SetMaterial(Slot, Surface);
+				continue;
 			}
-			else
+			// A glowing surface that already has a light of its own (Glow) is kept dim: Lumen bounces
+			// bright emissive surfaces around a room and washed the cottage in the cauldron's green.
+			float Emissive = Def->Emissive[Slot];
+			if (Glow && !bGlowIsFire && Slot == WWBuildSlot::Accent)
 			{
-				// A glowing surface that already has a light of its own (Glow) is kept dim: Lumen bounces
-				// bright emissive surfaces around a room and washed the cottage in the cauldron's green.
-				float Emissive = Def->Emissive[Slot];
-				if (Glow && !bGlowIsFire && Slot == WWBuildSlot::Accent)
-				{
-					Emissive *= 0.3f;
-				}
-				Mesh->SetMaterial(Slot, WWAssets::MakeTint(this, Colors[Slot], Def->Roughness[Slot], Emissive));
+				Emissive *= 0.3f;
+			}
+			UMaterialInstanceDynamic* Tint = WWAssets::MakeTint(this, Colors[Slot], Def->Roughness[Slot], Emissive);
+			Target->SetMaterial(Slot, Tint);
+			if (Slot == WWBuildSlot::Accent && HasMechanism() && Tint)
+			{
+				LitMaterials.Add(Tint);
 			}
 		}
+	}
+	if (FaceMesh && FaceMesh->GetNumSections() > 0)
+	{
+		const FLinearColor Ink = FMath::Lerp(Def->Colors[WWBuildSlot::Accent], FLinearColor(0.35f, 0.85f, 1.f), bGhost ? 0.f : 1.f);
+		UMaterialInstanceDynamic* Glowing = bGhost ? WWAssets::MakeGlow(this, FLinearColor(0.35f, 0.75f, 1.f), 0.4f, 1.5f)
+			: WWAssets::MakeTint(this, Ink, 0.3f, 1.2f);
+		FaceMesh->SetMaterial(0, Glowing);
+		if (!bGhost && Glowing)
+		{
+			LitMaterials.Add(Glowing);
+		}
+	}
+	if (!bGhost)
+	{
+		ApplyLit();
 	}
 }
