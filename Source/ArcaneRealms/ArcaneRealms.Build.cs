@@ -16,6 +16,8 @@ public class ArcaneRealms : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
+			"ApplicationCore",
+			"ImageWrapper",
 			"AssetRegistry",
 			"ProceduralMeshComponent",
 			"RHI",

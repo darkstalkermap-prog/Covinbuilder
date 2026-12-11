@@ -88,6 +88,9 @@ public:
 	void ClearAll();
 	void GetAllPlants(TArray<FWWPlant>& Out) const;
 	void SetAllPlants(const TArray<FWWPlant>& In);
+	/** Meadow grass cleared by the growth spell (circles), kept in saves. */
+	void GetGroundCleared(TArray<FVector4f>& Out) const;
+	void SetGroundCleared(const TArray<FVector4f>& In);
 	int32 GetPlantCount() const;
 
 	/** How many species are drawn with imported meshes rather than stand-in shapes. */

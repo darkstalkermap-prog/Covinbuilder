@@ -425,6 +425,12 @@ void AWWGroundCover::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
+void AWWGroundCover::SetCleared(const TArray<FVector4f>& In)
+{
+	ResetAll();
+	Cleared = In;
+}
+
 void AWWGroundCover::ResetAll()
 {
 	Cleared.Reset();

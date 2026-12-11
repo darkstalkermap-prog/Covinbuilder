@@ -9,6 +9,7 @@
 #include "Building/WWTownPieces.h"
 #include "EngineUtils.h"
 #include "Game/WWCaptureDirector.h"
+#include "Game/WWPlaytest.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -31,10 +32,12 @@
 namespace
 {
 	// Benchmark and play-through runs (-WWCapture) save to their own slot, never over the player's world.
+	// Playtests (-WWPlaytestSet) have a slot of their own too, kept from one run to the next.
 	const TCHAR* SaveSlotName()
 	{
 		static const bool bCapture = FCString::Strifind(FCommandLine::Get(), TEXT("-WWCapture=")) != nullptr;
-		return bCapture ? TEXT("ArcaneRealmsCaptureTest") : TEXT("ArcaneRealmsWorld");
+		static const bool bPlaytest = !AWWPlaytest::RequestedSet().IsEmpty();
+		return bCapture ? TEXT("ArcaneRealmsCaptureTest") : bPlaytest ? TEXT("ArcaneRealmsPlaytest") : TEXT("ArcaneRealmsWorld");
 	}
 	const int32 GSaveUserIndex = 0;
 }
@@ -75,8 +78,12 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Puzzles->Initialize(Terrain, Vegetation);
 	Textiles = World->SpawnActor<AWWTextileWorld>(AWWTextileWorld::StaticClass(), FTransform::Identity, Params);
 
-	// Benchmark captures always start from the freshly generated world.
-	UWWSaveGame* Save = (bAutoLoadOnStart && AWWCaptureDirector::RequestedFolder().IsEmpty()) ? ReadSaveSlot() : nullptr;
+	// Benchmark captures and scripted playtests start from the freshly generated world, except the
+	// playtest that checks a world comes back after quitting (and the hand-driven one).
+	const FString PlaytestSet = AWWPlaytest::RequestedSet();
+	const bool bFreshForTest = !AWWCaptureDirector::RequestedFolder().IsEmpty()
+		|| (!PlaytestSet.IsEmpty() && PlaytestSet != TEXT("reload") && PlaytestSet != TEXT("manual"));
+	UWWSaveGame* Save = (bAutoLoadOnStart && !bFreshForTest) ? ReadSaveSlot() : nullptr;
 	if (Save)
 	{
 		ApplySaveToWorld(Save);
@@ -123,6 +130,14 @@ void AWWGameMode::StartPlay()
 		if (AWWCaptureDirector* Capture = GetWorld()->SpawnActor<AWWCaptureDirector>())
 		{
 			Capture->Begin(CaptureFolder);
+		}
+	}
+	const FString PlaytestFolder = AWWPlaytest::RequestedFolder();
+	if (!PlaytestFolder.IsEmpty() && !AWWPlaytest::RequestedSet().IsEmpty() && AWWPlaytest::RequestedSet() != TEXT("manual"))
+	{
+		if (AWWPlaytest* Playtest = GetWorld()->SpawnActor<AWWPlaytest>())
+		{
+			Playtest->Begin(PlaytestFolder, AWWPlaytest::RequestedSet());
 		}
 	}
 }
@@ -498,6 +513,7 @@ bool AWWGameMode::SaveWorld()
 	Save->CellSize = Terrain->GetCellSize();
 	Terrain->GetHeights(Save->Heights);
 	Vegetation->GetAllPlants(Save->Plants);
+	Vegetation->GetGroundCleared(Save->GroundCleared);
 	Save->Karst = Karst ? Karst->GetPillars() : TArray<FWWKarstPillar>();
 	Save->TimeOfDay = Environment->GetTimeOfDay();
 	Save->Ruleset = static_cast<uint8>(Ruleset);
@@ -581,6 +597,7 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 		Terrain->GenerateFromSeed(Save->Seed);
 	}
 	Vegetation->SetAllPlants(Save->Plants);
+	Vegetation->SetGroundCleared(Save->GroundCleared);
 	if (Mist)
 	{
 		Mist->Initialize(Terrain, Environment);

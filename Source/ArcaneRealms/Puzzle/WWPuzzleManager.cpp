@@ -2,6 +2,8 @@
 #include "Puzzle/WWPuzzleManager.h"
 
 #include "ArcaneRealms.h"
+#include "Building/WWBuildPiece.h"
+#include "EngineUtils.h"
 #include "Core/WWPuzzleLogic.h"
 #include "Game/WWGameMode.h"
 #include "Kismet/GameplayStatics.h"
@@ -15,6 +17,8 @@ struct FWWSiteSearch
 {
 	WWPuzzle::FRng Rng;
 	TArray<FVector> Taken;
+	/** Everything already built (cottage, village, huts): a mystery levels 13 m of ground around itself. */
+	TArray<FVector2D> Built;
 	explicit FWWSiteSearch(uint32 Seed) : Rng(Seed) {}
 };
 
@@ -103,6 +107,10 @@ bool AWWPuzzleManager::FindSite(FWWSiteSearch& Search, float MinRadius, float Ma
 		{
 			bGood = bGood && FVector::DistSquared2D(Other, Candidate) > FMath::Square(1800.f);
 		}
+		for (const FVector2D& Piece : Search.Built)
+		{
+			bGood = bGood && FVector2D::DistSquared(Piece, FVector2D(Candidate)) > FMath::Square(1600.f);
+		}
 		if (bGood)
 		{
 			Search.Taken.Add(Candidate);
@@ -123,6 +131,13 @@ void AWWPuzzleManager::GenerateInitial(int32 Seed)
 	FWWSiteSearch Search(static_cast<uint32>(Seed) * 31u + 5u);
 	Search.Taken.Add(FVector(0.f, 1500.f, 0.f));   // the cottage
 	Search.Taken.Add(FVector(0.f, -350.f, 0.f));   // where the wizard arrives
+	for (TActorIterator<AWWBuildPiece> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsGhost() && !IsPuzzlePiece(*It))
+		{
+			Search.Built.Add(FVector2D(It->GetActorLocation()));
+		}
+	}
 
 	const int32 NumKinds = static_cast<int32>(EWWPuzzleKind::Count);
 	const int32 Total = NumKinds + 8;
@@ -135,7 +150,9 @@ void AWWPuzzleManager::GenerateInitial(int32 Seed)
 		const float Fraction = bStarter ? 0.f : static_cast<float>(I - NumKinds + 1) / static_cast<float>(Total - NumKinds);
 		const float MinRadius = bStarter ? 2200.f : FMath::Lerp(5000.f, Reach - 2500.f, Fraction);
 		const float MaxRadius = bStarter ? 4800.f : FMath::Lerp(8000.f, Reach, Fraction);
-		if (!FindSite(Search, MinRadius, MaxRadius, Data.Location))
+		// Starters go further out when the near ring is full of houses.
+		if (!FindSite(Search, MinRadius, MaxRadius, Data.Location)
+			&& (!bStarter || !FindSite(Search, MaxRadius, MaxRadius * 2.f, Data.Location)))
 		{
 			continue;
 		}

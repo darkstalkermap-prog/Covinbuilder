@@ -1,0 +1,56 @@
+# Playtest: checklist and how to run it
+
+Goal (roadmap "Order of work", step 2): play phases 1 to 2b through (movement, spells, building, mysteries,
+grimoire, saving, audio) in a real build and fix what misbehaves; walk from the forest into the cottage; make
+one terrain edit and place one piece, quit, start again and find both. Editable terrain stays.
+
+## Scripted playtests (real input)
+
+`Game/WWPlaytest.*` plays the game through `APlayerController::InputKey`, the same entry the viewport uses for a
+real keyboard and mouse: keys are pressed and released, mouse buttons held, and turning is mouse movement. The
+wizard's movement, camera, spells, saving and quitting code run exactly as for a player.
+
+```
+<game> -windowed -ResX=1280 -ResY=720 -WWPlaytest=<folder> -WWPlaytestSet=<set> [-WWPlaytestHour=<h>] [-WWPlaytestFrames=0]
+```
+`<game>` is the packaged `ArcaneRealms.exe`, or `UnrealEditor.exe <uproject> -game`.
+
+| Set | What it does | Pass when |
+|---|---|---|
+| `walk` | Finds the nearest woods (10+ trees within 15 m) and starts there, then holds W (and Shift on open ground) and steers with the mouse to the cottage door and inside; looks round the room | the wizard ends in the room |
+| `edit` | Shape the Land (1) aimed at the meadow, left button held 3 s; Conjure (3), one click; then Esc, Enter (save and quit) | the ground rose, one new piece |
+| `reload` | Starts again from that save (run it after `edit`, same folder) | the ground height and the piece (kind, place) are as they were |
+| `tour` | Space, F + Space, F, X, spells 2 (grow, clear), 3 (conjure, dismiss), 4 (carry), 5 (summon), B at the hearth, 6 (cast fire), J, V, R at a speaking stone and the right number key | every action has its effect |
+| `manual` | No script; only the playtest save slot, for checking by hand | - |
+
+Playtests save to the slot `ArcaneRealmsPlaytest`, never over the player's world. Results: `<folder>/result_<set>.txt`;
+footage: `<folder>/frames_<set>/` (JPEG, with game times in `frames_<set>.csv`), made into a video by
+`G:\GameDev\tools\covin_video.py <folder> <set> <out.mp4> "<caption>"`. Frame times in `result_walk.txt` are clean only with `-WWPlaytestFrames=0`.
+
+Debug switches for the `walk` set (they act while it stands still for its first 6 s):
+`-WWProbeFlags=VolumetricCloud,SkyLighting,Fog` turns each listed engine show flag off for 0.6 s in turn and logs when, so the
+footage shows which feature draws something odd; `-WWProbe [-WWProbeX=170 -WWProbeY=190]` lists what lies under that screen
+pixel (meshes, fog volumes).
+
+## Checklist (2026-12-11)
+
+| # | Item | State |
+|---|---|---|
+| 1 | Packaged Windows build (Development) cooks and runs | done: no cook warnings; 16-view tour 10-18 ms a frame |
+| 2 | Walk from the forest into the cottage, real input | done (`walk`): 115 m from a wood, through the door, no snags |
+| 3 | Terrain edit + placed piece survive quitting and restarting | done (`edit` then `reload`) |
+| 4 | A way to quit from inside the game | fixed: there was none (only Alt+F4, unsaved work lost silently). Esc asks; Enter saves and quits, N quits without saving, Esc again stays |
+| 5 | Core actions through real input | done (`tour`, 16 of 16) |
+| 6 | Mysteries placed inside the village | fixed: the five starter mysteries avoided only the cottage, so the village (added later) stood on them; a riddle stone was behind a house and their 13 m levelling could cut house plots. Now 16 m clear of anything built, further out when the near ring is full. Worlds saved before keep their old spots (F7 makes a new world) |
+| 7 | 9 m aim ring always on, sweeping across the view while walking | fixed: hidden while moving unless a cast button is held |
+| 8 | Key list over bright sky hard to read | fixed: faint dark backing, lighter text |
+| 9 | Benchmark views `02_cottage` and `09_night` look into a village tower | open (benchmark camera only, not the game) |
+| 10 | Engine notice "skydome does not cover that part of the screen" for the first frame after a long teleport | open, non-shipping builds only, one frame |
+| 11 | The aim rings are debug lines: a Shipping build would show none | open: needs a real mesh or decal ring before any Shipping build |
+| 12 | Grass cleared by the growth spell grows back after loading | fixed: the cleared circles are saved (`GroundCleared`, empty in older saves); checked by `edit` / `reload` |
+| 13 | Packaged build had no working cloud material (the engine's cloud material is only named by a path, so it was not cooked): no clouds by day, a fallback blob | fixed: `/Engine/EngineSky/VolumetricClouds` added to the cook list in `DefaultGame.ini`. Costs about 2.5 ms a frame (packaged walk 16.7 ms average, 24 ms 99th percentile, was 14.2 / 21) |
+| 14 | At night one cloud low over the hills glows pale blue, the brightest thing on screen | open. It is a volumetric cloud lit by the sky light (gone with `ShowFlag.SkyLighting 0`, unchanged without directional lights). Tried without visible effect: less moonlight on clouds (`CloudScatteredLuminanceScale`), cloud albedo x 0.25 at night, `SkyLightCloudBottomOcclusion` 1, clouds out of the sky capture, thinner valley and grove mist. Next to try: lower the night sky light (1.6) and light the ground another way, or a night cloud layer that is lower in coverage |
+| 15 | Test steering grazed the 110 cm door frame when coming from the side | not a game fault: a player lined up with the door passes; the scripted walk enters cleanly when it starts in front |
+
+Last full run (packaged build, 2026-12-11): `walk` day and night, `edit`, `reload`, `tour` 16 of 16 all pass; no errors in the
+game log; footage in `G:\GameDev\exports\covin\final\video`.

@@ -20,6 +20,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Building/WWBuildPiece.h"
 #include "Knowledge/WWKnowledgeComponent.h"
 #include "Puzzle/WWPuzzle.h"
@@ -391,6 +392,41 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 	if (PC->WasInputKeyJustPressed(EKeys::F6)) { GameMode->LoadWorld(); }
 	if (PC->WasInputKeyJustPressed(EKeys::F7)) { GameMode->NewWorld(); }
 	if (PC->WasInputKeyJustPressed(EKeys::M)) { GameMode->CycleRuleset(); }
+
+	// Leaving: Esc asks first (or closes an open panel); Enter saves and quits, N quits without saving.
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	const bool bAskingToQuit = Now < QuitPromptUntil;
+	if (PC->WasInputKeyJustPressed(EKeys::Escape))
+	{
+		if (Wardrobe->IsPanelOpen())
+		{
+			Wardrobe->ClosePanel();
+		}
+		else if (bAskingToQuit)
+		{
+			QuitPromptUntil = -1.0;
+			GameMode->ShowMessage(TEXT("Carry on, Worldweaver."), 1.5f);
+		}
+		else
+		{
+			QuitPromptUntil = Now + 10.0;
+			GameMode->ShowMessage(TEXT("Leave the world?   Enter: save and quit   N: quit without saving   Esc: stay"), 10.f);
+		}
+	}
+	else if (bAskingToQuit && (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::N)))
+	{
+		const bool bSave = PC->WasInputKeyJustPressed(EKeys::Enter);
+		QuitPromptUntil = -1.0;
+		if (bSave && !GameMode->SaveWorld())
+		{
+			GameMode->ShowMessage(TEXT("Saving failed, so the game stays open. See the log."), 6.f);
+		}
+		else
+		{
+			UE_LOG(LogArcane, Log, TEXT("Quit requested by the player (%s)."), bSave ? TEXT("saved first") : TEXT("not saved"));
+			UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
+		}
+	}
 	if (PC->WasInputKeyJustPressed(EKeys::F8))
 	{
 		const WWGraphics::EPreset Preset = WWGraphics::Next(WWGraphics::Current());

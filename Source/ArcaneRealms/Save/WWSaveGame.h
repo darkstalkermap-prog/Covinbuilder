@@ -39,6 +39,8 @@ public:
 
 	// Living world
 	UPROPERTY() TArray<FWWPlant> Plants;
+	/** Meadow grass cleared (x, y, radius, 1) or let grow again (0) with the growth spell; empty in older saves. */
+	UPROPERTY() TArray<FVector4f> GroundCleared;
 	UPROPERTY() TArray<FWWSavedPiece> Pieces;
 	/** Limestone pillars (empty in a world saved before they existed: they are made then). */
 	UPROPERTY() TArray<FWWKarstPillar> Karst;

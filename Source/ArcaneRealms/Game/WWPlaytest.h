@@ -1,0 +1,117 @@
+// Arcane Realms: The Worldweaver
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "InputCoreTypes.h"
+#include "WWPlaytest.generated.h"
+
+class APlayerController;
+class AWWWizardCharacter;
+
+/**
+ * Scripted playtests that play the game through its own input path: key presses, mouse buttons and
+ * mouse movement are fed to the player controller exactly as the viewport feeds real ones, so the
+ * wizard's movement, camera, spells, saving and quitting code all run as they do for a player.
+ *
+ *   -WWPlaytest=<folder> -WWPlaytestSet=walk    from the nearest forest to the cottage door and inside
+ *   -WWPlaytestSet=edit                         raise a hill, conjure a piece, Esc + Enter (save and quit)
+ *   -WWPlaytestSet=reload                       start again: the hill and the piece must be back
+ *   -WWPlaytestSet=tour                         jump, fly, blink, every spell, study, grimoire, first person
+ *   -WWPlaytestSet=manual                       no script, only the playtest save slot (for hand checks)
+ * Options: -WWPlaytestHour=<h> (walk), -WWPlaytestFrames=0 (no pictures: clean frame timings).
+ * Frames go to <folder>/frames/f_00000.png with their times in frames.csv; results in result.txt.
+ */
+UCLASS()
+class ARCANEREALMS_API AWWPlaytest : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AWWPlaytest();
+
+	static FString RequestedFolder();
+	static FString RequestedSet();
+
+	void Begin(const FString& InFolder, const FString& InSet);
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+private:
+	// Input, through APlayerController::InputKey like the game viewport.
+	void KeyEvent(const FKey& Key, bool bDown);
+	void Hold(const FKey& Key);
+	void Let(const FKey& Key);
+	void Tap(const FKey& Key);
+	void MouseMove(float DeltaX, float DeltaY);
+	/** Turns the view toward a world point with mouse movement; returns the angle still to go (degrees). */
+	float TurnToward(const FVector& Target, float PitchDeg, float DeltaSeconds, float MaxDegPerSecond = 160.f);
+	/** Turns so the aim ray (the camera's centre line) lands on a ground point; returns the miss in cm. */
+	float AimAt(const FVector& Ground, float DeltaSeconds);
+	void PumpTaps();
+
+	void Record(float DeltaSeconds);
+	void OnShot(int32 Width, int32 Height, const TArray<FColor>& Colors);
+	FDelegateHandle ShotHandle;
+	FString PendingFrame;
+	void Note(const FString& Line);
+	void Finish(bool bPass, const FString& Why);
+	void Quit();
+	void WaitForFrames();
+
+	void TickWalk(float DeltaSeconds);
+	void TickEdit(float DeltaSeconds);
+	void TickReload(float DeltaSeconds);
+	void TickTour(float DeltaSeconds);
+	void Check(bool bOk, const FString& What);
+	bool PlanWalk();
+
+	APlayerController* Controller() const;
+	AWWWizardCharacter* Wizard() const;
+	int32 CountPieces() const;
+	FVector Ground(const FVector2D& At) const;
+
+	FString Folder;
+	FString Set;
+	bool bFrames = true;
+	bool bDone = false;
+	double Clock = 0.0;
+	double PhaseClock = 0.0;
+	int32 Phase = 0;
+	double NextFrame = 0.0;
+	int32 FrameIndex = 0;
+	FString FrameTimes;
+	FString Log;
+
+	TMap<FKey, int32> TapFrames;   // keys pressed by Tap, released a few frames later
+
+	// Walk.
+	TArray<FVector> Waypoints;
+	int32 Waypoint = 0;
+	FVector CottageCentre = FVector::ZeroVector;
+	float StuckFor = 0.f;
+	int32 Sidesteps = 0;
+	float SidestepFor = 0.f;
+	bool bSidestepRight = true;
+	double WalkStart = 0.0;
+	TArray<float> FrameMs;
+
+	// Edit / reload.
+	FVector HillAt = FVector::ZeroVector;
+	FVector PieceAim = FVector::ZeroVector;
+	float HillBefore = 0.f;
+	float HillAfter = 0.f;
+	int32 PiecesBefore = 0;
+	FName PieceDef;
+	FTransform PieceTransform;
+	FString Checks;
+	int32 Failures = 0;
+
+	// Tour.
+	FVector Mark = FVector::ZeroVector;
+	FVector BlinkAt = FVector::ZeroVector;
+	float Number = 0.f;
+	TWeakObjectPtr<AActor> Thing;
+	int32 Passed = 0;
+	double ActedAt = -1.0;
+};

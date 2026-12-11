@@ -461,6 +461,19 @@ void AWWVegetationManager::GetAllPlants(TArray<FWWPlant>& Out) const
 	}
 }
 
+void AWWVegetationManager::GetGroundCleared(TArray<FVector4f>& Out) const
+{
+	Out = GroundCover ? GroundCover->GetCleared() : TArray<FVector4f>();
+}
+
+void AWWVegetationManager::SetGroundCleared(const TArray<FVector4f>& In)
+{
+	if (GroundCover)
+	{
+		GroundCover->SetCleared(In);
+	}
+}
+
 void AWWVegetationManager::SetAllPlants(const TArray<FWWPlant>& In)
 {
 	for (TArray<FWWPlant>& List : Plants)

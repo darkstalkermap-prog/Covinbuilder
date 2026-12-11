@@ -2,6 +2,7 @@
 #include "Magic/WWSpell.h"
 
 #include "DrawDebugHelpers.h"
+#include "Player/WWWizardCharacter.h"
 #include "Magic/WWSpellbookComponent.h"
 #include "World/WWTerrain.h"
 
@@ -19,6 +20,12 @@ bool UWWSpell::Spend(float Mana) const
 void UWWSpell::DrawGroundRing(const FWWSpellContext& Context, const FVector& Center, float Radius, const FLinearColor& RingColor)
 {
 	if (!Context.World)
+	{
+		return;
+	}
+	// While the wizard is on the move and not casting, the aim ring would only sweep across the view.
+	const bool bCasting = Context.Input.bPrimaryDown || Context.Input.bSecondaryDown;
+	if (!bCasting && Context.Caster && Context.Caster->GetVelocity().Size2D() > 150.f)
 	{
 		return;
 	}

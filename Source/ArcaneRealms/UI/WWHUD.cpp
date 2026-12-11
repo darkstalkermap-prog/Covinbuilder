@@ -19,7 +19,7 @@
 namespace
 {
 	const FLinearColor GHudText(0.92f, 0.90f, 0.82f);
-	const FLinearColor GHudDim(0.62f, 0.60f, 0.55f);
+	const FLinearColor GHudDim(0.76f, 0.74f, 0.68f);
 	const FLinearColor GHudPanel(0.f, 0.f, 0.f, 0.45f);
 	const FLinearColor GHudGold(1.f, 0.82f, 0.42f);
 }
@@ -86,10 +86,22 @@ void AWWHUD::DrawHUD()
 		TEXT("R interact   B study   J grimoire   K learning mode"),
 		TEXT("H hint   Shift+H hints on / off"),
 		TEXT("T +1 hour   [ ] time speed   M game mode"),
-		TEXT("O sound mixer   F5 save   F6 load   F7 new world"),
+		TEXT("O sound mixer   F5 save   F6 load   F7 new world   Esc quit"),
 		TEXT("I wardrobe   P mirror   R at a loom, wheel, vat, table or counter"),
 	};
 	float ControlsY = 18.f;
+	{
+		// A faint backing keeps the key list readable over bright sky and plaster.
+		float Widest = 0.f;
+		for (const TCHAR* Line : Controls)
+		{
+			float TextW = 0.f, TextH = 0.f;
+			GetTextSize(Line, TextW, TextH, GEngine->GetSmallFont(), UI);
+			Widest = FMath::Max(Widest, TextW);
+		}
+		const float Rows = static_cast<float>(UE_ARRAY_COUNT(Controls));
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.32f), W - Widest - 30.f, ControlsY - 5.f, Widest + 20.f, Rows * 18.f * UI + 8.f);
+	}
 	for (const TCHAR* Line : Controls)
 	{
 		float TextW = 0.f, TextH = 0.f;

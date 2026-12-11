@@ -37,6 +37,9 @@ public:
 	void Refresh(const FVector2D& Center, float Radius);
 	/** Forget cleared ground and refill every tile (a world was loaded or generated). */
 	void ResetAll();
+	/** Cleared and renewed circles, for saving; setting them refills every tile. */
+	const TArray<FVector4f>& GetCleared() const { return Cleared; }
+	void SetCleared(const TArray<FVector4f>& In);
 
 	int32 GetInstanceCount() const;
 	int32 GetMeshCount() const { return Meshes.Num(); }

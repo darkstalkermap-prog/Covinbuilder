@@ -110,4 +110,6 @@ private:
 	bool bStudio = false;
 	bool bStudioWasFirstPerson = false;
 	int32 StudioOpenCount = -1;
+	/** Real time until which Enter / N answer the "leave the world?" question. */
+	double QuitPromptUntil = -1.0;
 };
