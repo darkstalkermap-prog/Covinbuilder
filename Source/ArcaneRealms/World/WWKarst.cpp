@@ -3,6 +3,7 @@
 
 #include "ArcaneRealms.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/LocalFogVolumeComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Game/WWAssets.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -42,6 +43,10 @@ AWWKarst::AWWKarst()
 	Rock->bUseComplexAsSimpleCollision = true;
 	Rock->bUseAsyncCooking = true;
 	Rock->SetCollisionProfileName(TEXT("BlockAll"));
+	Falls = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Falls"));
+	Falls->SetupAttachment(Rock);
+	Falls->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Falls->SetCastShadow(false);
 }
 
 void AWWKarst::Initialize(AWWTerrain* InTerrain)
@@ -154,10 +159,31 @@ void AWWKarst::Build()
 		if (G) { G->DestroyComponent(); }
 	}
 	Greenery.Reset();
+	Falls->ClearAllMeshSections();
+	FallSections = 0;
+	for (ULocalFogVolumeComponent* Bank : Spray)
+	{
+		if (Bank) { Bank->DestroyComponent(); }
+	}
+	Spray.Reset();
 	if (Pillars.Num() == 0 || !Terrain)
 	{
 		return;
 	}
+	if (FallMaterials.Num() == 0)
+	{
+		// Core of the fall, its thinner veil, and the foam where it lands.
+		FallMaterials.Add(WWAssets::MakeGlow(this, FLinearColor(0.90f, 0.95f, 1.f), 0.7f, 1.1f));
+		FallMaterials.Add(WWAssets::MakeGlow(this, FLinearColor(0.85f, 0.92f, 0.97f), 0.16f, 0.5f));
+		FallMaterials.Add(WWAssets::MakeGlow(this, FLinearColor(0.95f, 0.97f, 1.f), 0.5f, 0.9f));
+		FallMaterials.Add(WWAssets::MakeGlow(this, FLinearColor(0.70f, 0.82f, 0.88f), 0.45f, 0.6f));
+	}
+	// The three tallest pillars carry a waterfall each.
+	TArray<int32> ByHeight;
+	for (int32 I = 0; I < Pillars.Num(); ++I) { ByHeight.Add(I); }
+	ByHeight.Sort([this](int32 A, int32 B) { return Pillars[A].Height > Pillars[B].Height; });
+	TSet<int32> WithFall;
+	for (int32 I = 0; I < FMath::Min(3, ByHeight.Num()); ++I) { WithFall.Add(ByHeight[I]); }
 
 	UMaterialInterface* Surface = WWAssets::MakeSurface(this, TEXT("Cliff"), FLinearColor(0.72f, 0.76f, 0.72f, 1.f));
 	if (!Surface)
@@ -243,6 +269,13 @@ void AWWKarst::Build()
 		}
 		Rock->CreateMeshSection(Index, V, Tri, N, UV, TArray<FColor>(), Tan, true);
 		Rock->SetMaterial(Index, Surface);
+		if (WithFall.Contains(Index))
+		{
+			// Face the falls away from the cluster's middle, so they are seen from the shore.
+			const FVector2D Out = (P.At - GetCentre()).GetSafeNormal();
+			const float Facing = Out.IsNearlyZero() ? 0.f : FMath::Atan2(Out.Y, Out.X);
+			AddFall(P, Foot, Height, Facing + FRandomStream(P.Shape).FRandRange(-0.4f, 0.4f));
+		}
 
 		// Greenery on the summit.
 		FRandomStream Rng(P.Shape + 11);
@@ -277,5 +310,117 @@ void AWWKarst::Build()
 		Layer->RegisterComponent();
 		Layer->AddInstances(Planting.Value, false, true);
 		Greenery.Add(Layer);
+	}
+}
+
+void AWWKarst::AddFall(const FWWKarstPillar& P, float Foot, float Height, float Facing)
+{
+	const float Water = Terrain->GetWaterLevel();
+	const FVector2D Dir(FMath::Cos(Facing), FMath::Sin(Facing));
+	const FVector Across(-Dir.Y, Dir.X, 0.f);
+	const float TopZ = Foot + Height;
+	const float RimR = PillarRadius(P, 1.f, Facing);
+	const float BaseX = P.At.X + Dir.X * (P.Radius + 120.f), BaseY = P.At.Y + Dir.Y * (P.Radius + 120.f);
+	const float Bottom = FMath::Max(Terrain->GetHeightAt(BaseX, BaseY), Water) - 10.f;
+	if (TopZ - Bottom < 400.f)
+	{
+		return;
+	}
+
+	// The path: across the top, over the worn rim, then down the side, leaving the rock a little more as it falls.
+	struct FRow { FVector At; float Width; };
+	TArray<FRow> Rows;
+	const float StartR = RimR * 0.35f;
+	for (int32 K = 0; K <= 3; ++K)
+	{
+		const float R = FMath::Lerp(StartR, RimR + 6.f, K / 3.f);
+		Rows.Add({ FVector(P.At.X + Dir.X * R, P.At.Y + Dir.Y * R, TopZ + 4.f - 14.f * (K / 3.f)), 60.f + 10.f * K });
+	}
+	const int32 Steps = 26;
+	for (int32 K = 1; K <= Steps; ++K)
+	{
+		const float F = static_cast<float>(K) / Steps;
+		const float Z = FMath::Lerp(TopZ - 30.f, Bottom, F);
+		const float T = FMath::Clamp((Z - Foot) / Height, 0.f, 1.f);
+		const float R = PillarRadius(P, T, Facing) + 22.f + 110.f * FMath::Pow(F, 1.6f);
+		Rows.Add({ FVector(P.At.X + Dir.X * R, P.At.Y + Dir.Y * R, Z), 95.f + 120.f * F });
+	}
+
+	auto Ribbon = [&](float WidthScale, float Lift, int32 Material, float Shift = 0.f)
+	{
+		TArray<FVector> V, N;
+		TArray<FVector2D> UV;
+		TArray<int32> Tri;
+		float Along = 0.f;
+		for (int32 K = 0; K < Rows.Num(); ++K)
+		{
+			if (K > 0) { Along += FVector::Dist(Rows[K].At, Rows[K - 1].At); }
+			const FVector Out = FVector(Dir.X, Dir.Y, 0.f);
+			const float W = Rows[K].Width * WidthScale * 0.5f;
+			const FVector Mid = Rows[K].At + Out * Lift + Across * Shift * Rows[K].Width;
+			V.Add(Mid - Across * W);
+			V.Add(Mid + Across * W);
+			N.Add(Out);
+			N.Add(Out);
+			UV.Add(FVector2D(0.f, Along / 300.f));
+			UV.Add(FVector2D(1.f, Along / 300.f));
+		}
+		for (int32 K = 0; K + 1 < Rows.Num(); ++K)
+		{
+			const int32 A = K * 2;
+			// Both sides: the sheet is seen from the rock's side too when the camera is close.
+			Tri.Append({ A, A + 1, A + 2, A + 1, A + 3, A + 2 });
+			Tri.Append({ A, A + 2, A + 1, A + 1, A + 2, A + 3 });
+		}
+		Falls->CreateMeshSection(FallSections, V, Tri, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+		Falls->SetMaterial(FallSections, FallMaterials[Material]);
+		++FallSections;
+	};
+	// Several strands of different width side by side read as falling water; a wide thin veil lies over them.
+	FRandomStream Rng(P.Shape + 77);
+	for (int32 Strand = 0; Strand < 5; ++Strand)
+	{
+		Ribbon(Rng.FRandRange(0.22f, 0.45f), 4.f + 5.f * Strand, Strand % 2 == 0 ? 0 : 3, Rng.FRandRange(-0.38f, 0.38f));
+	}
+	Ribbon(1.6f, 34.f, 1);
+
+	// Foam where it lands: a flat ring of white on the water.
+	{
+		const FVector Land = Rows.Last().At + FVector(0.f, 0.f, 12.f);
+		TArray<FVector> V, N;
+		TArray<FVector2D> UV;
+		TArray<int32> Tri;
+		V.Add(Land);
+		N.Add(FVector::UpVector);
+		UV.Add(FVector2D(0.5f, 0.5f));
+		const int32 FoamSides = 20;
+		for (int32 I = 0; I <= FoamSides; ++I)
+		{
+			const float A = 2.f * PI * I / FoamSides;
+			const float R = 230.f * (1.f + 0.15f * FMath::Sin(5.f * A));
+			V.Add(Land + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R * 0.8f, 0.f));
+			N.Add(FVector::UpVector);
+			UV.Add(FVector2D(0.5f + 0.5f * FMath::Cos(A), 0.5f + 0.5f * FMath::Sin(A)));
+		}
+		for (int32 I = 1; I <= FoamSides; ++I)
+		{
+			Tri.Append({ 0, I + 1, I });
+		}
+		Falls->CreateMeshSection(FallSections, V, Tri, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+		Falls->SetMaterial(FallSections, FallMaterials[2]);
+		++FallSections;
+
+		// Spray: a small bright cloud where the water strikes.
+		ULocalFogVolumeComponent* Bank = NewObject<ULocalFogVolumeComponent>(this);
+		Bank->SetupAttachment(Rock);
+		const float Base = ULocalFogVolumeComponent::GetBaseVolumeSize();
+		Bank->SetWorldLocation(Land + FVector(0.f, 0.f, 80.f));
+		Bank->SetWorldScale3D(FVector(420.f / Base, 420.f / Base, 320.f / Base));
+		Bank->FogAlbedo = FLinearColor(0.95f, 0.97f, 1.f);
+		Bank->FogPhaseG = 0.4f;
+		Bank->RadialFogExtinction = 0.35f;
+		Bank->HeightFogExtinction = 0.f;
+		Bank->RegisterComponent();
+		Spray.Add(Bank);
 	}
 }

@@ -36,7 +36,12 @@ A lived-in, handmade fairy-tale world. Nothing is square: roofs sag, walls lean,
 - **Karst pillars:** a cluster of up to fourteen fluted limestone stacks standing in the wettest low ground or lake of each world, with pines and bushes on their flat tops. They are solid, kept in the save, and the lake mist already gathers round them.
 
 ## Weak points and next steps
-1. The tree house's crown and the mushroom cap are built from flat-sided blocks: they read as toys next to the scanned surfaces. A smoother, generated mesh for each would help.
-2. The glowing undergrowth is small and sparse: from a distance it shows as a few blue specks. Glowing ferns, or small lights in the densest groves, would carry it further.
-3. No waterfalls from the karst pillars yet, and no rope bridges or water villages.
-4. Night mist in the forest shows only faintly in pictures.
+Done since the last list: the mushroom cap and the tree crowns are smooth, shaded domes (`FWWPieceDef::Ellipsoid`, smooth
+normals per part); a Treetop Hamlet (two hollow trees, ring decks, an 11.6 m sagging rope bridge) joins the village, and a
+village saved before it gains the hamlet on load; the three tallest karst pillars carry waterfalls (strands, a veil, foam and
+spray); the glowing groves have glowing moss, soft blue lights and fireflies at night, and thicker mist. Save and reload keep
+the pillars, falls and village (checked by the capture run's last shot).
+1. The waterfalls are still bands with no movement: they need a flowing-water material (panning streaks, foam at the edge).
+2. Fireflies are too small to show in pictures at a distance, and the night mist is still faint in the capture shots.
+3. Crowns and caps are smooth now, but are still simple shapes: no leaf cards or gills seen from below.
+4. No water villages (houses on stilts over the karst lake) yet.

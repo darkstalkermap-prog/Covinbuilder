@@ -78,7 +78,8 @@ private:
 	/** Builds the clothier's shop at its place in the meadow. */
 	void SummonClothier();
 	/** Finds level, dry ground near the clothier for each village structure and builds it there. */
-	void SummonVillage();
+	/** Summons the village structures (or only those named) on open ground near the clothier's. */
+	void SummonVillage(const TArray<FName>& Only = TArray<FName>());
 	/** Places the karst pillars clear of the start, the shop, the village and everything built. */
 	void GenerateKarst(int32 Seed);
 	TArray<FVillageSite> VillageSites;

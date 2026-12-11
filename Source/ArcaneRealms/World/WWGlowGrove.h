@@ -11,12 +11,15 @@ class AWWEnvironment;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class ULocalFogVolumeComponent;
+class UPointLightComponent;
 
 /**
  * The glowing undergrowth of the forests (docs/STYLE_BRIEF.md): clusters of small
  * blue-green mushrooms and glow-bulb flowers at the feet of trees, ferns and fallen
  * wood. They are faint by day and light the forest floor at night, when a low mist
- * also gathers between the trees where they grow thickest. Placed from the
+ * also gathers between the trees where they grow thickest. Glowing moss lies in
+ * patches round them, a few soft blue lights stand in the thickest groves, and
+ * fireflies drift there after dark. Placed from the
  * world seed and the plants, so they need no save data; they follow the ground when
  * it is sculpted.
  */
@@ -42,6 +45,8 @@ private:
 	void Place();
 	void Draw();
 	void PlaceMist();
+	void PlaceFireflies();
+	void MoveFireflies(float Night);
 	void OnTerrainEdited(const FVector2D& Center, float Radius);
 	UInstancedStaticMeshComponent* MakeLayer(const TCHAR* Name, const TCHAR* MeshPath, UMaterialInstanceDynamic* Material);
 
@@ -54,7 +59,18 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Bulbs;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CapGlow;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BulbGlow;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Moss;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Flies;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MossGlow;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FlyGlow;
 	UPROPERTY() TArray<TObjectPtr<ULocalFogVolumeComponent>> Mist;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
+
+	/** Where the thickest groves are (mist, lights and fireflies gather there). */
+	TArray<FVector2D> Groves;
+	struct FFly { FVector Home; float Phase; float Speed; float Reach; };
+	TArray<FFly> Fireflies;
+	float FlyClock = 0.f;
 
 	TArray<FGlowItem> Items;
 	TArray<FCluster> Clusters;

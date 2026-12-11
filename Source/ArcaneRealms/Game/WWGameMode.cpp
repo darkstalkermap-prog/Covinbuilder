@@ -203,9 +203,12 @@ void AWWGameMode::SummonClothier()
 	}
 }
 
-void AWWGameMode::SummonVillage()
+void AWWGameMode::SummonVillage(const TArray<FName>& Only)
 {
-	VillageSites.Reset();
+	if (Only.Num() == 0)
+	{
+		VillageSites.Reset();
+	}
 	if (!Terrain)
 	{
 		return;
@@ -227,6 +230,10 @@ void AWWGameMode::SummonVillage()
 	const float Water = Terrain->GetWaterLevel();
 	for (const FName& Id : WWTown::VillageStructures())
 	{
+		if (Only.Num() > 0 && !Only.Contains(Id))
+		{
+			continue;
+		}
 		const FWWStructureDef* Def = nullptr;
 		for (const FWWStructureDef& S : FWWBuildCatalog::Structures())
 		{
@@ -491,10 +498,16 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 		// A world saved before the textile trade: the clothier opens a shop in it now.
 		SummonClothier();
 	}
-	bool bHasVillage = false;
+	bool bHasVillage = false, bHasHamlet = false;
 	for (const FWWSavedPiece& Saved : Save->Pieces)
 	{
 		bHasVillage |= Saved.DefId == FName(TEXT("TowerRoof")) || Saved.DefId == FName(TEXT("CobbleLane"));
+		bHasHamlet |= Saved.DefId == FName(TEXT("RopeBridge"));
+	}
+	if (bHasVillage && !bHasHamlet)
+	{
+		// A village saved before the treetop hamlet: it grows beside the rest.
+		SummonVillage({ FName(TEXT("TreetopHamlet")) });
 	}
 	if (!bHasVillage)
 	{
@@ -504,6 +517,8 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 	if (Save->Karst.Num() > 0)
 	{
 		Karst->SetPillars(Save->Karst);
+		UE_LOG(LogArcane, Log, TEXT("Load: %d built pieces, %d karst pillars from the save, village %s."), Save->Pieces.Num(), Save->Karst.Num(),
+			bHasVillage ? TEXT("kept") : TEXT("new"));
 	}
 	else
 	{

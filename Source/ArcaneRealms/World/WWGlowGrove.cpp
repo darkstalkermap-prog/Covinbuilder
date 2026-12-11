@@ -4,6 +4,7 @@
 #include "ArcaneRealms.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Game/WWAssets.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -14,19 +15,22 @@
 namespace
 {
 	// Kinds of glowing thing.
-	enum : int32 { Mushroom = 0, Bulb = 1 };
+	enum : int32 { Mushroom = 0, Bulb = 1, MossPatch = 2 };
 
 	const FLinearColor CapColor(0.04f, 0.50f, 1.f);
 	const FLinearColor BulbColor(0.10f, 1.f, 0.65f);
 	const float DayGlow = 0.15f;
 	const float NightGlow = 9.f;
 	const int32 MaxClusters = 1400;
+	const FLinearColor MossColor(0.01f, 0.16f, 0.15f);
+	const FLinearColor FlyColor(0.75f, 1.f, 0.35f);
+	const int32 FliesPerGrove = 40;
 }
 
 AWWGlowGrove::AWWGlowGrove()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickInterval = 0.25f;
+	PrimaryActorTick.TickInterval = 0.f;   // fireflies move every frame at night
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 }
 
@@ -63,6 +67,10 @@ void AWWGlowGrove::Initialize(AWWTerrain* InTerrain, AWWVegetationManager* InVeg
 		Stems = MakeLayer(TEXT("GlowStems"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), WWAssets::MakeTint(this, FLinearColor(0.55f, 0.6f, 0.55f), 0.8f, 0.f));
 		Caps = MakeLayer(TEXT("GlowCaps"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), CapGlow);
 		Bulbs = MakeLayer(TEXT("GlowBulbs"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), BulbGlow);
+		MossGlow = WWAssets::MakeTint(this, MossColor, 0.9f, DayGlow * 0.3f);
+		Moss = MakeLayer(TEXT("GlowMoss"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), MossGlow);
+		FlyGlow = WWAssets::MakeTint(this, FlyColor, 0.5f, 0.f);
+		Flies = MakeLayer(TEXT("Fireflies"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), FlyGlow);
 	}
 	if (Terrain && !Terrain->OnTerrainEdited.IsBoundToObject(this))
 	{
@@ -81,6 +89,12 @@ void AWWGlowGrove::PlaceMist()
 		if (Bank) { Bank->DestroyComponent(); }
 	}
 	Mist.Reset();
+	for (UPointLightComponent* Light : Lights)
+	{
+		if (Light) { Light->DestroyComponent(); }
+	}
+	Lights.Reset();
+	Groves.Reset();
 	if (!Terrain)
 	{
 		return;
@@ -113,6 +127,20 @@ void AWWGlowGrove::PlaceMist()
 			continue;
 		}
 		Taken.Add(Spot.At);
+		Groves.Add(Spot.At);
+		// A soft blue light low among the glowing things, so the floor and trunks round them catch it.
+		UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
+		Light->SetupAttachment(GetRootComponent());
+		Light->SetWorldLocation(FVector(Spot.At.X, Spot.At.Y, Terrain->GetHeightAt(Spot.At.X, Spot.At.Y) + 160.f));
+		Light->SetIntensityUnits(ELightUnits::Candelas);
+		Light->SetIntensity(0.f);
+		Light->SetLightColor(FLinearColor(0.35f, 0.85f, 1.f));
+		Light->SetAttenuationRadius(900.f);
+		Light->SetSourceRadius(60.f);
+		Light->SetCastShadows(false);
+		Light->SetVolumetricScatteringIntensity(1.5f);
+		Light->RegisterComponent();
+		Lights.Add(Light);
 		ULocalFogVolumeComponent* Bank = NewObject<ULocalFogVolumeComponent>(this);
 		Bank->SetupAttachment(GetRootComponent());
 		Bank->SetWorldLocation(FVector(Spot.At.X, Spot.At.Y, Terrain->GetHeightAt(Spot.At.X, Spot.At.Y) + 60.f));
@@ -127,6 +155,59 @@ void AWWGlowGrove::PlaceMist()
 		Mist.Add(Bank);
 	}
 	UE_LOG(LogArcane, Log, TEXT("Glow grove: %d night mist banks."), Mist.Num());
+	PlaceFireflies();
+}
+
+void AWWGlowGrove::PlaceFireflies()
+{
+	Fireflies.Reset();
+	if (!Terrain)
+	{
+		return;
+	}
+	FRandomStream Rng(Seed * 31 + 5);
+	for (const FVector2D& Grove : Groves)
+	{
+		for (int32 I = 0; I < FliesPerGrove; ++I)
+		{
+			const float A = Rng.FRandRange(0.f, 2.f * PI);
+			const float D = 900.f * FMath::Sqrt(Rng.FRand());
+			const FVector2D At = Grove + FVector2D(FMath::Cos(A), FMath::Sin(A)) * D;
+			FFly Fly;
+			Fly.Home = FVector(At.X, At.Y, Terrain->GetHeightAt(At.X, At.Y) + Rng.FRandRange(40.f, 220.f));
+			Fly.Phase = Rng.FRandRange(0.f, 100.f);
+			Fly.Speed = Rng.FRandRange(0.25f, 0.6f);
+			Fly.Reach = Rng.FRandRange(40.f, 140.f);
+			Fireflies.Add(Fly);
+		}
+	}
+	if (Flies)
+	{
+		Flies->ClearInstances();
+		TArray<FTransform> T;
+		T.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.f)), Fireflies.Num());
+		Flies->AddInstances(T, false, true);
+	}
+}
+
+void AWWGlowGrove::MoveFireflies(float Night)
+{
+	if (!Flies || Fireflies.Num() == 0)
+	{
+		return;
+	}
+	const float Show = FMath::SmoothStep(0.35f, 0.8f, Night);
+	TArray<FTransform> T;
+	T.Reserve(Fireflies.Num());
+	for (const FFly& Fly : Fireflies)
+	{
+		const float Time = FlyClock * Fly.Speed + Fly.Phase;
+		const FVector Off(FMath::Sin(Time * 1.3f) + 0.5f * FMath::Sin(Time * 2.9f), FMath::Cos(Time * 1.1f) + 0.4f * FMath::Sin(Time * 3.3f), 0.4f * FMath::Sin(Time * 0.9f));
+		// Each blinks on and off in its own slow rhythm.
+		const float Blink = FMath::Clamp(FMath::Sin(Time * 2.2f) * 2.f + 0.6f, 0.f, 1.f) * Show;
+		T.Add(FTransform(FQuat::Identity, Fly.Home + Off * Fly.Reach, FVector(0.045f * Blink)));
+	}
+	Flies->BatchUpdateInstancesTransforms(0, T, true, true, true);
 }
 
 void AWWGlowGrove::Place()
@@ -188,6 +269,17 @@ void AWWGlowGrove::Place()
 			continue;
 		}
 		Clusters.Add({ Centre });
+		// A patch or two of glowing moss under each cluster.
+		for (int32 M = Rng.RandRange(1, 2); M > 0; --M)
+		{
+			FGlowItem Patch;
+			Patch.At = Centre + FVector2D(Rng.FRandRange(-60.f, 60.f), Rng.FRandRange(-60.f, 60.f));
+			Patch.Yaw = Rng.FRandRange(0.f, 360.f);
+			Patch.Kind = MossPatch;
+			Patch.Scale = Rng.FRandRange(0.45f, 1.0f);
+			Patch.Sink = 1.5f;
+			Items.Add(Patch);
+		}
 		const int32 Count = Rng.RandRange(5, 12);
 		for (int32 I = 0; I < Count; ++I)
 		{
@@ -214,13 +306,24 @@ void AWWGlowGrove::Draw()
 	Stems->ClearInstances();
 	Caps->ClearInstances();
 	Bulbs->ClearInstances();
-	TArray<FTransform> StemT, CapT, BulbT;
+	if (Moss) { Moss->ClearInstances(); }
+	TArray<FTransform> StemT, CapT, BulbT, MossT;
 	for (const FGlowItem& Item : Items)
 	{
 		const float Ground = Terrain->GetHeightAt(Item.At.X, Item.At.Y) - Item.Sink;
 		const FRotator Yaw(0.f, Item.Yaw, 0.f);
 		const float S = Item.Scale;
-		if (Item.Kind == Mushroom)
+		if (Item.Kind == MossPatch)
+		{
+			// A low, flat cushion following the ground.
+			// Tilted to the slope so it lies on the ground instead of cutting into it.
+			const float Dx = Terrain->GetHeightAt(Item.At.X + 50.f, Item.At.Y) - Terrain->GetHeightAt(Item.At.X - 50.f, Item.At.Y);
+			const float Dy = Terrain->GetHeightAt(Item.At.X, Item.At.Y + 50.f) - Terrain->GetHeightAt(Item.At.X, Item.At.Y - 50.f);
+			const FVector Up = FVector(-Dx / 100.f, -Dy / 100.f, 1.f).GetSafeNormal();
+			const FQuat Lie = FQuat::FindBetweenNormals(FVector::UpVector, Up) * Yaw.Quaternion();
+			MossT.Add(FTransform(Lie, FVector(Item.At.X, Item.At.Y, Ground), FVector(1.1f * S, 0.8f * S, 0.03f)));
+		}
+		else if (Item.Kind == Mushroom)
 		{
 			// Basic shapes are 1 m across with their pivot in the middle.
 			const float StemH = 9.f * S;
@@ -237,6 +340,7 @@ void AWWGlowGrove::Draw()
 	Stems->AddInstances(StemT, false, true);
 	Caps->AddInstances(CapT, false, true);
 	Bulbs->AddInstances(BulbT, false, true);
+	if (Moss) { Moss->AddInstances(MossT, false, true); }
 }
 
 void AWWGlowGrove::OnTerrainEdited(const FVector2D& Center, float Radius)
@@ -259,20 +363,33 @@ void AWWGlowGrove::Tick(float DeltaSeconds)
 		}
 	}
 	const float Night = Environment ? 1.f - FMath::Clamp(Environment->GetDaylight(), 0.f, 1.f) : 0.f;
+	FlyClock += DeltaSeconds;
+	if (Night > 0.3f)
+	{
+		MoveFireflies(Night);
+	}
 	if (FMath::Abs(Night - AppliedNight) > 0.01f)
 	{
 		AppliedNight = Night;
 		const float Glow = FMath::Lerp(DayGlow, NightGlow, FMath::SmoothStep(0.25f, 0.9f, Night));
 		if (CapGlow) { CapGlow->SetScalarParameterValue(TEXT("Emissive"), Glow); }
 		if (BulbGlow) { BulbGlow->SetScalarParameterValue(TEXT("Emissive"), Glow * 0.8f); }
-		const float Thick = 0.12f * FMath::SmoothStep(0.3f, 0.95f, Night);
+		if (MossGlow) { MossGlow->SetScalarParameterValue(TEXT("Emissive"), Glow * 0.12f); }
+		if (FlyGlow) { FlyGlow->SetScalarParameterValue(TEXT("Emissive"), 40.f); }
+		const float Dark = FMath::SmoothStep(0.3f, 0.95f, Night);
+		for (UPointLightComponent* Light : Lights)
+		{
+			if (Light) { Light->SetIntensity(2.5f * Dark); Light->SetVisibility(Dark > 0.01f); }
+		}
+		if (Night <= 0.3f && Flies && Fireflies.Num() > 0) { MoveFireflies(0.f); }
+		const float Thick = 0.22f * Dark;
 		for (ULocalFogVolumeComponent* Bank : Mist)
 		{
 			if (Bank)
 			{
 				Bank->SetRadialFogExtinction(Thick);
 				// The mist holds a faint blue-green light from the glowing floor.
-				Bank->SetFogEmissive(FLinearColor(0.010f, 0.035f, 0.045f) * FMath::SmoothStep(0.3f, 0.95f, Night));
+				Bank->SetFogEmissive(FLinearColor(0.015f, 0.05f, 0.065f) * Dark);
 			}
 		}
 	}

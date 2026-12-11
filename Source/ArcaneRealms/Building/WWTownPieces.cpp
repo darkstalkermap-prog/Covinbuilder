@@ -198,9 +198,8 @@ namespace
 	/** A pile of leaves: rounded blobs, wider at the bottom. */
 	void LeafBlob(FWWPieceDef& D, const FVector& At, float Radius, float Height, float Twist)
 	{
-		D.Column(At - FVector(0.f, 0.f, Height * 0.35f), Radius * 0.6f, Height * 0.35f, 14, WWBuildSlot::Primary, 1.66f, Twist);
-		D.Column(At, Radius, Height * 0.4f, 14, WWBuildSlot::Primary, 0.8f, Twist + 13.f);
-		D.Column(At + FVector(0.f, 0.f, Height * 0.4f), Radius * 0.8f, Height * 0.35f, 14, WWBuildSlot::Primary, 0.45f, Twist + 26.f);
+		// A soft round clump of leaves, a little flattened underneath.
+		D.Ellipsoid(At, Radius, Height * 0.5f, -55.f, 88.f, 7, 22, WWBuildSlot::Primary, Twist);
 	}
 }
 
@@ -376,6 +375,84 @@ namespace WWTown
 			Out.Add(D);
 		}
 
+		// ------------------------------------------------------------ treetop decks and rope bridges
+		const FLinearColor Rope(0.36f, 0.29f, 0.18f);
+		{
+			// A ring deck round a tree trunk (origin: the deck's middle at floor level), railed except for a gap at +X
+			// where a rope bridge comes in, with braces down to the trunk and a lantern on one post.
+			FWWPieceDef D = Make(TEXT("TreePlatform"), TEXT("Treetop Deck"), TEXT("Town"), Oak, Rope, LampGlass);
+			const float Ri = 250.f, Ro = 430.f;
+			for (int32 I = 0; I < 12; ++I)
+			{
+				const float A = 2.f * PI * I / 12.f;
+				D.TurnedBox(FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * (Ri + Ro) * 0.5f + FVector(0.f, 0.f, -4.f),
+					FVector(Ro - Ri, 2.f * Ro * FMath::Sin(PI / 12.f) + 6.f, 8.f), FRotator(0.f, FMath::RadiansToDegrees(A), 0.f));
+			}
+			for (int32 I = 0; I < 12; ++I)
+			{
+				const float A = PI / 12.f + 2.f * PI * I / 12.f;   // posts sit between the planks' middles
+				const FVector Post = FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * (Ro - 12.f);
+				D.Box(Post + FVector(0.f, 0.f, 50.f), FVector(10.f, 10.f, 100.f));
+				if (I != 11)   // the rail between the last post and the first is left open for the bridge
+				{
+					const float M = A + PI / 12.f;
+					const float Len = 2.f * (Ro - 12.f) * FMath::Sin(PI / 12.f);
+					D.TurnedBox(FVector(FMath::Cos(M), FMath::Sin(M), 0.f) * (Ro - 12.f) * FMath::Cos(PI / 12.f) + FVector(0.f, 0.f, 95.f),
+						FVector(Len, 4.f, 4.f), FRotator(0.f, FMath::RadiansToDegrees(M) + 90.f, 0.f), WWBuildSlot::Secondary);
+					D.TurnedBox(FVector(FMath::Cos(M), FMath::Sin(M), 0.f) * (Ro - 12.f) * FMath::Cos(PI / 12.f) + FVector(0.f, 0.f, 50.f),
+						FVector(Len, 3.f, 3.f), FRotator(0.f, FMath::RadiansToDegrees(M) + 90.f, 0.f), WWBuildSlot::Secondary);
+				}
+			}
+			for (int32 I = 0; I < 4; ++I)
+			{
+				const float A = PI / 4.f + PI / 2.f * I;
+				D.TurnedBox(FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 300.f + FVector(0.f, 0.f, -105.f), FVector(220.f, 12.f, 12.f),
+					FRotator(60.f, FMath::RadiansToDegrees(A), 0.f));
+			}
+			// The lantern hangs from the post beside the bridge gap.
+			const float L = PI / 12.f;
+			const FVector Lamp = FVector(FMath::Cos(L), FMath::Sin(L), 0.f) * (Ro - 12.f);
+			D.Box(Lamp + FVector(0.f, 0.f, 130.f), FVector(8.f, 8.f, 60.f));
+			D.Box(Lamp + FVector(0.f, 0.f, 150.f), FVector(16.f, 16.f, 22.f), WWBuildSlot::Accent);
+			D.Emissive[WWBuildSlot::Accent] = 5.f;
+			Out.Add(D);
+		}
+		{
+			// A rope bridge 11.6 m long along X, sagging 70 cm at its middle: planks on two foot ropes, two hand ropes.
+			FWWPieceDef D = Make(TEXT("RopeBridge"), TEXT("Rope Bridge"), TEXT("Town"), Oak, Rope, Glass);
+			const float Len = 1160.f, Sag = 70.f;
+			auto DeckZ = [&](float X) { return -Sag * (1.f - FMath::Square(2.f * X / Len)); };
+			auto Slope = [&](float X) { return FMath::RadiansToDegrees(FMath::Atan(Sag * 8.f * X / (Len * Len))); };
+			const int32 Planks = 26;
+			for (int32 I = 0; I < Planks; ++I)
+			{
+				const float X = -Len * 0.5f + (I + 0.5f) * Len / Planks;
+				D.TurnedBox(FVector(X, 0.f, DeckZ(X) - 3.f), FVector(32.f, 112.f - 8.f * (I % 3 == 1), 5.f), FRotator(Slope(X), 0.f, (I % 2 ? 1.5f : -1.f)));
+			}
+			const int32 Segs = 20;
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				for (int32 I = 0; I < Segs; ++I)
+				{
+					const float X0 = -Len * 0.5f + I * Len / Segs, X1 = X0 + Len / Segs;
+					const float Xm = (X0 + X1) * 0.5f;
+					const float Seg = Len / Segs + 2.f;
+					// Foot rope under the plank ends, hand rope above sagging a little less.
+					D.TurnedBox(FVector(Xm, 52.f * Side, DeckZ(Xm) - 8.f), FVector(Seg, 4.f, 4.f), FRotator(Slope(Xm), 0.f, 0.f), WWBuildSlot::Secondary);
+					const float HandZ = 100.f + 0.55f * DeckZ(Xm);
+					const float HandSlope = FMath::RadiansToDegrees(FMath::Atan(0.55f * Sag * 8.f * Xm / (Len * Len)));
+					D.TurnedBox(FVector(Xm, 60.f * Side, HandZ), FVector(Seg, 4.f, 4.f), FRotator(HandSlope, 0.f, 0.f), WWBuildSlot::Secondary);
+					if (I % 2 == 0)
+					{
+						// A hanger from hand rope to foot rope.
+						const float Top = HandZ, Low = DeckZ(Xm) - 8.f;
+						D.Box(FVector(Xm, 56.f * Side, (Top + Low) * 0.5f), FVector(2.5f, 2.5f, Top - Low), WWBuildSlot::Secondary);
+					}
+				}
+			}
+			Out.Add(D);
+		}
+
 		// ------------------------------------------------------------ street furniture
 		{
 			FWWPieceDef D = Make(TEXT("CobbleLane"), TEXT("Cobbled Paving"), TEXT("Town"), Cobble, Timber, Glass);
@@ -516,17 +593,22 @@ namespace WWTown
 			// The cap: a red dome with pale gills below and white spots, placed on the stem's top.
 			FWWPieceDef D = Make(TEXT("MushroomCap"), TEXT("Mushroom Cap Roof"), TEXT("Town"), CapRed, Gills, SpotWhite);
 			D.Column(FVector(0.f, 0.f, -34.f), 236.f, 34.f, 24, WWBuildSlot::Secondary, 1.72f);
-			const float R[] = { 418.f, 392.f, 318.f, 212.f, 104.f, 16.f };
-			const float H[] = { 40.f, 85.f, 95.f, 78.f, 42.f };
-			float Z = 0.f;
-			for (int32 I = 0; I < 5; ++I)
+			// A smooth dome, its rim turned down a little (the lowest ring), then spots on its rings.
+			D.Ellipsoid(FVector(0.f, 0.f, 0.f), 418.f, 340.f, -6.f, 88.f, 12, 36, WWBuildSlot::Primary);
+			// White spots lying on the dome: each a thin round plate set on the surface and turned to its slope.
+			for (int32 Ring = 0; Ring < 3; ++Ring)
 			{
-				D.Column(FVector(0.f, 0.f, Z), R[I], H[I], 24, WWBuildSlot::Primary, R[I + 1] / R[I]);
-				if (I >= 1 && I <= 3)
+				const int32 Count = 10 - 3 * Ring;
+				for (int32 I = 0; I < Count; ++I)
 				{
-					CapSpots(D, R[I], R[I + 1], Z, H[I], 9 - 2 * I, 0.6f * I, 46.f - 8.f * I);
+					const float Lat = FMath::DegreesToRadians(14.f + 22.f * Ring + 6.f * (((I * 37) % 10) / 10.f - 0.5f));
+					const float Lon = 0.6f * Ring + 2.f * PI * I / Count;
+					const FVector Dir(FMath::Cos(Lat) * FMath::Cos(Lon), FMath::Cos(Lat) * FMath::Sin(Lon), FMath::Sin(Lat));
+					const FVector P(418.f * Dir.X, 418.f * Dir.Y, 340.f * Dir.Z);
+					const FVector N = FVector(Dir.X / 418.f, Dir.Y / 418.f, Dir.Z / 340.f).GetSafeNormal();
+					const float Size = (40.f - 8.f * Ring) * (0.75f + 0.5f * ((I * 53) % 7) / 7.f);
+					D.Column(P - N * 2.f, Size, 5.f, 12, WWBuildSlot::Accent, 0.8f, 0.f, FRotationMatrix::MakeFromZ(N).Rotator());
 				}
-				Z += H[I];
 			}
 			D.Roughness[WWBuildSlot::Primary] = 0.5f;
 			D.Roughness[WWBuildSlot::Accent] = 0.8f;
@@ -760,6 +842,27 @@ namespace WWTown
 			S.Add(TEXT("Lantern"), FVector(-160.f, -400.f, 0.f));
 			Out.Add(S);
 		}
+		// ------------------------------------------------------------ a treetop hamlet: two hollow trees, decks, a rope bridge
+		{
+			FWWStructureDef S;
+			S.Id = TEXT("TreetopHamlet");
+			S.DisplayName = TEXT("Treetop Hamlet");
+			S.FootprintRadius = 1350.f;
+			const float Deck = 560.f, Apart = 1010.f;
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				const FVector Tree(Apart * Side, 0.f, 0.f);
+				S.Add(TEXT("TreeHouse"), Tree, Side < 0 ? 0.f : 180.f);
+				S.Add(TEXT("LeafCanopy"), Tree + FVector(40.f * Side, 60.f * Side, 880.f), 30.f * Side);
+				// Each deck's open side faces the other tree.
+				S.Add(TEXT("TreePlatform"), Tree + FVector(0.f, 0.f, Deck), Side < 0 ? 0.f : 180.f);
+				S.Add(TEXT("Lantern"), Tree + FVector(-150.f * Side, -420.f, 0.f));
+			}
+			S.Add(TEXT("RopeBridge"), FVector(0.f, 0.f, Deck), 0.f);
+			S.Add(TEXT("Barrel"), FVector(-700.f, 360.f, 0.f));
+			S.Add(TEXT("Barrel"), FVector(-640.f, 420.f, 0.f), 40.f);
+			Out.Add(S);
+		}
 		// ------------------------------------------------------------ a thatched cottage
 		{
 			FWWStructureDef S;
@@ -800,7 +903,7 @@ namespace WWTown
 
 	const TArray<FName>& VillageStructures()
 	{
-		static const TArray<FName> Ids = { TEXT("CrookedLane"), TEXT("WizardTower"), TEXT("MushroomCottage"), TEXT("TreeHouse"), TEXT("ThatchedCottage") };
+		static const TArray<FName> Ids = { TEXT("CrookedLane"), TEXT("WizardTower"), TEXT("MushroomCottage"), TEXT("TreeHouse"), TEXT("ThatchedCottage"), TEXT("TreetopHamlet") };
 		return Ids;
 	}
 }

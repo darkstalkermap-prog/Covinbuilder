@@ -8,6 +8,8 @@
 class AWWTerrain;
 class UProceduralMeshComponent;
 class UInstancedStaticMeshComponent;
+class ULocalFogVolumeComponent;
+class UMaterialInterface;
 
 /** One limestone pillar. Also the save-game representation. */
 USTRUCT()
@@ -25,8 +27,9 @@ struct FWWKarstPillar
 /**
  * Karst pillars (docs/STYLE_BRIEF.md): a cluster of tall, fluted limestone spires
  * standing out of a lake or low wet ground, with trees and bushes on their tops. The
- * mist already gathers over such ground. The pillars are kept in the save, so a world
- * keeps its own.
+ * mist already gathers over such ground. Water spills from the tops of the tallest
+ * and falls down their sides in white sheets into a spray. The pillars are kept in
+ * the save, so a world keeps its own.
  */
 UCLASS()
 class ARCANEREALMS_API AWWKarst : public AActor
@@ -49,10 +52,16 @@ public:
 
 private:
 	void Build();
+	/** A waterfall from the top of pillar P (its foot and height as built), facing angle Facing (radians). */
+	void AddFall(const FWWKarstPillar& P, float Foot, float Height, float Facing);
 
 	UPROPERTY() TObjectPtr<AWWTerrain> Terrain;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Rock;
 	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> Greenery;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Falls;
+	UPROPERTY() TArray<TObjectPtr<ULocalFogVolumeComponent>> Spray;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> FallMaterials;
+	int32 FallSections = 0;
 
 	TArray<FWWKarstPillar> Pillars;
 };

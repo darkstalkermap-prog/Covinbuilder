@@ -20,7 +20,7 @@ namespace
 	};
 
 	/** Adds a flat-shaded convex polygon, wound so it faces away from Inside. */
-	void AddFace(FMeshBuffers& B, const TArray<FVector>& Poly, const FVector& Inside)
+	void AddFace(FMeshBuffers& B, const TArray<FVector>& Poly, const FVector& Inside, const FWWPartDef* Smooth = nullptr)
 	{
 		if (Poly.Num() < 3)
 		{
@@ -43,7 +43,19 @@ namespace
 		for (const FVector& V : Poly)
 		{
 			B.Vertices.Add(V);
-			B.Normals.Add(Normal);
+			FVector VertexNormal = Normal;
+			if (Smooth)
+			{
+				// The ellipsoid's normal at this point; keep the face's own if it would face inward.
+				const FVector R = Smooth->SmoothRadii;
+				const FVector D = V - Smooth->SmoothCenter;
+				const FVector Round = FVector(D.X / (R.X * R.X), D.Y / (R.Y * R.Y), D.Z / (R.Z * R.Z)).GetSafeNormal();
+				if (FVector::DotProduct(Round, Normal) > 0.2f)
+				{
+					VertexNormal = Round;
+				}
+			}
+			B.Normals.Add(VertexNormal);
 			B.UVs.Add(bFlat ? FVector2D(V.X, V.Y) / 100.f : FVector2D(FVector::DotProduct(V, TangentU), -V.Z) / 100.f);
 			B.Tangents.Add(FProcMeshTangent(TangentU, false));
 		}
@@ -92,7 +104,7 @@ namespace
 			Poly.Add(Corners[J]);
 			Poly.Add(Corners[N + J]);
 			Poly.Add(Corners[N + I]);
-			AddFace(B, Poly, Centroid);
+			AddFace(B, Poly, Centroid, Part.SmoothRadii.X > 0.f ? &Part : nullptr);
 		}
 	}
 }

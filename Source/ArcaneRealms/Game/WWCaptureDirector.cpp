@@ -199,6 +199,10 @@ void AWWCaptureDirector::BuildShots()
 		At(TEXT("v07_thatched"), TEXT("ThatchedCottage"), FVector2D(-800.f, -1300.f), 220.f, FVector2D(0.f, 0.f), 260.f);
 		At(TEXT("v08_lane_evening"), TEXT("CrookedLane"), FVector2D(1250.f, -40.f), 170.f, FVector2D(-500.f, 0.f), 330.f, 20.6f, 75.f);
 		At(TEXT("v09_tower_night"), TEXT("WizardTower"), FVector2D(-1300.f, -2900.f), 300.f, FVector2D(0.f, 0.f), 950.f, 21.5f);
+		At(TEXT("v11_treetop_hamlet"), TEXT("TreetopHamlet"), FVector2D(-1500.f, -2900.f), 420.f, FVector2D(0.f, 0.f), 600.f);
+		At(TEXT("v12_rope_bridge"), TEXT("TreetopHamlet"), FVector2D(-640.f, -180.f), 700.f, FVector2D(600.f, 60.f), 560.f, 10.f, 80.f);
+		At(TEXT("v13_hamlet_night"), TEXT("TreetopHamlet"), FVector2D(-1500.f, -2900.f), 420.f, FVector2D(0.f, 0.f), 600.f, 21.8f);
+		At(TEXT("k03_waterfall"), TEXT("Karst"), FVector2D(-4200.f, -2600.f), 500.f, FVector2D(0.f, 0.f), 1200.f, 15.f, 70.f);
 		for (int32 Fabric = 0; Fabric < 2; ++Fabric)
 		{
 			FShot Gown{ Fabric == 0 ? TEXT("e01_elven_gown") : TEXT("e02_elven_gown_other_cloth"), 10.f, FVector2D::ZeroVector, 0.f, FVector2D::ZeroVector, 0.f, true, 90.f };
@@ -214,6 +218,20 @@ void AWWCaptureDirector::BuildShots()
 		At(TEXT("g01_glow_forest_night"), TEXT("Glow"), FVector2D(-480.f, -420.f), 165.f, FVector2D(150.f, 130.f), 0.f, 22.f, 80.f);
 		At(TEXT("g02_glow_forest_dusk"), TEXT("Glow"), FVector2D(-480.f, -420.f), 165.f, FVector2D(150.f, 130.f), 0.f, 20.6f, 80.f);
 		At(TEXT("v10_mushroom_evening"), TEXT("MushroomCottage"), FVector2D(-650.f, -1350.f), 220.f, FVector2D(0.f, 0.f), 330.f, 20.4f);
+		// Last: save the world and load it straight back; the pillars, falls and village must come back as they were.
+		PlaySteps.Reset();
+		FShot Reload{ TEXT("z01_karst_after_reload"), 15.f, FVector2D(-4200.f, -2600.f), 500.f, FVector2D(0.f, 0.f), 1200.f, false, 70.f };
+		Reload.Site = FName(TEXT("Karst"));
+		for (int32 I = 0; I < 2; ++I)
+		{
+			FPlayStep Step;
+			Step.Label = I == 0 ? TEXT("save") : TEXT("load");
+			Step.Spell = I == 0 ? -1 : -2;
+			Step.Start = I == 0 ? 0.3f : 1.2f;
+			Step.Duration = 0.2f;
+			Reload.Steps.Add(PlaySteps.Add(Step));
+		}
+		Shots.Add(Reload);
 	}
 
 	// -WWCaptureSet=wind: the same views three times a few seconds apart (plants should have moved).

@@ -25,6 +25,10 @@ struct FWWPartDef
 	int32 Slot = WWBuildSlot::Primary;
 	FRotator Rotation = FRotator::ZeroRotator;
 	float EndScale = 1.f;
+	/** Smooth shading: the sides are shaded as the ellipsoid with these radii round SmoothCenter (piece space),
+	 *  so stacked rings read as one round dome. Zero radii: flat faces. */
+	FVector SmoothCenter = FVector::ZeroVector;
+	FVector SmoothRadii = FVector::ZeroVector;
 
 	/** The 2*N corner points in piece space. */
 	void GetCorners(TArray<FVector>& Out) const
@@ -111,6 +115,26 @@ struct FWWPieceDef
 		return *this;
 	}
 
+	/**
+	 * A smooth ellipsoid (radii Rxy across, Rz up, round C) from latitude Lat0 to Lat1 (degrees, -90 bottom .. 90 top),
+	 * built as Tiers stacked frusta and shaded as one round surface.
+	 */
+	FWWPieceDef& Ellipsoid(const FVector& C, float Rxy, float Rz, float Lat0, float Lat1, int32 Tiers, int32 Sides,
+		int32 Slot = WWBuildSlot::Primary, float Twist = 0.f)
+	{
+		for (int32 I = 0; I < Tiers; ++I)
+		{
+			const float A0 = FMath::DegreesToRadians(FMath::Lerp(Lat0, Lat1, static_cast<float>(I) / Tiers));
+			const float A1 = FMath::DegreesToRadians(FMath::Lerp(Lat0, Lat1, static_cast<float>(I + 1) / Tiers));
+			const float R0 = FMath::Max(Rxy * FMath::Cos(A0), 2.f), R1 = FMath::Max(Rxy * FMath::Cos(A1), 2.f);
+			const float Z0 = Rz * FMath::Sin(A0), Z1 = Rz * FMath::Sin(A1);
+			Column(C + FVector(0.f, 0.f, Z0), R0, FMath::Max(Z1 - Z0, 0.5f), Sides, Slot, R1 / R0, Twist);
+			Parts.Last().SmoothCenter = C;
+			Parts.Last().SmoothRadii = FVector(Rxy, Rxy, Rz);
+		}
+		return *this;
+	}
+
 	/** Turns every part made so far (from index First on) about the piece origin: leans walls, twists towers. */
 	FWWPieceDef& TurnAll(const FRotator& Rotation, const FVector& Pivot = FVector::ZeroVector, int32 First = 0)
 	{
@@ -119,6 +143,7 @@ struct FWWPieceDef
 		{
 			FWWPartDef& Part = Parts[I];
 			Part.Center = Pivot + Q.RotateVector(Part.Center - Pivot);
+			Part.SmoothCenter = Pivot + Q.RotateVector(Part.SmoothCenter - Pivot);
 			Part.Rotation = (Q * Part.Rotation.Quaternion()).Rotator();
 		}
 		return *this;
