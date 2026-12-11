@@ -19,6 +19,15 @@ struct FWWSavedPiece
 	UPROPERTY() TArray<FLinearColor> Colors;
 };
 
+USTRUCT()
+struct FWWItemStack
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() int32 Count = 0;
+};
+
 /** Everything needed to restore a world exactly as the wizard left it. */
 UCLASS()
 class ARCANEREALMS_API UWWSaveGame : public USaveGame
@@ -76,4 +85,8 @@ public:
 	UPROPERTY() TArray<FString> Designs;
 	UPROPERTY() TArray<FString> Motifs;
 	UPROPERTY() TArray<FString> Recipes;
+
+	// The satchel. bHasSatchel is false in saves made before it existed: the grimoire's keepsakes move into a new one.
+	UPROPERTY() bool bHasSatchel = false;
+	UPROPERTY() TArray<FWWItemStack> Items;
 };

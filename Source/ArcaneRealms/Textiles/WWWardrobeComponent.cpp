@@ -1,6 +1,8 @@
 // Arcane Realms: The Worldweaver
 #include "Textiles/WWWardrobeComponent.h"
 
+#include "Items/WWSatchelComponent.h"
+
 #include "Building/WWBuildPiece.h"
 #include "Game/WWGameMode.h"
 #include "GameFramework/PlayerController.h"
@@ -31,6 +33,11 @@ namespace
 	const TCHAR* GDensityWords[] = { TEXT("loose"), TEXT("standard"), TEXT("dense") };
 	const TCHAR* GTrimWords[] = { TEXT("none"), TEXT("cloth band"), TEXT("braid"), TEXT("metal band") };
 	const TCHAR* GTabWords[] = { TEXT("Browse"), TEXT("Sell"), TEXT("Supplies"), TEXT("Lessons"), TEXT("Commission") };
+
+	/** The clothier's book shelf (Lessons tab): satchel item id and price in bits. */
+	const TPair<const TCHAR*, int32> GShopBooks[] = {
+		{ TEXT("Book.Dyer"), 900 }, { TEXT("Book.Woodwright"), 600 }, { TEXT("Book.Hedgerow"), 400 },
+	};
 
 	FString Bar(float V, bool bSigned)
 	{
@@ -933,6 +940,17 @@ void UWWWardrobeComponent::BuildRows(TArray<FWWPanelRow>& Out, FString& Title, F
 				FWWPanelRow& R = Add(RShopLesson, UWWKnowledgeComponent::TopicTitle(FName(*Ids[I])), bKnown ? FString(TEXT("known")) : Money(Prices[I]), I);
 				R.bDim = bKnown || Inv.Coins < Prices[I];
 			}
+			// A shelf of books: slower than a lesson, but kept, and read when the wizard likes.
+			if (const UWWSatchelComponent* Satchel = GetOwner() ? GetOwner()->FindComponentByClass<UWWSatchelComponent>() : nullptr)
+			{
+				Heading(TEXT("Books on the shelf"));
+				for (int32 I = 0; I < UE_ARRAY_COUNT(GShopBooks); ++I)
+				{
+					const bool bHave = Satchel->Count(GShopBooks[I].Key) > 0;
+					FWWPanelRow& R = Add(RShopBook, UWWSatchelComponent::ItemName(GShopBooks[I].Key), bHave ? FString(TEXT("in your satchel")) : Money(GShopBooks[I].Value), I);
+					R.bDim = bHave || Inv.Coins < GShopBooks[I].Value;
+				}
+			}
 		}
 		else
 		{
@@ -1359,6 +1377,21 @@ void UWWWardrobeComponent::Activate(const FWWPanelRow& R)
 			Inv.Coins -= Prices[R.Arg];
 			if (World) { World->GetTown().Money += Prices[R.Arg]; }
 			PassTime(1.f);
+		}
+		break;
+	}
+	case RShopBook:
+	{
+		UWWSatchelComponent* Satchel = GetOwner() ? GetOwner()->FindComponentByClass<UWWSatchelComponent>() : nullptr;
+		if (!Satchel || R.Arg < 0 || R.Arg >= UE_ARRAY_COUNT(GShopBooks)) { break; }
+		const TPair<const TCHAR*, int32>& Book = GShopBooks[R.Arg];
+		if (Satchel->Count(Book.Key) > 0) { Say(TEXT("You already have that one.")); break; }
+		if (Inv.Coins < Book.Value) { Say(TEXT("You cannot afford the book.")); break; }
+		if (Satchel->AddItem(Book.Key))
+		{
+			Inv.Coins -= Book.Value;
+			if (World) { World->GetTown().Money += Book.Value; }
+			Say(FString::Printf(TEXT("\"%s. Mind the spine.\" It is in your satchel (U)."), *UWWSatchelComponent::ItemName(Book.Key)));
 		}
 		break;
 	}

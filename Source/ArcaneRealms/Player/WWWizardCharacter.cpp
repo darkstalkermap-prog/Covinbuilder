@@ -27,6 +27,8 @@
 #include "Textiles/WWDresser.h"
 #include "ArcaneRealms.h"
 #include "Textiles/WWWardrobeComponent.h"
+#include "Items/WWSatchelComponent.h"
+#include "World/WWVegetationManager.h"
 #include "Puzzle/WWPuzzleManager.h"
 #include "Magic/WWSpellbookComponent.h"
 #include "Magic/WWSpells.h"
@@ -86,6 +88,7 @@ AWWWizardCharacter::AWWWizardCharacter()
 	Knowledge = CreateDefaultSubobject<UWWKnowledgeComponent>(TEXT("Knowledge"));
 	Dresser = CreateDefaultSubobject<UWWDresserComponent>(TEXT("Dresser"));
 	Wardrobe = CreateDefaultSubobject<UWWWardrobeComponent>(TEXT("Wardrobe"));
+	Satchel = CreateDefaultSubobject<UWWSatchelComponent>(TEXT("Satchel"));
 
 	CastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CastLight"));
 	CastLight->SetupAttachment(GetCapsuleComponent());
@@ -199,6 +202,8 @@ void AWWWizardCharacter::BeginPlay()
 
 	Wardrobe->Setup(bHuman ? Dresser.Get() : nullptr, Knowledge);
 	Wardrobe->NewWardrobe();
+	Satchel->Setup(Knowledge, Spellbook, Wardrobe);
+	Satchel->NewSatchel();
 
 	if (Spellbook->GetSpells().Num() == 0)
 	{
@@ -227,10 +232,15 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
-	// A craft panel (wardrobe, mirror, station, shop) takes the keyboard; the wizard stands still meanwhile.
-	const bool bPanel = Wardrobe->IsPanelOpen();
+	// A craft panel (wardrobe, mirror, station, shop, satchel) takes the keyboard; the wizard stands still meanwhile.
+	const bool bPanel = IsAnyPanelOpen();
+	bPanelAtFrameStart = bPanel;
 	HandleLook(PC);
-	if (bPanel)
+	if (Satchel->IsOpen())
+	{
+		Satchel->HandleInput(PC);
+	}
+	else if (bPanel)
 	{
 		Wardrobe->HandleInput(PC);
 	}
@@ -255,7 +265,10 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 	else
 	{
 		HandleMysteries(PC, Context);
-		HandleStations(PC, Context);
+		if (!HandleStations(PC, Context) && AimPrompt.IsEmpty())
+		{
+			HandleGathering(PC, Context);
+		}
 	}
 
 	bGlowThisFrame = false;
@@ -345,7 +358,7 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 		if (PC->WasInputKeyJustPressed(SpellKeys[I]))
 		{
 			// While a speaking stone is waiting, the number keys give the answer instead.
-			if (Wardrobe->IsPanelOpen())
+			if (IsAnyPanelOpen())
 			{
 			}
 			else if (bRiddleOpen)
@@ -360,21 +373,26 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 	}
 
 	// Wardrobe and mirror.
-	if (PC->WasInputKeyJustPressed(EKeys::I))
+	if (PC->WasInputKeyJustPressed(EKeys::I) && !Satchel->IsOpen() && !(bPanelAtFrameStart && !Wardrobe->IsPanelOpen()))
 	{
 		if (Wardrobe->GetPanel() == EWWPanel::Wardrobe) { Wardrobe->ClosePanel(); }
 		else if (!Wardrobe->IsPanelOpen()) { Wardrobe->OpenPanel(EWWPanel::Wardrobe); }
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::P))
+	if (PC->WasInputKeyJustPressed(EKeys::P) && !Satchel->IsOpen() && !(bPanelAtFrameStart && !Wardrobe->IsPanelOpen()))
 	{
 		if (Wardrobe->GetPanel() == EWWPanel::Looks) { Wardrobe->ClosePanel(); }
 		else if (!Wardrobe->IsPanelOpen()) { Wardrobe->OpenPanel(EWWPanel::Looks); }
+	}
+	// The satchel (it closes itself on U while open, so U opens it only when no panel began the frame open).
+	if (PC->WasInputKeyJustPressed(EKeys::U) && !bPanelAtFrameStart && !IsAnyPanelOpen())
+	{
+		Satchel->Open();
 	}
 
 	// Grimoire and learning.
 	if (PC->WasInputKeyJustPressed(EKeys::J)) { Knowledge->ToggleGrimoire(); }
 	if (PC->WasInputKeyJustPressed(EKeys::K)) { Knowledge->CycleMode(); }
-	if (Knowledge->IsGrimoireOpen() && !(Mode && Mode->GetAudio() && Mode->GetAudio()->IsMixerOpen()))
+	if (Knowledge->IsGrimoireOpen() && !Satchel->IsOpen() && !(Mode && Mode->GetAudio() && Mode->GetAudio()->IsMixerOpen()))
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::Left)) { Knowledge->TurnPage(-1); }
 		if (PC->WasInputKeyJustPressed(EKeys::Right)) { Knowledge->TurnPage(1); }
@@ -422,7 +440,11 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 	const bool bAskingToQuit = Now < QuitPromptUntil;
 	if (PC->WasInputKeyJustPressed(EKeys::Escape))
 	{
-		if (Wardrobe->IsPanelOpen())
+		if (Satchel->IsOpen())
+		{
+			Satchel->Close();
+		}
+		else if (Wardrobe->IsPanelOpen())
 		{
 			Wardrobe->ClosePanel();
 		}
@@ -599,10 +621,44 @@ void AWWWizardCharacter::UpdateStudioView(APlayerController* PC, float DeltaSeco
 	}
 }
 
+bool AWWWizardCharacter::IsAnyPanelOpen() const
+{
+	return Wardrobe->IsPanelOpen() || Satchel->IsOpen();
+}
+
+void AWWWizardCharacter::HandleGathering(APlayerController* PC, const FWWSpellContext& Context)
+{
+	if (!Context.bHasAim || FVector::Dist(GetActorLocation(), Context.Aim.ImpactPoint) > 500.f)
+	{
+		return;
+	}
+	FWWGatherTarget Target;
+	if (!Satchel->FindGathering(Context.Aim, Target))
+	{
+		return;
+	}
+	AimPrompt = Satchel->GatherPrompt(Target);
+	if (PC->WasInputKeyJustPressed(EKeys::R))
+	{
+		Satchel->Gather(Target);
+	}
+}
+
 bool AWWWizardCharacter::HandleStations(APlayerController* PC, const FWWSpellContext& Context)
 {
 	const bool bClose = Context.bHasAim && FVector::Dist(GetActorLocation(), Context.Aim.ImpactPoint) < 450.f;
 	AWWBuildPiece* Piece = bClose ? Cast<AWWBuildPiece>(Context.Aim.GetActor()) : nullptr;
+	if (Piece && !Piece->IsGhost() && UWWSatchelComponent::StationFor(Piece->GetDefId()) >= 0)
+	{
+		// Workbench, hearth and cauldron: the satchel opens on what can be made there.
+		const int32 Place = UWWSatchelComponent::StationFor(Piece->GetDefId());
+		AimPrompt = UWWSatchelComponent::StationPrompt(Place);
+		if (PC->WasInputKeyJustPressed(EKeys::R))
+		{
+			Satchel->Open(Place, Piece);
+		}
+		return true;
+	}
 	if (!Piece || Piece->IsGhost() || UWWWardrobeComponent::PanelFor(Piece->GetDefId()) == EWWPanel::None)
 	{
 		return false;
@@ -735,12 +791,22 @@ void AWWWizardCharacter::StudySurroundings(const FWWSpellContext& Context)
 	const FVector Here = GetActorLocation();
 	const float Ground = Context.Terrain ? Context.Terrain->GetHeightAt(Here.X, Here.Y) : Here.Z;
 
+	static const FName WorkbenchId(TEXT("Workbench"));
 	FName Topic;
 	if (const AWWBuildPiece* Piece = Cast<AWWBuildPiece>(Seen))
 	{
 		if (Piece->GetDefId() == FireplaceId || Piece->GetDefId() == LanternId)
 		{
 			Topic = TEXT("Element.Fire");
+			// Once fire is understood, a hearth has more to teach: how a pot simmers or burns over it.
+			if (Piece->GetDefId() == FireplaceId && Knowledge->Knows(Topic))
+			{
+				Topic = TEXT("Cooking.Hearth");
+			}
+		}
+		else if (Piece->GetDefId() == WorkbenchId)
+		{
+			Topic = TEXT("Craft.Woodwork");
 		}
 	}
 	else if (const AWWPuzzle* Mystery = Cast<AWWPuzzle>(Seen))
@@ -748,6 +814,27 @@ void AWWWizardCharacter::StudySurroundings(const FWWSpellContext& Context)
 		if (Mystery->GetKind() == EWWPuzzleKind::RuneDoor || Mystery->GetKind() == EWWPuzzleKind::Elemental)
 		{
 			Topic = TEXT("Rune.Numerals");
+		}
+	}
+	// Plants and stones close by: how wood splits, how flint breaks, which leaves are which.
+	if (Topic.IsNone() && bNear && Context.Vegetation && (Seen == Context.Vegetation || Seen == Context.Terrain))
+	{
+		int32 Species = INDEX_NONE, Index = INDEX_NONE;
+		if (Context.Vegetation->FindGatherablePlant(FVector2D(Context.Aim.ImpactPoint.X, Context.Aim.ImpactPoint.Y), Species, Index))
+		{
+			FName PlantTopic;
+			switch (static_cast<EWWSpecies>(Species))
+			{
+			case EWWSpecies::Boulder: PlantTopic = TEXT("Craft.Stonework"); break;
+			case EWWSpecies::Wildflower:
+			case EWWSpecies::Fern:
+			case EWWSpecies::Bush: PlantTopic = TEXT("Herb.Meadow"); break;
+			default: PlantTopic = TEXT("Craft.Woodwork"); break;
+			}
+			if (!Knowledge->Knows(PlantTopic))
+			{
+				Topic = PlantTopic;
+			}
 		}
 	}
 	if (Topic.IsNone() && Context.Terrain)

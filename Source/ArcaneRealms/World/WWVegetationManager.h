@@ -21,6 +21,8 @@ struct FWWPlant
 	UPROPERTY() float MaxScale = 1.f;
 	/** 0 = seedling, 1 = fully grown. */
 	UPROPERTY() float Growth = 1.f;
+	/** World hours (the textile clock) when it was last gathered from; below 0 = never. */
+	UPROPERTY() float HarvestedAt = -1000.f;
 
 	// Runtime only (not saved): which imported mesh shows this plant, and its instance there.
 	int32 Variant = 0;
@@ -92,6 +94,11 @@ public:
 	void GetGroundCleared(TArray<FVector4f>& Out) const;
 	void SetGroundCleared(const TArray<FVector4f>& In);
 	int32 GetPlantCount() const;
+
+	/** The nearest plant that can be gathered from (not grass or litter) within reach of a point. */
+	bool FindGatherablePlant(const FVector2D& At, int32& OutSpecies, int32& OutIndex) const;
+	const FWWPlant* GetPlant(int32 Species, int32 Index) const;
+	void SetHarvested(int32 Species, int32 Index, float WorldHours);
 
 	/** How many species are drawn with imported meshes rather than stand-in shapes. */
 	int32 GetRealisticSpeciesCount() const;

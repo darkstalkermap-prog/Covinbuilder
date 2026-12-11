@@ -14,6 +14,7 @@
 #include "Puzzle/WWPuzzle.h"
 #include "Puzzle/WWPuzzleManager.h"
 #include "World/WWEnvironment.h"
+#include "Items/WWSatchelComponent.h"
 #include "Textiles/WWWardrobeComponent.h"
 
 namespace
@@ -88,6 +89,7 @@ void AWWHUD::DrawHUD()
 		TEXT("T +1 hour   [ ] time speed   M game mode"),
 		TEXT("O sound mixer   F5 save   F6 load   F7 new world   Esc quit"),
 		TEXT("I wardrobe   P mirror   R at a loom, wheel, vat, table or counter"),
+		TEXT("U satchel   R gather, or work at a bench, hearth or cauldron"),
 	};
 	float ControlsY = 18.f;
 	{
@@ -115,11 +117,13 @@ void AWWHUD::DrawHUD()
 		DrawMixer(W - 20.f, ControlsY + 14.f);
 	}
 
-	// Notice, upper centre.
+	// Notice, upper centre; with a panel open on the left, in the clear space to its right, under the key list.
 	FString Message;
 	if (GameMode && GameMode->GetActiveMessage(Message))
 	{
-		DrawCentered(Message, CX, H * 0.16f, GHudGold, UI * 1.25f);
+		const bool bPanelOpen = Wizard && ((Wizard->GetWardrobe() && Wizard->GetWardrobe()->IsPanelOpen()) || (Wizard->GetSatchel() && Wizard->GetSatchel()->IsOpen()));
+		const float PanelRight = (24.f + 600.f) * UI;
+		DrawCentered(Message, bPanelOpen ? (PanelRight + W) * 0.5f : CX, bPanelOpen ? ControlsY + 24.f * UI : H * 0.16f, GHudGold, UI * 1.25f);
 	}
 
 	// What the interact key would do, just under the crosshair.
@@ -139,6 +143,11 @@ void AWWHUD::DrawHUD()
 	{
 		// The craft panel takes the screen's left side; the spell bar stays hidden while it is open.
 		DrawCraftPanel(Wizard->GetWardrobe(), UI);
+		return;
+	}
+	if (Wizard && Wizard->GetSatchel() && Wizard->GetSatchel()->IsOpen())
+	{
+		DrawSatchel(Wizard->GetSatchel(), UI);
 		return;
 	}
 
@@ -368,16 +377,13 @@ void AWWHUD::DrawWovenSwatch(const FWWSwatchSpec& Spec, float X, float Y, float 
 	}
 }
 
-void AWWHUD::DrawCraftPanel(UWWWardrobeComponent* Wardrobe, float UI)
+void AWWHUD::DrawRowPanel(const TArray<FWWPanelRow>& Rows, const FString& Title, const FString& Help, int32 Selected, float UI,
+	float& OutLeft, float& OutTop, float& OutWidth, float& OutHeight)
 {
-	TArray<FWWPanelRow> Rows;
-	FString Title, Help;
-	Wardrobe->BuildRows(Rows, Title, Help);
 	const float H = Canvas->ClipY;
 	const float Left = 24.f * UI, Top = 96.f * UI;
 	const float PanelW = 600.f * UI;
 	const float RowH = 19.f * UI;
-	const int32 Selected = Wardrobe->GetSelectedRow();
 	const int32 MaxRows = FMath::Max(4, static_cast<int32>((H - Top - 90.f * UI) / RowH) - 3);
 	// Scroll so the chosen line stays in view.
 	const int32 First = FMath::Clamp(Selected - MaxRows / 2, 0, FMath::Max(0, Rows.Num() - MaxRows));
@@ -407,25 +413,53 @@ void AWWHUD::DrawCraftPanel(UWWWardrobeComponent* Wardrobe, float UI)
 			DrawRect(Display(R.Swatch2), X + 10.f * UI, Y + 2.f * UI, 4.f * UI, 13.f * UI);
 			X += 20.f * UI;
 		}
-		DrawLabel((bSel && R.bSelectable ? TEXT("> ") : TEXT("")) + R.Label, X, Y, TextCol, UI * (R.bHeading ? 0.95f : 0.9f));
+		const FString Label = (bSel && R.bSelectable ? TEXT("> ") : TEXT("")) + R.Label;
+		DrawLabel(Label, X, Y, TextCol, UI * (R.bHeading ? 0.95f : 0.9f));
 		if (!R.Value.IsEmpty())
 		{
+			// A label longer than its column pushes the value along rather than being drawn over.
+			float LW = 0.f, LH = 0.f;
+			GetTextSize(Label, LW, LH, GEngine->GetSmallFont(), UI * 0.9f);
+			const float RowValueX = FMath::Max(ValueX, X + LW + 10.f * UI);
 			float TW = 0.f, TH = 0.f;
 			GetTextSize(R.Value, TW, TH, GEngine->GetSmallFont(), UI * 0.85f);
-			const float Room = Left + PanelW - 12.f * UI - ValueX;
+			const float Room = Left + PanelW - 12.f * UI - RowValueX;
 			FString Value = R.Value;
 			while (TW > Room && Value.Len() > 4)
 			{
 				Value = Value.LeftChop(5) + TEXT("..");
 				GetTextSize(Value, TW, TH, GEngine->GetSmallFont(), UI * 0.85f);
 			}
-			DrawLabel(Value, ValueX, Y + 1.f * UI, R.bDim ? GHudDim * 0.8f : (bSel ? GHudGold : GHudDim * 1.25f), UI * 0.85f);
+			DrawLabel(Value, RowValueX, Y + 1.f * UI, R.bDim ? GHudDim * 0.8f : (bSel ? GHudGold : GHudDim * 1.25f), UI * 0.85f);
 		}
 		Y += RowH;
 	}
 	if (First > 0) { DrawLabel(TEXT("^ more"), Left + PanelW - 70.f * UI, Top + 6.f * UI, GHudDim, UI * 0.8f); }
 	if (First + Shown < Rows.Num()) { DrawLabel(TEXT("v more"), Left + PanelW - 70.f * UI, Top + PanelH - RowH, GHudDim, UI * 0.8f); }
 	DrawLabel(Help, Left + 12.f * UI, Top + PanelH - RowH * 1.1f, GHudDim, UI * 0.8f);
+	OutLeft = Left;
+	OutTop = Top;
+	OutWidth = PanelW;
+	OutHeight = PanelH;
+}
+
+void AWWHUD::DrawSatchel(const UWWSatchelComponent* Satchel, float UI)
+{
+	TArray<FWWPanelRow> Rows;
+	FString Title, Help;
+	Satchel->BuildRows(Rows, Title, Help);
+	float Left = 0.f, Top = 0.f, PanelW = 0.f, PanelH = 0.f;
+	DrawRowPanel(Rows, Title, Help, Satchel->GetSelectedRow(), UI, Left, Top, PanelW, PanelH);
+}
+
+void AWWHUD::DrawCraftPanel(UWWWardrobeComponent* Wardrobe, float UI)
+{
+	TArray<FWWPanelRow> Rows;
+	FString Title, Help;
+	Wardrobe->BuildRows(Rows, Title, Help);
+	float Left = 0.f, Top = 0.f, PanelW = 0.f, PanelH = 0.f;
+	DrawRowPanel(Rows, Title, Help, Wardrobe->GetSelectedRow(), UI, Left, Top, PanelW, PanelH);
+	const float RowH = 19.f * UI;
 
 	// The motif editor: a 16 x 16 grid of stitches.
 	if (Wardrobe->GetPanel() == EWWPanel::Motif)

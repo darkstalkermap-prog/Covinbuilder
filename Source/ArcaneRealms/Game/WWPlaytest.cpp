@@ -3,6 +3,7 @@
 
 #include "ArcaneRealms.h"
 #include "Building/WWBuildPiece.h"
+#include "Items/WWSatchelComponent.h"
 #include "Knowledge/WWKnowledgeComponent.h"
 #include "Magic/WWSpellbookComponent.h"
 #include "Puzzle/WWPuzzle.h"
@@ -77,7 +78,7 @@ void AWWPlaytest::Begin(const FString& InFolder, const FString& InSet)
 	ShotHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &AWWPlaytest::OnShot);
 	FrameTimes = TEXT("frame,seconds\n");
 	Note(FString::Printf(TEXT("Playtest '%s' into %s (frames %s)"), *Set, *Folder, bFrames ? TEXT("on") : TEXT("off")));
-	if (Set != TEXT("walk") && Set != TEXT("edit") && Set != TEXT("reload") && Set != TEXT("tour"))
+	if (Set != TEXT("walk") && Set != TEXT("edit") && Set != TEXT("reload") && Set != TEXT("tour") && Set != TEXT("craft") && Set != TEXT("craftload"))
 	{
 		Finish(false, FString::Printf(TEXT("unknown set '%s'"), *Set));
 	}
@@ -342,15 +343,16 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	if (bDone)
 	{
 		// Leave a moment for the last picture and the log, then quit (the edit set quits through the game).
-		if (PhaseClock > 1.5 && Set != TEXT("edit"))
+		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft");
+		if (PhaseClock > 1.5 && !bQuitsItself)
 		{
 			Folder.Empty();
 			Quit();
 		}
-		else if (PhaseClock > 10.0 && Set == TEXT("edit"))
+		else if (PhaseClock > 10.0 && bQuitsItself)
 		{
 			Note(TEXT("the game did not quit after Esc + Enter"));
-			FFileHelper::SaveStringToFile(Log, *FPaths::Combine(Folder, TEXT("result_edit.txt")));
+			FFileHelper::SaveStringToFile(Log, *FPaths::Combine(Folder, FString::Printf(TEXT("result_%s.txt"), *Set)));
 			Folder.Empty();
 			Quit();
 		}
@@ -361,6 +363,8 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	else if (Set == TEXT("edit")) { TickEdit(DeltaSeconds); }
 	else if (Set == TEXT("reload")) { TickReload(DeltaSeconds); }
 	else if (Set == TEXT("tour")) { TickTour(DeltaSeconds); }
+	else if (Set == TEXT("craft")) { TickCraft(DeltaSeconds); }
+	else if (Set == TEXT("craftload")) { TickCraftLoad(DeltaSeconds); }
 	if (Clock > 240.0)
 	{
 		Finish(false, TEXT("timed out"));
@@ -952,6 +956,8 @@ void AWWPlaytest::Check(bool bOk, const FString& What)
 	ActedAt = -1.0;
 	Phase += 1;
 	PhaseClock = 0.0;
+	SubStep = 0;
+	SubClock = 0.0;
 }
 
 void AWWPlaytest::TickTour(float DeltaSeconds)
@@ -1229,6 +1235,13 @@ void AWWPlaytest::TickTour(float DeltaSeconds)
 				bOpen ? 1 : 0, Riddle ? Riddle->Question : TEXT("?"), Right + 1, Right != INDEX_NONE ? *Options[Right] : TEXT("?")));
 			static const FKey Numbers[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 			if (Right != INDEX_NONE) { Tap(Numbers[Right]); }
+			// What the satchel holds before the stone pays out (phase 3: keepsakes and books are items).
+			CountBefore = 0;
+			for (const WWItems::FStack& S : W->GetSatchel()->GetBag().Stacks)
+			{
+				const int32 I = WWItems::FindItem(S.Id.c_str());
+				CountBefore += I >= 0 && WWItems::GItems[I].Kind == WWItems::Keepsake ? 1000 * S.Count : (I >= 0 && WWItems::GItems[I].Kind == WWItems::Book ? S.Count : 0);
+			}
 		}
 		break;
 	}
@@ -1236,7 +1249,16 @@ void AWWPlaytest::TickTour(float DeltaSeconds)
 		if (T > 2.0)
 		{
 			AWWPuzzle* Stone = Cast<AWWPuzzle>(Thing.Get());
-			Check(Stone && Stone->IsSolved(), TEXT("answer the riddle (number key): mystery solved"));
+			int32 Keepsakes = 0, Books = 0;
+			for (const WWItems::FStack& S : W->GetSatchel()->GetBag().Stacks)
+			{
+				const int32 I = WWItems::FindItem(S.Id.c_str());
+				Keepsakes += I >= 0 && WWItems::GItems[I].Kind == WWItems::Keepsake ? S.Count : 0;
+				Books += I >= 0 && WWItems::GItems[I].Kind == WWItems::Book ? S.Count : 0;
+			}
+			const int32 KeepsakesBefore = CountBefore / 1000, BooksBefore = CountBefore % 1000;
+			Check(Stone && Stone->IsSolved() && Keepsakes == KeepsakesBefore + 1 && Books >= BooksBefore,
+				FString::Printf(TEXT("answer the riddle (number key): mystery solved; keepsakes in the satchel %d -> %d, books %d -> %d"), KeepsakesBefore, Keepsakes, BooksBefore, Books));
 		}
 		break;
 	default:

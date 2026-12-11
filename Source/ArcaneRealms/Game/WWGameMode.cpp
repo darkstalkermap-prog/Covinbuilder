@@ -20,6 +20,7 @@
 #include "Save/WWSaveGame.h"
 #include "Textiles/WWTextileWorld.h"
 #include "Textiles/WWWardrobeComponent.h"
+#include "Items/WWSatchelComponent.h"
 #include "UI/WWHUD.h"
 #include "World/WWEnvironment.h"
 #include "World/WWTerrain.h"
@@ -79,10 +80,10 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Textiles = World->SpawnActor<AWWTextileWorld>(AWWTextileWorld::StaticClass(), FTransform::Identity, Params);
 
 	// Benchmark captures and scripted playtests start from the freshly generated world, except the
-	// playtest that checks a world comes back after quitting (and the hand-driven one).
+	// playtests that check a world comes back after quitting (and the hand-driven one).
 	const FString PlaytestSet = AWWPlaytest::RequestedSet();
 	const bool bFreshForTest = !AWWCaptureDirector::RequestedFolder().IsEmpty()
-		|| (!PlaytestSet.IsEmpty() && PlaytestSet != TEXT("reload") && PlaytestSet != TEXT("manual"));
+		|| (!PlaytestSet.IsEmpty() && PlaytestSet != TEXT("reload") && PlaytestSet != TEXT("craftload") && PlaytestSet != TEXT("manual"));
 	UWWSaveGame* Save = (bAutoLoadOnStart && !bFreshForTest) ? ReadSaveSlot() : nullptr;
 	if (Save)
 	{
@@ -546,6 +547,7 @@ bool AWWGameMode::SaveWorld()
 			Save->SelectedSpell = Wizard->GetSpellbook()->GetSelectedIndex();
 			Wizard->GetKnowledge()->Capture(Save->Grimoire);
 			Wizard->GetWardrobe()->Capture(Save);
+			Wizard->GetSatchel()->Capture(Save);
 		}
 	}
 	Textiles->Capture(Save);
@@ -679,6 +681,7 @@ void AWWGameMode::ApplySaveToPlayer(const UWWSaveGame* Save)
 	Wizard->GetSpellbook()->SelectSpell(Save->SelectedSpell);
 	Wizard->GetKnowledge()->Restore(Save->Grimoire);
 	Wizard->GetWardrobe()->Restore(Save);
+	Wizard->GetSatchel()->Restore(Save);
 }
 
 // --------------------------------------------------------------------- Notices

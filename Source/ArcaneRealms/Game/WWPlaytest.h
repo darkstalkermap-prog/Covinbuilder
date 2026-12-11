@@ -63,6 +63,17 @@ private:
 	void TickEdit(float DeltaSeconds);
 	void TickReload(float DeltaSeconds);
 	void TickTour(float DeltaSeconds);
+	// Craft (Game/WWPlaytestCraft.cpp): gather, read, make, drink, then save and quit; craftload checks it all came back.
+	void TickCraft(float DeltaSeconds);
+	void TickCraftLoad(float DeltaSeconds);
+	/** Puts the wizard Distance from Target, on the floor, with Target in plain sight (Expect: the actor that must be seen, or none). */
+	bool StandNear(const FVector& Target, float Distance, const AActor* Expect);
+	/** Moves the satchel's selection to the row whose label starts with Label, then presses Enter. True on the frame Enter is pressed. */
+	bool PickSatchelRow(const FString& Label);
+	/** One gathering: stand by it, aim, wait for the prompt, press R, see Item go up. 0 running, 1 done, -1 failed. */
+	int32 GatherStep(const FVector& Aim, const AActor* Expect, const FString& Item, float DeltaSeconds, float MaxMiss = 150.f);
+	int32 SatchelCount(const FString& Id) const;
+	void NextPhase();
 	void Check(bool bOk, const FString& What);
 	bool PlanWalk();
 
@@ -115,4 +126,17 @@ private:
 	TWeakObjectPtr<AActor> Thing;
 	int32 Passed = 0;
 	double ActedAt = -1.0;
+
+	// Craft.
+	TArray<FVector> CraftAims;      // flower 1, flower 2, tree, riverbank, flower 3, ground under the water off the bank
+	TWeakObjectPtr<AActor> Hearth;
+	int32 SubStep = 0;
+	double SubClock = 0.0;
+	double LastTap = -10.0;
+	int32 CountBefore = 0;
+	uint8 ModeBefore = 0;
+	float HoursBefore = 0.f;
+	int32 FlowerSpecies = INDEX_NONE;
+	int32 FlowerIndex = INDEX_NONE;
+	float FlowerPicked = 0.f;
 };

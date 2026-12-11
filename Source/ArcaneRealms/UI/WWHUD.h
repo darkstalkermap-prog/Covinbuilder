@@ -25,6 +25,11 @@ private:
 	void DrawRiddle(const class AWWPuzzle* SpeakingStone, float UI);
 	/** Spinning, dyeing, weaving, sewing, shop, wardrobe and mirror panels. */
 	void DrawCraftPanel(class UWWWardrobeComponent* Wardrobe, float UI);
+	/** The satchel: what is carried and what can be made where the wizard stands. */
+	void DrawSatchel(const class UWWSatchelComponent* Satchel, float UI);
+	/** The list panel both draw: title, rows (headings, values, swatches), scroll marks and help. Gives back its box. */
+	void DrawRowPanel(const TArray<struct FWWPanelRow>& Rows, const FString& Title, const FString& Help, int32 Selected, float UI,
+		float& OutLeft, float& OutTop, float& OutWidth, float& OutHeight);
 	/** A small square of woven cloth: warp and weft colours interlaced as the weave lays them, figure on top. */
 	void DrawWovenSwatch(const struct FWWSwatchSpec& Spec, float X, float Y, float Size);
 	/** Draws text wrapped to a width; returns the Y below it. */

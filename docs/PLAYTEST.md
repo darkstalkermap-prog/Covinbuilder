@@ -21,6 +21,8 @@ wizard's movement, camera, spells, saving and quitting code run exactly as for a
 | `edit` | Shape the Land (1) aimed at the meadow, left button held 3 s; Conjure (3), one click; then Esc, Enter (save and quit) | the ground rose, one new piece |
 | `reload` | Starts again from that save (run it after `edit`, same folder) | the ground height and the piece (kind, place) are as they were |
 | `tour` | Space, F + Space, F, X, spells 2 (grow, clear), 3 (conjure, dismiss), 4 (carry), 5 (summon), B at the hearth, 6 (cast fire), J, V, R at a speaking stone and the right number key | every action has its effect |
+| `craft` | U, reads the starting book (Enter); R on three wildflowers, a tree and the water's edge; B at the water (learns water by looking); U, Right, makes kindling by hand; R at the cauldron, steeps herbs (an experiment: learns simple remedies); K to creative knowledge (clay is learned by experiment); R at the hearth, fires clay cups and brews tea; drinks the tea from the satchel; K back; Esc, Enter (save and quit). The wizard is placed beside each thing | the book teaches, every gathering adds to the satchel, a picked flower says "Picked over", looking teaches water, the experiment teaches remedies and uses one herb, each recipe makes its thing, the tea gives back magic |
+| `craftload` | Starts again from that save (run it after `craft`, same folder) | the satchel is exactly as it was left and the picked flower is still picked |
 | `manual` | No script; only the playtest save slot, for checking by hand | - |
 
 Playtests save to the slot `ArcaneRealmsPlaytest`, never over the player's world. Results: `<folder>/result_<set>.txt`;

@@ -58,6 +58,8 @@ public:
 	void RefreshBody();
 	const FWWLook& GetLook() const { return Look; }
 	const WWTextiles::FInventory& GetInventory() const { return Inv; }
+	/** Dye gathered from the land or ground at the workbench goes into the vats' stores. */
+	void AddDye(int32 Dye, int32 Measures) { if (Dye >= 0 && Dye < WWTextiles::DyeCount && Measures > 0) { Inv.Dyes[Dye] += Measures; } }
 	bool IsWorn(int32 GarmentIndex) const;
 
 	// Panels
@@ -109,7 +111,7 @@ private:
 		RWeaveWarp, RWeaveWeft, RWeaveHanks, RWeaveKind, RWeaveDensity, RWeaveMotif, RWeaveFigure, RWeaveCare, RWeaveGo,
 		RSewDesign, RSewPattern, RSewSimple, RSewParam, RSewFabric, RSewLining, RSewTrim, RSewTrimCol, RSewEmMotif, RSewEmPlace,
 		RSewEmThread, RSewEmCol, RSewDraw, RSewEnchant, RSewName, RSewSave, RSewGo,
-		RShopTab, RShopBuy, RShopSell, RShopLesson, RShopCommission, RShopCollect,
+		RShopTab, RShopBuy, RShopSell, RShopLesson, RShopBook, RShopCommission, RShopCollect,
 		RBoutTill, RBoutStock, RBoutLine,
 	};
 

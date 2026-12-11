@@ -6,6 +6,7 @@
 #include "EngineUtils.h"
 #include "Core/WWPuzzleLogic.h"
 #include "Game/WWGameMode.h"
+#include "Items/WWSatchelComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Knowledge/WWKnowledgeComponent.h"
 #include "Player/WWWizardCharacter.h"
@@ -38,7 +39,7 @@ namespace
 		}
 	}
 
-	// What the old places keep. Held as keepsakes until the inventory arrives in Phase 3.
+	// What the old places keep: an item each in the satchel (Core/WWItems.h has the same names), noted in the grimoire.
 	const TCHAR* const GKeepsakes[4][4] =
 	{
 		{ TEXT("A pouch of moonpetal seeds"), TEXT("A vial of river-pearl dust"), TEXT("A sprig of everbloom"), TEXT("A bundle of silverleaf") },
@@ -236,6 +237,36 @@ void AWWPuzzleManager::NotifySolved(AWWPuzzle* Puzzle)
 	}
 
 	// Mysteries pay in understanding and in things, never in power.
+	const AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (UWWSatchelComponent* Satchel = Wizard ? Wizard->GetSatchel() : nullptr)
+	{
+		if (!Satchel->AddItemNamed(Keepsake))
+		{
+			UE_LOG(LogArcane, Warning, TEXT("Mysteries: keepsake '%s' has no item."), *Keepsake);
+		}
+		// And a book the wizard does not have yet, if the place keeps one: vaults keep notes, circles treatises.
+		TArray<const TCHAR*> Books;
+		switch (Puzzle->GetKind())
+		{
+		case EWWPuzzleKind::RuneDoor: Books = { TEXT("Book.Vaults"), TEXT("Book.Numerals") }; break;
+		case EWWPuzzleKind::Elemental: Books = { TEXT("Book.Elements"), TEXT("Book.NightSky") }; break;
+		case EWWPuzzleKind::Telekinesis: Books = { TEXT("Book.Woodwright"), TEXT("Book.Numerals") }; break;
+		case EWWPuzzleKind::Riddle: Books = { TEXT("Book.Remedies"), TEXT("Book.Numerals") }; break;
+		default: Books = { TEXT("Book.NightSky"), TEXT("Book.Vaults") }; break;
+		}
+		for (const TCHAR* Book : Books)
+		{
+			if (Satchel->Count(Book) == 0 && Satchel->AddItem(Book))
+			{
+				if (AWWGameMode* GameMode = AWWGameMode::Get(this))
+				{
+					GameMode->ShowMessage(FString::Printf(TEXT("The %s yields. Within: %s, and a book, %s."), WWPuzzleNames::Kind(Puzzle->GetKind()),
+						*Keepsake.ToLower(), *UWWSatchelComponent::ItemName(Book)), 7.f);
+				}
+				break;
+			}
+		}
+	}
 	if (UWWKnowledgeComponent* Knowledge = GetKnowledge())
 	{
 		Knowledge->AddKeepsake(Keepsake);

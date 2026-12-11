@@ -81,6 +81,23 @@ namespace WWKnowledge
 			"Some carvings are cut with a pigment that shows only by night. What is blank at noon may be a page of writing under the moon.",
 			{}, Observation | Puzzle | Book, false },
 
+		// --- Everyday crafts (Core/WWItems.h holds the recipes that rest on them).
+		{ "Craft.Woodwork", "Architecture and magical construction", "Woodwork",
+			"Green wood splits along its grain; seasoned wood holds the shape it is given. A sharp edge and patience make a cup, a handle or a peg.",
+			{}, Observation | Book | Instruction | Practice, false },
+		{ "Craft.Stonework", "Architecture and magical construction", "Stonework",
+			"Flint breaks in shells with edges finer than steel: strike it at an angle, never straight on. Fieldstone is not cut at all but ground, sand and water and time.",
+			{}, Observation | Book | Instruction | Practice, false },
+		{ "Herb.Meadow", "Herbalism and botany", "Meadow herbs",
+			"Most of a meadow is grass, but not all of it. Yarrow stops bleeding, chamomile calms, mint wakes you. Learn the leaves, not the flowers: the flowers are gone half the year.",
+			{}, Observation | Book | Instruction | Practice, false },
+		{ "Alchemy.Remedies", "Alchemy and potion brewing", "Simple remedies",
+			"A remedy is a herb drawn into something that keeps: water for a day, resin for a season. Grind first, warm gently, and never boil what you mean to keep.",
+			{ "Herb.Meadow" }, Experiment | Book | Instruction, false },
+		{ "Cooking.Hearth", "Cooking and baking", "Cooking at the hearth",
+			"A pot hung high simmers; set in the coals, it burns. Fruit cooked down with nothing added keeps for months if the cup is sealed while hot.",
+			{}, Observation | Book | Instruction | Practice, false },
+
 		// --- Textiles, tailoring and fashion (Core/WWTextiles.h holds the crafts' rules).
 		{ "Textile.Fibre.Cotton", "Textiles, tailoring and fashion", "Cotton",
 			"Cotton grows as a soft boll round its seeds. Pull the seeds out (ginning), card the fluff into a cloud, and it will spin into a cool, soft thread that takes dye only grudgingly.",
@@ -341,6 +358,8 @@ namespace WWKnowledge
 		{ "Element.Lightning", "Element.Earth", nullptr, "The earth swallows the charge without a sound. It is gone as if it had never been." },
 		{ "Element.Lightning", "Element.Air", nullptr, "The air crackles and smells of storms, then settles. This is only lightning's own road." },
 		{ "Element.Lightning", "Element.Fire", nullptr, "Each feeds the other for an instant and both burn out. A scorch mark, nothing more." },
+		// Tried at the cauldron (Core/WWItems.h, GTrials), not woven with the Elements spell.
+		{ "Herb.Meadow", "Element.Water", "Alchemy.Remedies", "The water greens and smells of mint. Left warm, it keeps its smell for an hour; left in the sun, it sours by noon. Whatever holds the herb decides how long it lasts." },
 	};
 	const int32_t GNumReactions = static_cast<int32_t>(sizeof(GReactions) / sizeof(GReactions[0]));
 }

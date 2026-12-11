@@ -498,6 +498,51 @@ void AWWVegetationManager::SetAllPlants(const TArray<FWWPlant>& In)
 	}
 }
 
+bool AWWVegetationManager::FindGatherablePlant(const FVector2D& At, int32& OutSpecies, int32& OutIndex) const
+{
+	// Trees are reached at their trunk, a little way from their centre; small plants are looked for round the
+	// point on the ground the wizard is looking at.
+	OutSpecies = INDEX_NONE;
+	OutIndex = INDEX_NONE;
+	float Best = TNumericLimits<float>::Max();
+	for (int32 S = 0; S < Plants.Num(); ++S)
+	{
+		if (S == static_cast<int32>(EWWSpecies::Grass) || S == static_cast<int32>(EWWSpecies::Litter))
+		{
+			continue;
+		}
+		const bool bTree = S == static_cast<int32>(EWWSpecies::Pine) || S == static_cast<int32>(EWWSpecies::Oak);
+		const bool bBig = bTree || S == static_cast<int32>(EWWSpecies::Boulder) || S == static_cast<int32>(EWWSpecies::Deadwood);
+		const float Reach = bBig ? 260.f : 130.f;
+		for (int32 I = 0; I < Plants[S].Num(); ++I)
+		{
+			const FWWPlant& Plant = Plants[S][I];
+			const float D = FVector2D::Distance(Plant.Position, At);
+			const float Within = Reach * (bBig ? FMath::Max(0.5f, Plant.MaxScale * Plant.Growth) : 1.f);
+			if (D < Within && D / Within < Best)
+			{
+				Best = D / Within;
+				OutSpecies = S;
+				OutIndex = I;
+			}
+		}
+	}
+	return OutSpecies != INDEX_NONE;
+}
+
+const FWWPlant* AWWVegetationManager::GetPlant(int32 Species, int32 Index) const
+{
+	return Plants.IsValidIndex(Species) && Plants[Species].IsValidIndex(Index) ? &Plants[Species][Index] : nullptr;
+}
+
+void AWWVegetationManager::SetHarvested(int32 Species, int32 Index, float WorldHours)
+{
+	if (Plants.IsValidIndex(Species) && Plants[Species].IsValidIndex(Index))
+	{
+		Plants[Species][Index].HarvestedAt = WorldHours;
+	}
+}
+
 int32 AWWVegetationManager::GetPlantCount() const
 {
 	int32 Total = 0;

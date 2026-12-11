@@ -15,6 +15,7 @@ class UWWFootstepComponent;
 class UWWKnowledgeComponent;
 class UWWDresserComponent;
 class UWWWardrobeComponent;
+class UWWSatchelComponent;
 
 /**
  * The player's wizard: walking, sprinting, flying, blink teleport, first/third
@@ -39,6 +40,7 @@ public:
 	UWWFootstepComponent* GetFootsteps() const { return Footsteps; }
 	UWWKnowledgeComponent* GetKnowledge() const { return Knowledge; }
 	UWWWardrobeComponent* GetWardrobe() const { return Wardrobe; }
+	UWWSatchelComponent* GetSatchel() const { return Satchel; }
 	UWWDresserComponent* GetDresser() const { return Dresser; }
 
 	/** What the interact key would do to whatever is being looked at; empty if nothing. */
@@ -83,6 +85,10 @@ private:
 	void UpdateStudioView(APlayerController* PC, float DeltaSeconds);
 	/** R at a spinning wheel, loom, dye vat, tailor's table or shop counter. */
 	bool HandleStations(APlayerController* PC, const FWWSpellContext& Context);
+	/** R on a tree, plant, stone or the water's edge gathers from it. */
+	void HandleGathering(APlayerController* PC, const FWWSpellContext& Context);
+	/** Either panel (textiles or satchel) has the keyboard. */
+	bool IsAnyPanelOpen() const;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
@@ -94,6 +100,7 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> WandGlow;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWDresserComponent> Dresser;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWWardrobeComponent> Wardrobe;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWSatchelComponent> Satchel;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Robe;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Head;
@@ -103,6 +110,8 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> StaffOrb;
 
 	FString AimPrompt;
+	/** A panel had the keyboard when this frame began (a key that closed it must not open another this frame). */
+	bool bPanelAtFrameStart = false;
 	bool bFirstPerson = false;
 	/** True when an installed humanoid mesh replaced the stand-in body. */
 	bool bHasBody = false;
