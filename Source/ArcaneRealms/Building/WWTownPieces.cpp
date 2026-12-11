@@ -2,6 +2,7 @@
 #include "Building/WWTownPieces.h"
 
 #include "Building/WWBuildColors.h"
+#include "Algo/Reverse.h"
 
 namespace
 {
@@ -200,18 +201,24 @@ namespace
 	{
 		// A soft round clump of leaves, a little flattened underneath.
 		D.Ellipsoid(At, Radius, Height * 0.5f, -55.f, 88.f, 7, 22, WWBuildSlot::Primary, Twist);
-		// Tufts of lighter, sunlit leaves bulging from its upper half, so it reads as foliage, not a cushion.
-		const int32 Tufts = 9;
-		for (int32 I = 0; I < Tufts; ++I)
+		// Leaves: small flat blades scattered over it, each set on the surface and tipped out at its own angle,
+		// lighter ones on the sunlit top, so the clump has a ragged leafy outline instead of a smooth one.
+		const int32 Leaves = 72;
+		for (int32 I = 0; I < Leaves; ++I)
 		{
-			const float Lon = FMath::DegreesToRadians(Twist * 2.3f + 360.f * I / Tufts + 17.f * (I % 3));
-			const float Lat = FMath::DegreesToRadians(I % 3 == 0 ? 62.f : (I % 3 == 1 ? 30.f : 8.f));
+			const float H1 = FMath::Frac(I * 0.618034f + Twist * 0.013f);
+			const float H2 = FMath::Frac(I * 0.414214f + Twist * 0.029f);
+			const float Lon = 2.f * PI * H1;
+			const float Lat = FMath::Asin(FMath::Lerp(-0.45f, 0.97f, H2));
 			const FVector Dir(FMath::Cos(Lat) * FMath::Cos(Lon), FMath::Cos(Lat) * FMath::Sin(Lon), FMath::Sin(Lat));
 			const FVector Surface = At + FVector(Radius * Dir.X, Radius * Dir.Y, Height * 0.5f * Dir.Z);
-			const float R = Radius * (0.26f + 0.05f * (I % 4));
-			// Sunk 45 % into the clump; a lit clump on top, a clump in the clump's own colour lower down.
-			D.Ellipsoid(Surface - Dir * R * 0.45f, R, R * 0.7f, -40.f, 82.f, 3, 10,
-				Lat > 0.4f ? WWBuildSlot::Accent : WWBuildSlot::Primary, Twist + 11.f * I);
+			const FVector Normal = FVector(Dir.X / Radius, Dir.Y / Radius, Dir.Z / (Height * 0.5f)).GetSafeNormal();
+			// Tip the blade a little away from lying flat on the surface.
+			const FVector Along = FVector::CrossProduct(Normal, FVector(FMath::Cos(Lon + 1.3f * I), FMath::Sin(Lon + 1.3f * I), 0.4f)).GetSafeNormal();
+			const FVector Up = (Normal + Along * (0.25f + 0.35f * FMath::Frac(I * 0.37f))).GetSafeNormal();
+			const float L = Radius * (0.19f + 0.07f * FMath::Frac(I * 0.73f));
+			const FRotator Turn = FRotationMatrix::MakeFromZX(Up, Along).Rotator();
+			D.TurnedBox(Surface + Normal * 2.f, FVector(L, L * 0.6f, 2.f), Turn, Dir.Z > 0.35f ? WWBuildSlot::Accent : WWBuildSlot::Primary);
 		}
 	}
 }
@@ -468,94 +475,216 @@ namespace WWTown
 
 		// ------------------------------------------------------------ the water village: huts on stilts and boardwalks
 		const FLinearColor Weathered(0.20f, 0.16f, 0.12f);
+		// A deck on stilts (origin: deck top), HalfX either side, from y = Front to y = Back.
+		auto StiltDeck = [&](FWWPieceDef& D, float HalfX, float Front, float Back)
 		{
-			// A plank hut on a deck standing on stilts (origin: deck top). The door faces -Y onto a porch;
-			// a window each side; a steep thatched pyramid roof. The stilts run 7 m down into the lake bed.
-			FWWPieceDef D = Make(TEXT("StiltHut"), TEXT("Stilt Hut"), TEXT("Town"), Weathered, Thatch, LampGlass);
-			// Deck planks across the whole platform (porch in front).
-			for (int32 I = 0; I < 14; ++I)
+			const int32 Planks = FMath::RoundToInt((Back - Front) / 48.f);
+			for (int32 I = 0; I < Planks; ++I)
 			{
-				const float Y = -380.f + (I + 0.5f) * 680.f / 14.f;
-				D.Box(FVector(0.f, Y, -7.f), FVector(600.f - 14.f * (I % 3), 46.f, 14.f), WWBuildSlot::Primary);
+				const float Y = Front + (I + 0.5f) * (Back - Front) / Planks;
+				D.Box(FVector(0.f, Y, -7.f), FVector(2.f * HalfX - 14.f * (I % 3), (Back - Front) / Planks - 2.f, 14.f), WWBuildSlot::Primary);
 			}
-			D.Box(FVector(-280.f, -40.f, -24.f), FVector(20.f, 680.f, 20.f));
-			D.Box(FVector(280.f, -40.f, -24.f), FVector(20.f, 680.f, 20.f));
+			const float Mid = (Front + Back) * 0.5f, Len = Back - Front;
 			for (int32 Sx = -1; Sx <= 1; Sx += 2)
 			{
+				D.Box(FVector((HalfX - 20.f) * Sx, Mid, -24.f), FVector(20.f, Len, 20.f));
 				for (int32 Iy = 0; Iy < 3; ++Iy)
 				{
-					const float Y = -360.f + 320.f * Iy;
-					D.TurnedBox(FVector(275.f * Sx, Y, -360.f), FVector(22.f, 22.f, 700.f), FRotator(0.f, 0.f, 2.5f * Sx * (Iy - 1)));
+					const float Y = Front + 20.f + (Len - 40.f) * Iy / 2.f;
+					D.TurnedBox(FVector((HalfX - 25.f) * Sx, Y, -360.f), FVector(22.f, 22.f, 700.f), FRotator(0.f, 0.f, 2.5f * Sx * (Iy - 1)));
 				}
-				// Cross braces between the stilts.
-				D.TurnedBox(FVector(275.f * Sx, -200.f, -260.f), FVector(10.f, 380.f, 10.f), FRotator(0.f, 0.f, 38.f), WWBuildSlot::Primary);
-				D.TurnedBox(FVector(275.f * Sx, 120.f, -260.f), FVector(10.f, 380.f, 10.f), FRotator(0.f, 0.f, -38.f), WWBuildSlot::Primary);
+				D.TurnedBox(FVector((HalfX - 25.f) * Sx, Front + Len * 0.27f, -260.f), FVector(10.f, Len * 0.56f, 10.f), FRotator(0.f, 0.f, 38.f));
+				D.TurnedBox(FVector((HalfX - 25.f) * Sx, Front + Len * 0.73f, -260.f), FVector(10.f, Len * 0.56f, 10.f), FRotator(0.f, 0.f, -38.f));
 			}
-			// Walls: 480 x 480, 250 tall, planks 12 thick.
-			const float H = 250.f, Half = 240.f, T = 12.f;
-			const float Y0 = 60.f;   // the hut stands back on the deck, leaving a porch in front
-			// Back wall.
-			D.Box(FVector(0.f, Y0 + Half, H * 0.5f), FVector(2.f * Half, T, H));
-			// Front wall with a door 110 wide, 200 tall.
-			D.Box(FVector(-(Half + 55.f) * 0.5f, Y0 - Half, H * 0.5f), FVector(Half - 55.f, T, H));
-			D.Box(FVector((Half + 55.f) * 0.5f, Y0 - Half, H * 0.5f), FVector(Half - 55.f, T, H));
-			D.Box(FVector(0.f, Y0 - Half, 225.f), FVector(110.f, T, 50.f));
-			// Side walls each with a window 90 wide from 100 to 180, lit from inside.
-			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+		};
+		// A plank wall from A to B (plan), H tall, with openings {s0, s1, z0, z1} measured along it; a window
+		// (z0 > 0) gets a lit pane. Upright boards stand on its outer face (Out: which side is outside, +1 or -1).
+		struct FOpening { float S0, S1, Z0, Z1; };
+		auto PlankWall = [&](FWWPieceDef& D, const FVector2D& A, const FVector2D& B, float H, float T, float Out, const TArray<FOpening>& Openings)
+		{
+			const FVector2D Dir = (B - A).GetSafeNormal();
+			const FVector2D Side(-Dir.Y * Out, Dir.X * Out);
+			const float Len = FVector2D::Distance(A, B);
+			const FRotator Yaw(0.f, FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)), 0.f);
+			auto Part = [&](float S0, float S1, float Z0, float Z1, float Depth, float Off, int32 Slot)
 			{
-				const float X = Half * Sx;
-				D.Box(FVector(X, Y0 - (Half + 45.f) * 0.5f, H * 0.5f), FVector(T, Half - 45.f, H));
-				D.Box(FVector(X, Y0 + (Half + 45.f) * 0.5f, H * 0.5f), FVector(T, Half - 45.f, H));
-				D.Box(FVector(X, Y0, 50.f), FVector(T, 90.f, 100.f));
-				D.Box(FVector(X, Y0, 215.f), FVector(T, 90.f, 70.f));
-				D.Box(FVector(X, Y0, 140.f), FVector(4.f, 90.f, 80.f), WWBuildSlot::Accent);
-				// Shutters hung open beside it.
-				D.TurnedBox(FVector(X + 10.f * Sx, Y0 - 82.f, 140.f), FVector(4.f, 70.f, 84.f), FRotator(0.f, 25.f * Sx, 0.f), WWBuildSlot::Primary);
+				if (S1 - S0 < 1.f || Z1 - Z0 < 1.f) { return; }
+				const FVector2D P = A + Dir * ((S0 + S1) * 0.5f) + Side * Off;
+				D.TurnedBox(FVector(P.X, P.Y, (Z0 + Z1) * 0.5f), FVector(S1 - S0, Depth, Z1 - Z0), Yaw, Slot);
+			};
+			auto Spans = [&](float S0, float S1, TFunctionRef<void(float, float, float, float, bool)> Emit)
+			{
+				// Cuts [S0, S1] at every opening; Emit(s0, s1, z0, z1, bPane) for the solid parts and panes.
+				TArray<float> Cuts = { S0, S1 };
+				for (const FOpening& O : Openings) { Cuts.Add(FMath::Clamp(O.S0, S0, S1)); Cuts.Add(FMath::Clamp(O.S1, S0, S1)); }
+				Cuts.Sort();
+				for (int32 K = 0; K + 1 < Cuts.Num(); ++K)
+				{
+					const float C0 = Cuts[K], C1 = Cuts[K + 1], M = (C0 + C1) * 0.5f;
+					const FOpening* Hole = Openings.FindByPredicate([&](const FOpening& O) { return M > O.S0 && M < O.S1; });
+					if (!Hole) { Emit(C0, C1, 0.f, H, false); continue; }
+					Emit(C0, C1, 0.f, Hole->Z0, false);
+					Emit(C0, C1, Hole->Z1, H, false);
+					if (Hole->Z0 > 0.f) { Emit(C0, C1, Hole->Z0, Hole->Z1, true); }
+				}
+			};
+			Spans(0.f, Len, [&](float S0, float S1, float Z0, float Z1, bool bPane)
+			{
+				Part(S0, S1, Z0, Z1, bPane ? 4.f : T, 0.f, bPane ? WWBuildSlot::Accent : WWBuildSlot::Primary);
+			});
+			for (float S = 18.f; S < Len - 10.f; S += 36.f)
+			{
+				Spans(S - 15.f, S + 15.f, [&](float S0, float S1, float Z0, float Z1, bool bPane)
+				{
+					if (!bPane) { Part(S0, S1, Z0, Z1, 3.f, T * 0.5f + 1.5f, WWBuildSlot::Primary); }
+				});
 			}
-			// Corner posts.
+		};
+		auto DoorLantern = [&](FWWPieceDef& D, const FVector& At)
+		{
+			D.Box(At + FVector(0.f, 8.f, 22.f), FVector(6.f, 30.f, 6.f));
+			D.Box(At, FVector(18.f, 18.f, 26.f), WWBuildSlot::Accent);
+		};
+		{
+			// A square plank hut on stilts with a steep thatched pyramid roof; the door faces -Y onto a porch.
+			FWWPieceDef D = Make(TEXT("StiltHut"), TEXT("Stilt Hut"), TEXT("Town"), Weathered, Thatch, LampGlass);
+			StiltDeck(D, 300.f, -380.f, 300.f);
+			const float H = 250.f, Half = 240.f, T = 12.f, Y0 = 60.f;
+			PlankWall(D, FVector2D(-Half, Y0 - Half), FVector2D(Half, Y0 - Half), H, T, -1.f, { { 185.f, 295.f, 0.f, 200.f } });
+			PlankWall(D, FVector2D(Half, Y0 + Half), FVector2D(-Half, Y0 + Half), H, T, -1.f, {});
+			PlankWall(D, FVector2D(Half, Y0 - Half), FVector2D(Half, Y0 + Half), H, T, -1.f, { { 195.f, 285.f, 100.f, 180.f } });
+			PlankWall(D, FVector2D(-Half, Y0 + Half), FVector2D(-Half, Y0 - Half), H, T, -1.f, { { 195.f, 285.f, 100.f, 180.f } });
 			for (int32 Sx = -1; Sx <= 1; Sx += 2)
 			{
 				for (int32 Sy = -1; Sy <= 1; Sy += 2)
 				{
 					D.Box(FVector(Half * Sx, Y0 + Half * Sy, H * 0.5f), FVector(22.f, 22.f, H + 4.f));
 				}
-			}
-			// Upright boards on the outside of each wall, so the walls read as planking (gaps left at door and windows).
-			for (int32 Wall = 0; Wall < 4; ++Wall)
-			{
-				for (float P = -216.f; P <= 216.f; P += 36.f)
-				{
-					TArray<FVector2D> Spans = { FVector2D(0.f, H) };
-					if (Wall == 0 && FMath::Abs(P) < 66.f)
-					{
-						Spans = { FVector2D(200.f, H) };   // above the door
-					}
-					else if (Wall >= 2 && FMath::Abs(P) < 56.f)
-					{
-						Spans = { FVector2D(0.f, 100.f), FVector2D(180.f, H) };   // below and above a window
-					}
-					for (const FVector2D& Z : Spans)
-					{
-						const float Out = Half + T * 0.5f + 1.5f;
-						const FVector At = Wall == 0 ? FVector(P, Y0 - Out, 0.f) : Wall == 1 ? FVector(P, Y0 + Out, 0.f)
-							: FVector((Wall == 2 ? -1.f : 1.f) * Out, Y0 + P, 0.f);
-						const FVector Size = Wall < 2 ? FVector(30.f, 3.f, Z.Y - Z.X) : FVector(3.f, 30.f, Z.Y - Z.X);
-						D.Box(At + FVector(0.f, 0.f, (Z.X + Z.Y) * 0.5f), Size);
-					}
-				}
-			}
-			// Steep thatched roof, overhanging well past the walls, with a ridge cap.
-			D.Column(FVector(0.f, Y0, H - 10.f), 420.f, 300.f, 4, WWBuildSlot::Secondary, 0.06f, 45.f);
-			D.Column(FVector(0.f, Y0, H - 18.f), 430.f, 12.f, 4, WWBuildSlot::Secondary, 0.96f, 45.f);
-			// A lantern by the door, and a low rail round the porch's sides.
-			D.Box(FVector(80.f, Y0 - Half - 22.f, 200.f), FVector(6.f, 30.f, 6.f));
-			D.Box(FVector(80.f, Y0 - Half - 38.f, 178.f), FVector(18.f, 18.f, 26.f), WWBuildSlot::Accent);
-			for (int32 Sx = -1; Sx <= 1; Sx += 2)
-			{
+				D.TurnedBox(FVector(Half * Sx + 10.f * Sx, Y0 - 82.f, 140.f), FVector(4.f, 70.f, 84.f), FRotator(0.f, 25.f * Sx, 0.f));
 				D.Box(FVector(285.f * Sx, -260.f, 45.f), FVector(10.f, 10.f, 90.f));
 				D.Box(FVector(285.f * Sx, -260.f, 88.f), FVector(6.f, 240.f, 6.f));
 			}
+			D.Column(FVector(0.f, Y0, H - 10.f), 420.f, 300.f, 4, WWBuildSlot::Secondary, 0.06f, 45.f);
+			D.Column(FVector(0.f, Y0, H - 18.f), 430.f, 12.f, 4, WWBuildSlot::Secondary, 0.96f, 45.f);
+			DoorLantern(D, FVector(80.f, Y0 - Half - 38.f, 178.f));
 			D.Emissive[WWBuildSlot::Accent] = 5.f;
+			Out.Add(D);
+		}
+		{
+			// A long plank hut on stilts with a ridged thatch roof, gable ends and a side door; a smoke hole box on the ridge.
+			FWWPieceDef D = Make(TEXT("StiltLongHut"), TEXT("Stilt Longhouse"), TEXT("Town"), Weathered, Thatch, LampGlass);
+			StiltDeck(D, 380.f, -380.f, 300.f);
+			const float H = 230.f, HX = 320.f, HY = 190.f, T = 12.f, Y0 = 70.f;
+			PlankWall(D, FVector2D(-HX, Y0 - HY), FVector2D(HX, Y0 - HY), H, T, -1.f, { { 130.f, 240.f, 0.f, 195.f }, { 420.f, 520.f, 95.f, 170.f } });
+			PlankWall(D, FVector2D(HX, Y0 + HY), FVector2D(-HX, Y0 + HY), H, T, -1.f, { { 270.f, 370.f, 95.f, 170.f } });
+			PlankWall(D, FVector2D(HX, Y0 - HY), FVector2D(HX, Y0 + HY), H, T, -1.f, {});
+			PlankWall(D, FVector2D(-HX, Y0 + HY), FVector2D(-HX, Y0 - HY), H, T, -1.f, { { 140.f, 240.f, 95.f, 170.f } });
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					D.Box(FVector(HX * Sx, Y0 + HY * Sy, H * 0.5f), FVector(22.f, 22.f, H + 4.f));
+				}
+				// Gable end: a planked triangle under the ridge.
+				D.Prism(FVector(HX * Sx, Y0, 0.f), 12.f, { FVector2D(-HY, H), FVector2D(HY, H), FVector2D(0.f, H + 190.f) });
+			}
+			// Two thatch slopes from the ridge out past the eaves, then a ridge roll.
+			const float Ridge = H + 205.f, Reach = HY + 95.f, Eave = H - 20.f;
+			for (int32 Sy = -1; Sy <= 1; Sy += 2)
+			{
+				TArray<FVector2D> Slope = { FVector2D(0.f, Ridge), FVector2D(Reach * Sy, Eave), FVector2D(Reach * Sy, Eave + 32.f), FVector2D(0.f, Ridge + 32.f) };
+				if (Sy < 0) { Algo::Reverse(Slope); }   // keep the outline counter-clockwise
+				D.Prism(FVector(0.f, Y0, 0.f), 2.f * HX + 130.f, Slope, WWBuildSlot::Secondary);
+			}
+			D.TurnedBox(FVector(0.f, Y0, Ridge + 30.f), FVector(2.f * HX + 150.f, 44.f, 26.f), FRotator(0.f, 0.f, 45.f), WWBuildSlot::Secondary);
+			D.Box(FVector(120.f, Y0, Ridge + 20.f), FVector(60.f, 50.f, 60.f));
+			D.Box(FVector(120.f, Y0, Ridge + 54.f), FVector(76.f, 66.f, 8.f));
+			DoorLantern(D, FVector(-HX + 280.f, Y0 - HY - 38.f, 172.f));
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				D.Box(FVector(365.f * Sx, -270.f, 45.f), FVector(10.f, 10.f, 90.f));
+				D.Box(FVector(365.f * Sx, -270.f, 88.f), FVector(6.f, 250.f, 6.f));
+			}
+			D.Emissive[WWBuildSlot::Accent] = 5.f;
+			Out.Add(D);
+		}
+		{
+			// A round plank hut on stilts with a tall conical thatch and a little finial.
+			FWWPieceDef D = Make(TEXT("StiltRoundHut"), TEXT("Stilt Roundhouse"), TEXT("Town"), Weathered, Thatch, LampGlass);
+			StiltDeck(D, 290.f, -380.f, 300.f);
+			const float Y0 = 60.f;
+			FWWPieceDef Round = Make(TEXT("x"), TEXT("x"), TEXT("x"), Weathered, Thatch, LampGlass);
+			RoundWall(Round, 0.f, 215.f, 235.f, 14.f, 14, { 0 }, { 4, 10 }, WWBuildSlot::Primary, 200.f);
+			for (FWWPartDef& Part : Round.Parts) { Part.Center.Y += Y0; D.Parts.Add(Part); }
+			D.Column(FVector(0.f, Y0, 222.f), 320.f, 290.f, 14, WWBuildSlot::Secondary, 0.05f);
+			D.Column(FVector(0.f, Y0, 214.f), 326.f, 14.f, 14, WWBuildSlot::Secondary, 0.97f);
+			D.Column(FVector(0.f, Y0, 500.f), 6.f, 60.f, 6, WWBuildSlot::Primary);
+			D.Column(FVector(0.f, Y0, 556.f), 16.f, 16.f, 8, WWBuildSlot::Primary, 0.2f);
+			DoorLantern(D, FVector(85.f, Y0 - 215.f - 40.f, 170.f));
+			D.Emissive[WWBuildSlot::Accent] = 5.f;
+			Out.Add(D);
+		}
+		{
+			// A rowboat (origin at the waterline), 4 m along X, bow toward +X: a hull with a raised rim, two thwarts, oars shipped.
+			FWWPieceDef D = Make(TEXT("Rowboat"), TEXT("Rowboat"), TEXT("Town"), FLinearColor(0.16f, 0.10f, 0.06f), FLinearColor(0.28f, 0.20f, 0.12f), Madder);
+			const TArray<FVector2D> Hull = { FVector2D(-34.f, -24.f), FVector2D(34.f, -24.f), FVector2D(64.f, 6.f), FVector2D(-64.f, 6.f) };
+			D.Prism(FVector(-20.f, 0.f, 0.f), 220.f, Hull);
+			D.Prism(FVector(140.f, 0.f, 0.f), 100.f, Hull);
+			D.Parts.Last().EndScale = 0.06f;
+			D.Prism(FVector(-160.f, 0.f, 0.f), 60.f, Hull);
+			D.Parts.Last().Rotation = FRotator(0.f, 180.f, 0.f);
+			D.Parts.Last().EndScale = 0.75f;
+			// Rim: gunwales along both sides and round the bow, standing above the hull's dark floor.
+			for (int32 Sy = -1; Sy <= 1; Sy += 2)
+			{
+				D.Box(FVector(-20.f, 61.f * Sy, 14.f), FVector(240.f, 7.f, 18.f), WWBuildSlot::Secondary);
+				D.TurnedBox(FVector(140.f, 33.f * Sy, 14.f), FVector(112.f, 7.f, 18.f), FRotator(0.f, -30.f * Sy, 0.f), WWBuildSlot::Secondary);
+			}
+			D.Box(FVector(-188.f, 0.f, 14.f), FVector(7.f, 100.f, 18.f), WWBuildSlot::Secondary);
+			D.Box(FVector(-40.f, 0.f, 12.f), FVector(28.f, 118.f, 5.f), WWBuildSlot::Secondary);
+			D.Box(FVector(70.f, 0.f, 12.f), FVector(28.f, 104.f, 5.f), WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(0.f, 22.f, 20.f), FVector(300.f, 5.f, 4.f), FRotator(2.f, 4.f, 0.f), WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(0.f, -22.f, 20.f), FVector(300.f, 5.f, 4.f), FRotator(2.f, -4.f, 0.f), WWBuildSlot::Secondary);
+			D.Box(FVector(-120.f, 22.f, 22.f), FVector(60.f, 14.f, 2.f), WWBuildSlot::Secondary);
+			D.Box(FVector(-120.f, -22.f, 22.f), FVector(60.f, 14.f, 2.f), WWBuildSlot::Secondary);
+			// A painted band under the rim.
+			for (int32 Sy = -1; Sy <= 1; Sy += 2)
+			{
+				D.Box(FVector(-20.f, 63.f * Sy, 1.f), FVector(236.f, 3.f, 6.f), WWBuildSlot::Accent);
+			}
+			Out.Add(D);
+		}
+		{
+			// A fishing net hung to dry between two poles, sagging, with cork floats along its top rope.
+			const FLinearColor NetRope(0.42f, 0.36f, 0.25f);
+			FWWPieceDef D = Make(TEXT("NetRack"), TEXT("Net Drying Rack"), TEXT("Town"), Timber, NetRope, FLinearColor(0.55f, 0.36f, 0.16f));
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				D.TurnedBox(FVector(150.f * Sx, 0.f, 110.f), FVector(10.f, 10.f, 225.f), FRotator(-3.f * Sx, 0.f, 0.f));
+			}
+			D.Box(FVector(0.f, 0.f, 216.f), FVector(320.f, 6.f, 6.f));
+			const int32 Across = 14, Down = 9;
+			auto NetZ = [&](float X, int32 Row) { return 205.f - Row * 18.f - 20.f * (1.f - FMath::Square(X / 140.f)) * Row / Down; };
+			for (int32 R = 0; R <= Down; ++R)
+			{
+				for (int32 C = 0; C < Across; ++C)
+				{
+					const float X0 = -140.f + 280.f * C / Across, X1 = -140.f + 280.f * (C + 1) / Across;
+					const float Z0 = NetZ(X0, R), Z1 = NetZ(X1, R);
+					D.TurnedBox(FVector((X0 + X1) * 0.5f, 0.f, (Z0 + Z1) * 0.5f), FVector(X1 - X0 + 1.f, 1.2f, 1.2f),
+						FRotator(FMath::RadiansToDegrees(FMath::Atan2(Z1 - Z0, X1 - X0)), 0.f, 0.f), WWBuildSlot::Secondary);
+				}
+			}
+			for (int32 C = 0; C <= Across; ++C)
+			{
+				const float X = -140.f + 280.f * C / Across;
+				const float Top = NetZ(X, 0), Low = NetZ(X, Down);
+				D.Box(FVector(X, 0.f, (Top + Low) * 0.5f), FVector(1.2f, 1.2f, Top - Low), WWBuildSlot::Secondary);
+				if (C % 2 == 1)
+				{
+					D.Box(FVector(X, 0.f, Top + 4.f), FVector(9.f, 9.f, 6.f), WWBuildSlot::Accent);
+				}
+			}
 			Out.Add(D);
 		}
 		{
@@ -1012,7 +1141,7 @@ namespace WWTown
 			{
 				// The hut's deck runs from y - 380 (porch edge) to y + 300; one walk 600 long joins it to the long walk.
 				const float X = 1050.f * I, Y = -45.f;
-				S.Add(TEXT("StiltHut"), FVector(X, Y, 0.f), 0.f);
+				S.Add(I < 0 ? TEXT("StiltLongHut") : (I == 0 ? TEXT("StiltHut") : TEXT("StiltRoundHut")), FVector(X, Y, 0.f), 0.f);
 				S.Add(TEXT("Boardwalk"), FVector(X, Y - 680.f, 0.f), 90.f);
 			}
 			for (int32 I = 0; I < 5; ++I)
@@ -1025,8 +1154,15 @@ namespace WWTown
 			}
 			S.Add(TEXT("Lantern"), FVector(-60.f, -1220.f, 0.f));
 			S.Add(TEXT("Lantern"), FVector(60.f, -2950.f, 0.f));
-			S.Add(TEXT("Barrel"), FVector(-1050.f, -300.f, 0.f), 20.f);
-			S.Add(TEXT("Barrel"), FVector(980.f, -180.f, 0.f));
+			S.Add(TEXT("Barrel"), FVector(-1340.f, -380.f, 0.f), 20.f);
+			S.Add(TEXT("Crate"), FVector(-760.f, -380.f, 0.f), 8.f);
+			S.Add(TEXT("NetRack"), FVector(-1050.f, -400.f, 0.f), 0.f);
+			S.Add(TEXT("DryingLine"), FVector(1050.f, -390.f, 0.f), 0.f);
+			S.Add(TEXT("Barrel"), FVector(1300.f, -300.f, 0.f));
+			// Boats tied up along the pier and beside a hut's walk; their waterline is 70 below the decks.
+			S.Add(TEXT("Rowboat"), FVector(150.f, -1900.f, -70.f), 92.f);
+			S.Add(TEXT("Rowboat"), FVector(-150.f, -2500.f, -70.f), -84.f);
+			S.Add(TEXT("Rowboat"), FVector(-1220.f, -780.f, -70.f), 100.f);
 			Out.Add(S);
 		}
 		// ------------------------------------------------------------ a thatched cottage

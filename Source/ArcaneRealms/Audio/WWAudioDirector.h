@@ -151,6 +151,7 @@ private:
 	void UpdateDelayed();
 	void UpdateAmbience(const FVector& Listener);
 	void UpdateWaterSource(const FVector& Listener);
+	void UpdateFallSources(const FVector& Listener);
 	void UpdatePieceSources(const FVector& Listener);
 	void UpdateWildlife(const FVector& Listener, float DeltaSeconds);
 	void UpdateAcoustics(const FVector& Listener);

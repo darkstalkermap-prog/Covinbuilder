@@ -206,6 +206,8 @@ void AWWCaptureDirector::BuildShots()
 		At(TEXT("w01_stilt_village"), TEXT("StiltVillage"), FVector2D(-1900.f, -2300.f), 1100.f, FVector2D(0.f, -500.f), 100.f, 10.f, 70.f);
 		At(TEXT("w02_stilt_pier"), TEXT("StiltVillage"), FVector2D(250.f, -2700.f), 190.f, FVector2D(0.f, 0.f), 220.f, 17.f, 75.f);
 		At(TEXT("w03_stilt_night"), TEXT("StiltVillage"), FVector2D(-120.f, -2300.f), 190.f, FVector2D(0.f, 0.f), 200.f, 21.5f, 75.f);
+		At(TEXT("k04_falls_foot"), TEXT("Falls"), FVector2D(1300.f, -700.f), 950.f, FVector2D(0.f, 0.f), 60.f, 13.f, 70.f);
+		At(TEXT("w04_stilt_huts_close"), TEXT("StiltVillage"), FVector2D(-700.f, -2000.f), 260.f, FVector2D(-500.f, -400.f), 220.f, 16.f, 75.f);
 		At(TEXT("k03_waterfall"), TEXT("Karst"), FVector2D(-4200.f, -2600.f), 500.f, FVector2D(0.f, 0.f), 1200.f, 15.f, 70.f);
 		for (int32 Fabric = 0; Fabric < 2; ++Fabric)
 		{
@@ -357,6 +359,17 @@ void AWWCaptureDirector::StartShot()
 		// Two places that are not structures: the karst cluster and the thickest glowing undergrowth.
 		const bool bKarst = Shot.Site == FName(TEXT("Karst")) && Mode->GetKarst();
 		const bool bGlow = Shot.Site == FName(TEXT("Glow")) && Mode->GetGlow();
+		if (Shot.Site == FName(TEXT("Falls")) && Mode->GetKarst() && Mode->GetKarst()->GetFallSpots().Num() > 0)
+		{
+			// Eye.X out from the cluster through the first waterfall's foot, Eye.Y to its side.
+			const FVector Spot = Mode->GetKarst()->GetFallSpots()[0];
+			const FVector2D Foot(Spot.X, Spot.Y);
+			const FVector2D Out = (Foot - Mode->GetKarst()->GetCentre()).GetSafeNormal();
+			const FVector2D Side(-Out.Y, Out.X);
+			EyeAt = Foot + Out * Shot.Eye.X + Side * Shot.Eye.Y;
+			TargetAt = Foot + Out * Shot.Target.X + Side * Shot.Target.Y;
+			SiteGround = Terrain->GetWaterLevel();
+		}
 		if (bKarst || bGlow)
 		{
 			const FVector2D Centre = bKarst ? Mode->GetKarst()->GetCentre() : Mode->GetGlow()->GetDensestSpot();

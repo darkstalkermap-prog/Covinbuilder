@@ -46,7 +46,11 @@ noise stretched down the fall and running at about 4 m a second, soft edges, a s
 brighter and the forest mist is a thick, low, blue bank; crowns carry lighter tufts of leaves; the mushroom cap has a cream
 underside with 72 gills; a Stilt Village (three plank huts on stilts, boardwalks, a pier lengthened to the shore) stands in
 the karst lake, and a world saved before it gains it on load.
+Then: the stilt village has three kinds of hut (square with a pyramid roof, a longhouse with a ridged roof and gable ends,
+a roundhouse with a conical roof), rowboats tied along the pier, a net drying on a rack and washing on a line; the waterfalls
+are heard (`Water.Falls.Loop`, the river recording) and send rings of ripples out from a soft boil of foam; the tree crowns
+are covered in small leaf blades.
 Still weak:
-1. The stilt huts are all alike and plain inside; no boats, nets or washing lines yet.
-2. Waterfalls have no sound and no ripples where they strike; foam is a flat ring.
-3. Leaf tufts are smooth lumps, not leaf cards; seen close, crowns still read as stylised.
+1. The lake shows darker squares where the ground under it changes (seen from above near the stilt village).
+2. The waterfall sound reuses the river recording; a real waterfall recording would be better.
+3. Leaves are flat blades on a smooth core: fine at a distance, simple close up.

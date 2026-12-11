@@ -37,7 +37,8 @@ namespace
 
 AWWKarst::AWWKarst()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickInterval = 0.f;
 	Rock = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Rock"));
 	SetRootComponent(Rock);
 	Rock->bUseComplexAsSimpleCollision = true;
@@ -161,6 +162,13 @@ void AWWKarst::Build()
 	Greenery.Reset();
 	Falls->ClearAllMeshSections();
 	FallSections = 0;
+	FallSpots.Reset();
+	for (UProceduralMeshComponent* Ring : Ripples)
+	{
+		if (Ring) { Ring->DestroyComponent(); }
+	}
+	Ripples.Reset();
+	RippleMaterials.Reset();
 	for (ULocalFogVolumeComponent* Bank : Spray)
 	{
 		if (Bank) { Bank->DestroyComponent(); }
@@ -176,8 +184,9 @@ void AWWKarst::Build()
 		// 0 / 3: two kinds of strand (broad slow, fine fast); 1: the thin veil over them; 2: foam swirling on the pool.
 		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.62f, 0.74f, 0.80f), 0.85f, 1.3f, FVector2D(1.6f, 0.5f), 0.18f));
 		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.75f, 0.84f, 0.90f), 0.30f, 1.0f, FVector2D(3.0f, 0.35f), 0.12f));
-		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.85f, 0.90f, 0.94f), 0.75f, 0.12f, FVector2D(1.5f, 2.0f), 0.18f));
+		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.80f, 0.86f, 0.90f), 0.45f, 0.12f, FVector2D(1.5f, 2.0f), 0.1f));
 		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.55f, 0.68f, 0.76f), 0.75f, 1.7f, FVector2D(2.4f, 0.8f), 0.15f));
+		FallMaterials.Add(WWAssets::MakeFalls(this, FLinearColor(0.78f, 0.84f, 0.88f), 0.6f, 0.6f, FVector2D(2.f, 1.f), 0.1f));
 	}
 	// The three tallest pillars carry a waterfall each.
 	TArray<int32> ByHeight;
@@ -396,7 +405,7 @@ void AWWKarst::AddFall(const FWWKarstPillar& P, float Foot, float Height, float 
 		for (int32 I = 0; I <= FoamSides; ++I)
 		{
 			const float A = 2.f * PI * I / FoamSides;
-			const float Wobble = 1.f + 0.18f * FMath::Sin(5.f * A + 1.3f) + 0.08f * FMath::Sin(11.f * A);
+			const float Wobble = 1.f + 0.07f * FMath::Sin(3.f * A + 1.3f) + 0.05f * FMath::Sin(7.f * A + 0.4f) + 0.03f * FMath::Sin(13.f * A);
 			const FVector Out(FMath::Cos(A), FMath::Sin(A) * 0.8f, 0.f);
 			V.Add(Land + Out * 20.f);
 			V.Add(Land + Out * 300.f * Wobble);
@@ -414,6 +423,63 @@ void AWWKarst::AddFall(const FWWKarstPillar& P, float Foot, float Height, float 
 		Falls->SetMaterial(FallSections, FallMaterials[2]);
 		++FallSections;
 
+		// A tight, bright boil of white water right where it strikes: a second, smaller ring, swirling faster.
+		{
+			TArray<FVector> V2, N2;
+			TArray<FVector2D> UV2;
+			for (int32 I = 0; I <= FoamSides; ++I)
+			{
+				const float A = 2.f * PI * I / FoamSides;
+				const FVector Out(FMath::Cos(A), FMath::Sin(A), 0.f);
+				V2.Add(Land + FVector(0.f, 0.f, 3.f));
+				V2.Add(Land + FVector(0.f, 0.f, 3.f) + Out * 170.f * (1.f + 0.05f * FMath::Sin(4.f * A + 2.f) + 0.03f * FMath::Sin(9.f * A)));
+				N2.Add(FVector::UpVector);
+				N2.Add(FVector::UpVector);
+				UV2.Add(FVector2D(0.35f, 6.f * I / FoamSides));
+				UV2.Add(FVector2D(0.98f, 6.f * I / FoamSides));
+			}
+			Falls->CreateMeshSection(FallSections, V2, Tri, N2, UV2, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+			Falls->SetMaterial(FallSections, FallMaterials[4]);
+			++FallSections;
+		}
+		FallSpots.Add(Land);
+
+		// Ripple rings: a thin annulus 0.8 .. 1.0 of a metre across; Tick grows and fades each in turn.
+		for (int32 R = 0; R < RipplesPerFall; ++R)
+		{
+			UProceduralMeshComponent* Ring = NewObject<UProceduralMeshComponent>(this);
+			Ring->SetupAttachment(Rock);
+			Ring->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Ring->SetCastShadow(false);
+			TArray<FVector> RV, RN;
+			TArray<FVector2D> RUV;
+			TArray<int32> RT;
+			const int32 RingSides = 40;
+			for (int32 I = 0; I <= RingSides; ++I)
+			{
+				const float A = 2.f * PI * I / RingSides;
+				const FVector Out(FMath::Cos(A), FMath::Sin(A), 0.f);
+				RV.Add(Out * 91.f);
+				RV.Add(Out * 100.f);
+				RN.Add(FVector::UpVector);
+				RN.Add(FVector::UpVector);
+				RUV.Add(FVector2D(0.f, 8.f * I / RingSides));
+				RUV.Add(FVector2D(1.f, 8.f * I / RingSides));
+			}
+			for (int32 I = 0; I < RingSides; ++I)
+			{
+				const int32 B = I * 2;
+				RT.Append({ B, B + 2, B + 1, B + 1, B + 2, B + 3 });
+			}
+			Ring->CreateMeshSection(0, RV, RT, RN, RUV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+			UMaterialInstanceDynamic* Mat = WWAssets::MakeFalls(this, FLinearColor(0.85f, 0.90f, 0.94f), 0.f, 0.05f, FVector2D(1.f, 3.f), 0.1f);
+			Ring->SetMaterial(0, Mat);
+			Ring->RegisterComponent();
+			Ring->SetWorldLocation(FVector(Land.X, Land.Y, Land.Z + 1.f));   // just above the water surface
+			Ripples.Add(Ring);
+			RippleMaterials.Add(Mat);
+		}
+
 		// Spray: a small bright cloud where the water strikes.
 		ULocalFogVolumeComponent* Bank = NewObject<ULocalFogVolumeComponent>(this);
 		Bank->SetupAttachment(Rock);
@@ -426,5 +492,30 @@ void AWWKarst::AddFall(const FWWKarstPillar& P, float Foot, float Height, float 
 		Bank->HeightFogExtinction = 0.f;
 		Bank->RegisterComponent();
 		Spray.Add(Bank);
+	}
+}
+
+void AWWKarst::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (Ripples.Num() == 0)
+	{
+		return;
+	}
+	RippleClock += DeltaSeconds;
+	const float Period = 2.6f;
+	for (int32 I = 0; I < Ripples.Num(); ++I)
+	{
+		UProceduralMeshComponent* Ring = Ripples[I];
+		UMaterialInstanceDynamic* Mat = RippleMaterials.IsValidIndex(I) ? RippleMaterials[I].Get() : nullptr;
+		if (!Ring || !Mat)
+		{
+			continue;
+		}
+		// Each fall's rings start a third of a period apart; a ring spreads from 2 m to nearly 8 m in radius and fades.
+		const float T = FMath::Fractional(RippleClock / Period + static_cast<float>(I % RipplesPerFall) / RipplesPerFall + 0.17f * (I / RipplesPerFall));
+		const float Scale = 2.2f + 5.5f * FMath::Pow(T, 0.7f);
+		Ring->SetRelativeScale3D(FVector(Scale, Scale * 0.85f, 1.f));
+		Mat->SetScalarParameterValue(TEXT("Opacity"), 0.28f * FMath::SmoothStep(0.f, 0.12f, T) * FMath::Pow(1.f - T, 1.6f));
 	}
 }

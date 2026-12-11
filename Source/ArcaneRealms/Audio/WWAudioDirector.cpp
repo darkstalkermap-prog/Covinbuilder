@@ -1,5 +1,6 @@
 // Arcane Realms: The Worldweaver
 #include "Audio/WWAudioDirector.h"
+#include "World/WWKarst.h"
 #include "GameFramework/Pawn.h"
 
 #include "ArcaneRealms.h"
@@ -56,6 +57,7 @@ namespace
 		// --- Positional environment sources.
 		{ TEXT("Water.River.Loop"),     TEXT("Water/River"),      Env, true,  true, 500.f, 6500.f, 0.85f, 0.f, 0.f, 1.5f, 1, TEXT("Mono loop: steady flowing river, medium distance") },
 		{ TEXT("Water.Shore.Loop"),     TEXT("Water/Shore"),      Env, true,  true, 400.f, 4500.f, 0.60f, 0.f, 0.f, 1.5f, 1, TEXT("Mono loop: gentle lake water lapping at a bank") },
+		{ TEXT("Water.Falls.Loop"),     TEXT("Water/River"),      Env, true,  true, 900.f, 9000.f, 1.00f, 0.f, 0.f, 2.0f, 1, TEXT("Mono loop: a waterfall pounding into a pool (shares the river recording)") },
 		{ TEXT("Fire.Hearth.Loop"),     TEXT("Fire/Hearth"),      Env, true,  true, 150.f, 2200.f, 0.80f, 0.f, 0.f, 0.8f, 1, TEXT("Mono loop: log fire crackling in a stone hearth") },
 		{ TEXT("Alchemy.Cauldron.Loop"),TEXT("Alchemy/Cauldron"), Env, true,  true, 100.f, 1500.f, 0.60f, 0.f, 0.f, 0.8f, 1, TEXT("Mono loop: thick liquid simmering and bubbling in iron") },
 		{ TEXT("Wildlife.Birdsong"),    TEXT("Wildlife/Birdsong"),Env, false, true, 400.f, 7000.f, 0.60f, 0.04f, 0.25f, 0.f, 10, TEXT("One bird call or short phrase per file, European woodland species") },
@@ -480,6 +482,7 @@ void AWWAudioDirector::Tick(float DeltaSeconds)
 		{
 			SourceTimer = 0.4f;
 			UpdateWaterSource(Listener);
+			UpdateFallSources(Listener);
 			UpdatePieceSources(Listener);
 		}
 		AcousticsTimer -= DeltaSeconds;
@@ -586,6 +589,24 @@ void AWWAudioDirector::UpdateWaterSource(const FVector& Listener)
 	const bool bRiver = FMath::Abs(Nearest.X * 0.01f - WWCore::RiverCenterX(Nearest.Y * 0.01f)) < 40.f;
 	SustainLoop(TEXT("Source.Water"), bRiver ? TEXT("Water.River.Loop") : TEXT("Water.Shore.Loop"),
 		FVector(Nearest.X, Nearest.Y, Terrain->GetWaterLevel()), 1.f, 1.2f);
+}
+
+void AWWAudioDirector::UpdateFallSources(const FVector& Listener)
+{
+	// Each karst waterfall is heard from where it strikes the pool.
+	const AWWKarst* Karst = GameMode ? GameMode->GetKarst() : nullptr;
+	if (!Karst)
+	{
+		return;
+	}
+	const TArray<FVector>& Spots = Karst->GetFallSpots();
+	for (int32 I = 0; I < Spots.Num(); ++I)
+	{
+		if (FVector::DistSquared(Spots[I], Listener) < FMath::Square(10000.f))
+		{
+			SustainLoop(FName(*FString::Printf(TEXT("Source.Falls.%d"), I)), TEXT("Water.Falls.Loop"), Spots[I] + FVector(0.f, 0.f, 150.f), 1.f, 1.2f);
+		}
+	}
 }
 
 void AWWAudioDirector::UpdatePieceSources(const FVector& Listener)
