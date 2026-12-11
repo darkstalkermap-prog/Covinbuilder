@@ -29,11 +29,11 @@ as the only progression, several routes to everything, nothing mandatory.
 ## Order of work
 
 1. Done: the project builds in Unreal Engine 5.8 and starts.
-2. Play through phases 1 to 2b (movement, spells, building, puzzles, grimoire, saving, audio) and fix what
-   misbehaves. Under way since 2026-12-11 with scripted playtests that use the real input path, run in the packaged
+2. Done 2026-12-11: play through phases 1 to 2b (movement, spells, building, puzzles, grimoire, saving, audio) and fix
+   what misbehaves. All checks pass in both the packaged Development and Shipping builds, by day and night, with scripted playtests that use the real input path, run in the packaged
    build: walking from the woods into the cottage, every spell, study, grimoire, a speaking stone, and a terrain
    edit, a conjured piece and cleared grass surviving quit and restart. Checklist and commands: [`PLAYTEST.md`](PLAYTEST.md).
-3. Phase 3.
+3. Next: phase 3.
 
 Running `python Tools/fetch_assets.py` and adding the Third Person content pack can happen at any point and
 does not block the build.
