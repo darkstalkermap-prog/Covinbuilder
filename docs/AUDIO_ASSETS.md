@@ -54,7 +54,7 @@ in a game before a Steam release.
 | `Ambience.Interior` | `Ambience/Interior/` | 1 | loop, stereo, 2D | Quiet timber-house room tone: creaks, muffled outdoors |
 | `Water.River.Loop` | `Water/River/` | 1 | loop, mono, positional | Mono loop: steady flowing river, medium distance |
 | `Water.Shore.Loop` | `Water/Shore/` | 1 | loop, mono, positional | Mono loop: gentle lake water lapping at a bank |
-| `Water.Falls.Loop` | `Water/River/` | 1 | loop, mono, positional | Mono loop: a waterfall pounding into a pool (shares the river recording) |
+| `Water.Falls.Loop` | `Water/Falls/` | 1 | loop, mono, positional | Mono loop: a waterfall pounding into a pool |
 | `Fire.Hearth.Loop` | `Fire/Hearth/` | 1 | loop, mono, positional | Mono loop: log fire crackling in a stone hearth |
 | `Alchemy.Cauldron.Loop` | `Alchemy/Cauldron/` | 1 | loop, mono, positional | Mono loop: thick liquid simmering and bubbling in iron |
 | `Wildlife.Birdsong` | `Wildlife/Birdsong/` | 10 | one-shot, mono, positional | One bird call or short phrase per file, European woodland species |

@@ -2,6 +2,7 @@ Arcane Realms: The Worldweaver - audio credits
 
 100-cc0-sfx-2 by rubberduck (CC0): https://opengameart.org/content/100-cc0-sfx-2
 20-rustles-dry-leaves by qubodup (CC0): https://opengameart.org/content/20-rustles-dry-leaves
+30-cc0-sfx-loops by rubberduck (CC0): https://opengameart.org/content/30-cc0-sfx-loops
 40-cc0-water-splash-slime-sfx by rubberduck (CC0): https://opengameart.org/content/40-cc0-water-splash-slime-sfx
 42-snow-and-gravel-footsteps by qubodup (recorded by Corsica_S) (CC0): https://opengameart.org/content/42-snow-and-gravel-footsteps
 6-short-water-splashes by qubodup (CC0): https://opengameart.org/content/6-short-water-splashes

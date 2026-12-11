@@ -79,9 +79,9 @@ Used by `M_WW_TerrainPBR`, which the import script builds and the terrain picks 
 | Litter: Exposed roots under conifers | [pine_roots](https://polyhaven.com/a/pine_roots) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Litter/pine_roots/` | Fetched by script |
 | Litter: Exposed roots under broadleaf trees | [root_cluster_01](https://polyhaven.com/a/root_cluster_01) | Poly Haven | CC0 1.0 | `/Game/ArcaneRealms/Nature/Litter/root_cluster_01/` | Fetched by script |
 
-## Sound events (51)
+## Sound events (52)
 
-6 in the repository, 45 built by `Tools/build_audio.py`, 0 fetched with a freesound key, 0 with no source yet.
+6 in the repository, 46 built by `Tools/build_audio.py`, 0 fetched with a freesound key, 0 with no source yet.
 
 The files in the repository are short foley impacts from the Kenney "Impact Sounds" pack (CC0). They were converted to 48 kHz mono but have not been listened to by the author; replace any that do not suit.
 The built sounds are cut, levelled, filtered, layered and looped from real recordings (CC0, plus one CC BY 4.0 owl recording that must be credited); they were checked by measurement and spectrogram, not by ear. The freesound searches remain as an alternative source.
@@ -105,6 +105,7 @@ The built sounds are cut, levelled, filtered, layered and looped from real recor
 | `Ambience.Interior` | Quiet timber-house room tone: creaks, muffled outdoors | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Ambience/Interior/` | Built by script |
 | `Water.River.Loop` | Mono loop: steady flowing river, medium distance | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Water/River/` | Built by script |
 | `Water.Shore.Loop` | Mono loop: gentle lake water lapping at a bank | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Water/Shore/` | Built by script |
+| `Water.Falls.Loop` | Mono loop: a waterfall pounding into a pool | 2 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Water/Falls/` | Built by script |
 | `Fire.Hearth.Loop` | Mono loop: log fire crackling in a stone hearth | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Fire/Hearth/` | Built by script |
 | `Alchemy.Cauldron.Loop` | Mono loop: thick liquid simmering and bubbling in iron | 3 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Alchemy/Cauldron/` | Built by script |
 | `Wildlife.Birdsong` | One bird call or short phrase per file, European woodland species | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Wildlife/Birdsong/` | Built by script |

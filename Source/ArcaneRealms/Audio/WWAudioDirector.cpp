@@ -57,7 +57,7 @@ namespace
 		// --- Positional environment sources.
 		{ TEXT("Water.River.Loop"),     TEXT("Water/River"),      Env, true,  true, 500.f, 6500.f, 0.85f, 0.f, 0.f, 1.5f, 1, TEXT("Mono loop: steady flowing river, medium distance") },
 		{ TEXT("Water.Shore.Loop"),     TEXT("Water/Shore"),      Env, true,  true, 400.f, 4500.f, 0.60f, 0.f, 0.f, 1.5f, 1, TEXT("Mono loop: gentle lake water lapping at a bank") },
-		{ TEXT("Water.Falls.Loop"),     TEXT("Water/River"),      Env, true,  true, 900.f, 9000.f, 1.00f, 0.f, 0.f, 2.0f, 1, TEXT("Mono loop: a waterfall pounding into a pool (shares the river recording)") },
+		{ TEXT("Water.Falls.Loop"),     TEXT("Water/Falls"),      Env, true,  true, 900.f, 9000.f, 1.00f, 0.f, 0.f, 2.0f, 1, TEXT("Mono loop: a waterfall pounding into a pool") },
 		{ TEXT("Fire.Hearth.Loop"),     TEXT("Fire/Hearth"),      Env, true,  true, 150.f, 2200.f, 0.80f, 0.f, 0.f, 0.8f, 1, TEXT("Mono loop: log fire crackling in a stone hearth") },
 		{ TEXT("Alchemy.Cauldron.Loop"),TEXT("Alchemy/Cauldron"), Env, true,  true, 100.f, 1500.f, 0.60f, 0.f, 0.f, 0.8f, 1, TEXT("Mono loop: thick liquid simmering and bubbling in iron") },
 		{ TEXT("Wildlife.Birdsong"),    TEXT("Wildlife/Birdsong"),Env, false, true, 400.f, 7000.f, 0.60f, 0.04f, 0.25f, 0.f, 10, TEXT("One bird call or short phrase per file, European woodland species") },

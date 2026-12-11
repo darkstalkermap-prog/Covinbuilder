@@ -425,6 +425,17 @@ def _shore():
     return [seamless(rms(mix((waves, 0), (lap, -8)), -24), 2.0)]
 
 
+@recipe("Water.Falls.Loop", "Water/Falls", 1, ["30-cc0-sfx-loops", "sea-and-river-wave-sounds"])
+def _falls():
+    # A waterfall into a pool: a dense hiss of falling water (the rain and flowing-water loops), the river's
+    # churn, and a low rumble (the river slowed and filtered) for the weight of the water striking.
+    flowing = fit(mono(load("30-cc0-sfx-loops", "water_flowing.ogg")), 32)
+    hiss = fit(bp(mono(load("30-cc0-sfx-loops", "rain.ogg")), 300, 7000), 32)
+    churn = mono(sec(load("sea-and-river-wave-sounds", "VistulaShort_0.mp3"), 60, 32))
+    rumble = fit(lp(pitch(mono(sec(load("sea-and-river-wave-sounds", "VistulaShort_0.mp3"), 100, 40)), 0.6), 350), 32)
+    return [seamless(rms(hp(mix((flowing, 0), (hiss, -3), (churn, -5), (rumble, -1)), 35), -18), 2.0)]
+
+
 @recipe("Fire.Hearth.Loop", "Fire/Hearth", 1, ["fireplace-sound-loop"])
 def _hearth():
     fire = mono(load("fireplace-sound-loop", "fire.wav"))

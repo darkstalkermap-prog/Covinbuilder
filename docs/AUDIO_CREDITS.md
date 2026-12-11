@@ -6,6 +6,7 @@ Sounds in `SourceAssets/Audio/` are built by `Tools/build_audio.py` from these r
 |---|---|---|---|
 | [100-cc0-sfx-2](https://opengameart.org/content/100-cc0-sfx-2) | rubberduck | CC0 | `Footstep.Mud`, `Footstep.Rock`, `Puzzle.Mechanism`, `Spell.Blink.Arrive`, `Spell.Conjure.Place`, `Spell.Summon.Impact` |
 | [20-rustles-dry-leaves](https://opengameart.org/content/20-rustles-dry-leaves) | qubodup | CC0 | `Foliage.Rustle`, `Movement.Jump`, `Spell.Growth.Cast`, `Spell.Growth.Clear`, `Spell.Growth.Loop`, `Spell.Growth.Release` |
+| [30-cc0-sfx-loops](https://opengameart.org/content/30-cc0-sfx-loops) | rubberduck | CC0 | `Water.Falls.Loop` |
 | [40-cc0-water-splash-slime-sfx](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | rubberduck | CC0 | `Footstep.Mud`, `Footstep.Water`, `Water.Shore.Loop` |
 | [42-snow-and-gravel-footsteps](https://opengameart.org/content/42-snow-and-gravel-footsteps) | qubodup (recorded by Corsica_S) | CC0 | `Footstep.Gravel`, `Footstep.Rock` |
 | [6-short-water-splashes](https://opengameart.org/content/6-short-water-splashes) | qubodup | CC0 | `Footstep.Water` |
@@ -29,7 +30,7 @@ Sounds in `SourceAssets/Audio/` are built by `Tools/build_audio.py` from these r
 | [moving-boulder](https://opengameart.org/content/moving-boulder) | themightyglider | CC0 | `Build.Settle.Stone`, `Puzzle.Mechanism`, `Spell.Summon.Echo`, `Spell.Summon.Impact`, `Spell.Terraform.Loop` |
 | [park-ambiences](https://opengameart.org/content/park-ambiences) | Thimras | CC0 | `Ambience.Forest.Day`, `Wildlife.Birdsong` |
 | [rumble-fx](https://opengameart.org/content/rumble-fx) | cinameng | CC0 | `Puzzle.Solve`, `Spell.Summon.Cast`, `Spell.Terraform.Cast`, `Spell.Terraform.Loop`, `Spell.Terraform.Rumble` |
-| [sea-and-river-wave-sounds](https://opengameart.org/content/sea-and-river-wave-sounds) | RandomMind | CC0 | `Water.River.Loop`, `Water.Shore.Loop` |
+| [sea-and-river-wave-sounds](https://opengameart.org/content/sea-and-river-wave-sounds) | RandomMind | CC0 | `Water.Falls.Loop`, `Water.River.Loop`, `Water.Shore.Loop` |
 | [stone-door](https://opengameart.org/content/stone-door) | bonebrah | CC0 | `Puzzle.Mechanism`, `Puzzle.Solve` |
 | [stone-rock-or-wood-moved-sound](https://opengameart.org/content/stone-rock-or-wood-moved-sound) | pauliuw | CC0 | `Build.Settle.Stone` |
 | [swamp-environment-audio](https://opengameart.org/content/swamp-environment-audio) | LokiF | CC0 | `Alchemy.Cauldron.Loop`, `Ambience.Forest.Night`, `Ambience.Meadow.Day`, `Ambience.Meadow.Night` |
