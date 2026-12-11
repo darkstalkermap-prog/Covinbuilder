@@ -83,7 +83,8 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	// playtests that check a world comes back after quitting (and the hand-driven one).
 	const FString PlaytestSet = AWWPlaytest::RequestedSet();
 	const bool bFreshForTest = !AWWCaptureDirector::RequestedFolder().IsEmpty()
-		|| (!PlaytestSet.IsEmpty() && PlaytestSet != TEXT("reload") && PlaytestSet != TEXT("craftload") && PlaytestSet != TEXT("manual"));
+		|| (!PlaytestSet.IsEmpty() && PlaytestSet != TEXT("reload") && PlaytestSet != TEXT("craftload")
+			&& PlaytestSet != TEXT("grimoireload") && PlaytestSet != TEXT("newworldload") && PlaytestSet != TEXT("manual"));
 	UWWSaveGame* Save = (bAutoLoadOnStart && !bFreshForTest) ? ReadSaveSlot() : nullptr;
 	if (Save)
 	{
@@ -575,7 +576,11 @@ bool AWWGameMode::LoadWorld()
 
 void AWWGameMode::NewWorld()
 {
-	const int32 Seed = FMath::RandRange(1, 999999);
+	NewWorld(FMath::RandRange(1, 999999), nullptr);
+}
+
+void AWWGameMode::NewWorld(int32 Seed, const TArray<FName>* NewWizard)
+{
 	GenerateFreshWorld(Seed);
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
@@ -585,8 +590,14 @@ void AWWGameMode::NewWorld()
 			Pawn->SetActorLocation(Start.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
 		}
 		PC->SetControlRotation(Start.Rotator());
+		if (AWWWizardCharacter* Wizard = NewWizard ? Cast<AWWWizardCharacter>(PC->GetPawn()) : nullptr)
+		{
+			Wizard->BeginAnew(*NewWizard);
+		}
 	}
-	ShowMessage(FString::Printf(TEXT("New world woven from seed %d. (Not saved until you press F5.)"), Seed), 6.f);
+	ShowMessage(FString::Printf(TEXT("New world woven from seed %d%s. (Not saved until you press F5.)"), Seed,
+		NewWizard ? *FString::Printf(TEXT(", and a new wizard who knows %d ideas"), NewWizard->Num()) : TEXT("")), 6.f);
+	UE_LOG(LogArcane, Log, TEXT("New world from seed %d%s."), Seed, NewWizard ? TEXT(" with a new wizard") : TEXT(""));
 }
 
 void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)

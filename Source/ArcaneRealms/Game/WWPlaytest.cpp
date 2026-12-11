@@ -78,7 +78,11 @@ void AWWPlaytest::Begin(const FString& InFolder, const FString& InSet)
 	ShotHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &AWWPlaytest::OnShot);
 	FrameTimes = TEXT("frame,seconds\n");
 	Note(FString::Printf(TEXT("Playtest '%s' into %s (frames %s)"), *Set, *Folder, bFrames ? TEXT("on") : TEXT("off")));
-	if (Set != TEXT("walk") && Set != TEXT("edit") && Set != TEXT("reload") && Set != TEXT("tour") && Set != TEXT("craft") && Set != TEXT("craftload"))
+	static const TCHAR* Known[] = { TEXT("walk"), TEXT("edit"), TEXT("reload"), TEXT("tour"), TEXT("craft"), TEXT("craftload"),
+		TEXT("grimoire"), TEXT("grimoireload"), TEXT("newworld"), TEXT("newworldload") };
+	bool bKnown = false;
+	for (const TCHAR* K : Known) { bKnown = bKnown || Set == K; }
+	if (!bKnown)
 	{
 		Finish(false, FString::Printf(TEXT("unknown set '%s'"), *Set));
 	}
@@ -343,7 +347,7 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	if (bDone)
 	{
 		// Leave a moment for the last picture and the log, then quit (the edit set quits through the game).
-		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft");
+		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft") || Set == TEXT("grimoire") || Set == TEXT("newworld");
 		if (PhaseClock > 1.5 && !bQuitsItself)
 		{
 			Folder.Empty();
@@ -365,6 +369,10 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	else if (Set == TEXT("tour")) { TickTour(DeltaSeconds); }
 	else if (Set == TEXT("craft")) { TickCraft(DeltaSeconds); }
 	else if (Set == TEXT("craftload")) { TickCraftLoad(DeltaSeconds); }
+	else if (Set == TEXT("grimoire")) { TickGrimoire(DeltaSeconds); }
+	else if (Set == TEXT("grimoireload")) { TickGrimoireLoad(DeltaSeconds); }
+	else if (Set == TEXT("newworld")) { TickNewWorld(DeltaSeconds); }
+	else if (Set == TEXT("newworldload")) { TickNewWorldLoad(DeltaSeconds); }
 	if (Clock > 240.0)
 	{
 		Finish(false, TEXT("timed out"));

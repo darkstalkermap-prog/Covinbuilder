@@ -16,6 +16,8 @@ class UWWKnowledgeComponent;
 class UWWDresserComponent;
 class UWWWardrobeComponent;
 class UWWSatchelComponent;
+class UWWGrimoireWidget;
+class UWWNewWorldWidget;
 
 /**
  * The player's wizard: walking, sprinting, flying, blink teleport, first/third
@@ -42,6 +44,16 @@ public:
 	UWWWardrobeComponent* GetWardrobe() const { return Wardrobe; }
 	UWWSatchelComponent* GetSatchel() const { return Satchel; }
 	UWWDresserComponent* GetDresser() const { return Dresser; }
+
+	/** The grimoire screen (J) and the new-world menu (F7); null until first opened. */
+	UWWGrimoireWidget* GetGrimoireScreen() const { return GrimoireScreen; }
+	UWWNewWorldWidget* GetNewWorldScreen() const { return NewWorldScreen; }
+	bool IsNewWorldMenuOpen() const { return bNewWorldMenuOpen; }
+	/** The grimoire or the new-world menu has the mouse and keyboard. */
+	bool IsScreenOpen() const;
+	void SetNewWorldMenuOpen(bool bOpen);
+	/** A new wizard walks into a new world: knows exactly these ideas, blank grimoire, new satchel, plain clothes. */
+	void BeginAnew(const TArray<FName>& Known);
 
 	/** What the interact key would do to whatever is being looked at; empty if nothing. */
 	const FString& GetAimPrompt() const { return AimPrompt; }
@@ -87,8 +99,10 @@ private:
 	bool HandleStations(APlayerController* PC, const FWWSpellContext& Context);
 	/** R on a tree, plant, stone or the water's edge gathers from it. */
 	void HandleGathering(APlayerController* PC, const FWWSpellContext& Context);
-	/** Either panel (textiles or satchel) has the keyboard. */
+	/** Either panel (textiles or satchel) has the keyboard, or a screen (grimoire, new world) is open. */
 	bool IsAnyPanelOpen() const;
+	/** Shows or hides the grimoire and new-world screens to match what is wanted, and gives them the mouse. */
+	void SyncScreens(APlayerController* PC);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
@@ -101,6 +115,13 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWDresserComponent> Dresser;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWWardrobeComponent> Wardrobe;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWSatchelComponent> Satchel;
+
+	UPROPERTY() TObjectPtr<UWWGrimoireWidget> GrimoireScreen;
+	UPROPERTY() TObjectPtr<UWWNewWorldWidget> NewWorldScreen;
+	/** The ideas last ticked for a new wizard (the menu opens with them). */
+	TArray<FName> LastNewWizardKnowledge;
+	bool bNewWorldMenuOpen = false;
+	bool bScreenShown = false;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Robe;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Head;

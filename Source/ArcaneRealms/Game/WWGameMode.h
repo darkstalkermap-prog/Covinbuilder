@@ -51,6 +51,8 @@ public:
 	bool LoadWorld();
 	/** Discards the current world and generates a new one from a random seed. */
 	void NewWorld();
+	/** A new world from this seed; with NewWizard, a new wizard who knows only those ideas walks into it. */
+	void NewWorld(int32 Seed, const TArray<FName>* NewWizard);
 
 	/** Levels the ground, clears vegetation and places every piece of a structure. */
 	void SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw);

@@ -71,7 +71,7 @@ Python Editor Script Plugin, Editor Scripting Utilities.
 | 1 to 6 | Select spell: Shape the Land, Verdant Growth, Conjure, Levitate, Summon Structure, Elements |
 | R | Interact with a puzzle part (turn a pillar or mirror, listen to a speaking stone) |
 | B | Study what is in front of you (a hearth, water, bare rock, the high air, old carvings) |
-| J, then Left / Right | Open the grimoire, turn chapters |
+| J | Grimoire, worked with the mouse: chapters, a note under every idea, chapters of your own with text and a drawing; Up / Down choose a chapter; J or Esc closes |
 | K | Learning mode: Natural discovery, Guided, Creative |
 | H / Shift+H | Ask the journal for a hint / turn hints on or off |
 | LMB / RMB | Cast / secondary cast (reverse, clear, dismiss) |
@@ -83,7 +83,7 @@ Python Editor Script Plugin, Editor Scripting Utilities.
 | T, `[` `]` | Advance one hour, slow / speed time |
 | M | Cycle game mode |
 | O, then arrows | Sound mixer |
-| F5 / F6 / F7 | Save / load / new world |
+| F5 / F6 / F7 | Save / load / new world (F7 opens a menu: the seed, and the same wizard or a new one who knows only the ideas you tick) |
 
 ## Realistic assets
 
@@ -171,9 +171,8 @@ geometry and engine basic shapes. With them, the rows marked *fetched* are repla
 
 Other known limits: one fixed-size world on the engine's empty map (no World Partition yet); the water is a
 single level, so rivers do not flow downhill; the terrain is a procedural mesh rather than a Nanite landscape,
-which limits Lumen quality; input is polled from fixed keys (no rebinding yet); character creation, familiars,
-inventory, crafting, NPCs and weather are not started; the grimoire is read-only (typing your own notes and
-drawings needs the UMG interface planned for phase 3).
+which limits Lumen quality; input is polled from fixed keys (no rebinding yet); familiars, NPCs and weather are
+not started; there is no title screen (the game opens in the last saved world; F7 makes a new one).
 
 ## Architecture
 
@@ -227,8 +226,10 @@ The rules of the game that do not depend on Unreal are kept in `Source/ArcaneRea
   households buy necessities first and refuse goods priced beyond their means; a caravan narrows the price
   gap between two towns; fixed-price and abundance settings behave as described.
 
-These pass. What depends on the engine compiles, and the game starts and draws the world, but collision,
-input, audio, save files, the puzzle actors and the grimoire screen have not yet been checked in play.
+- **Grimoire and starting knowledge**: chapter order and moving, drawing limits, and ticking an idea ticking what it
+  rests on (and unticking what rests on it).
+
+These pass. The game itself is checked by scripted playtests in the packaged build (`docs/PLAYTEST.md`).
 
 ## Roadmap
 

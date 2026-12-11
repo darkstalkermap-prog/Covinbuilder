@@ -35,6 +35,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "World/WWEnvironment.h"
 #include "World/WWTerrain.h"
+#include "UI/WWGrimoireWidget.h"
+#include "UI/WWNewWorldWidget.h"
+#include "Blueprint/UserWidget.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace
 {
@@ -240,15 +244,16 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 	{
 		Satchel->HandleInput(PC);
 	}
-	else if (bPanel)
+	else if (Wardrobe->IsPanelOpen())
 	{
 		Wardrobe->HandleInput(PC);
 	}
-	else
+	else if (!bPanel)
 	{
 		HandleMovement(PC);
 	}
 	HandleSystemKeys(PC);
+	SyncScreens(PC);
 	UpdateStudioView(PC, DeltaSeconds);
 
 	FWWSpellContext Context;
@@ -298,6 +303,10 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 
 void AWWWizardCharacter::HandleLook(APlayerController* PC)
 {
+	if (IsScreenOpen())
+	{
+		return;
+	}
 	double DeltaX = 0.0, DeltaY = 0.0;
 	PC->GetInputMouseDelta(DeltaX, DeltaY);
 	if (DeltaX == 0.0 && DeltaY == 0.0)
@@ -390,13 +399,11 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 	}
 
 	// Grimoire and learning.
-	if (PC->WasInputKeyJustPressed(EKeys::J)) { Knowledge->ToggleGrimoire(); }
+	// The grimoire and the new-world menu are screens with the mouse (UI/WWGrimoireWidget, UI/WWNewWorldWidget). While one
+	// is open the keyboard goes to it, so these keys arrive here only from the playtests, which press keys in the game.
+	const bool bOtherPanel = Wardrobe->IsPanelOpen() || Satchel->IsOpen();
+	if (PC->WasInputKeyJustPressed(EKeys::J) && !bNewWorldMenuOpen && !bOtherPanel) { Knowledge->ToggleGrimoire(); }
 	if (PC->WasInputKeyJustPressed(EKeys::K)) { Knowledge->CycleMode(); }
-	if (Knowledge->IsGrimoireOpen() && !Satchel->IsOpen() && !(Mode && Mode->GetAudio() && Mode->GetAudio()->IsMixerOpen()))
-	{
-		if (PC->WasInputKeyJustPressed(EKeys::Left)) { Knowledge->TurnPage(-1); }
-		if (PC->WasInputKeyJustPressed(EKeys::Right)) { Knowledge->TurnPage(1); }
-	}
 
 	if (PC->WasInputKeyJustPressed(EKeys::V))
 	{
@@ -432,7 +439,7 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::F5)) { GameMode->SaveWorld(); }
 	if (PC->WasInputKeyJustPressed(EKeys::F6)) { GameMode->LoadWorld(); }
-	if (PC->WasInputKeyJustPressed(EKeys::F7)) { GameMode->NewWorld(); }
+	if (PC->WasInputKeyJustPressed(EKeys::F7) && !bOtherPanel && !Knowledge->IsGrimoireOpen()) { SetNewWorldMenuOpen(!bNewWorldMenuOpen); }
 	if (PC->WasInputKeyJustPressed(EKeys::M)) { GameMode->CycleRuleset(); }
 
 	// Leaving: Esc asks first (or closes an open panel); Enter saves and quits, N quits without saving.
@@ -440,7 +447,15 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 	const bool bAskingToQuit = Now < QuitPromptUntil;
 	if (PC->WasInputKeyJustPressed(EKeys::Escape))
 	{
-		if (Satchel->IsOpen())
+		if (bNewWorldMenuOpen)
+		{
+			SetNewWorldMenuOpen(false);
+		}
+		else if (Knowledge->IsGrimoireOpen())
+		{
+			Knowledge->SetGrimoireOpen(false);
+		}
+		else if (Satchel->IsOpen())
 		{
 			Satchel->Close();
 		}
@@ -623,7 +638,109 @@ void AWWWizardCharacter::UpdateStudioView(APlayerController* PC, float DeltaSeco
 
 bool AWWWizardCharacter::IsAnyPanelOpen() const
 {
-	return Wardrobe->IsPanelOpen() || Satchel->IsOpen();
+	return Wardrobe->IsPanelOpen() || Satchel->IsOpen() || Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen;
+}
+
+bool AWWWizardCharacter::IsScreenOpen() const
+{
+	return Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen;
+}
+
+void AWWWizardCharacter::SetNewWorldMenuOpen(bool bOpen)
+{
+	bNewWorldMenuOpen = bOpen;
+	if (bOpen)
+	{
+		Knowledge->SetGrimoireOpen(false);
+	}
+}
+
+void AWWWizardCharacter::BeginAnew(const TArray<FName>& Known)
+{
+	LastNewWizardKnowledge = Known;
+	Knowledge->BeginAnew(Known);
+	Satchel->NewSatchel();
+	Wardrobe->NewWardrobe();
+	UE_LOG(LogArcane, Log, TEXT("A new wizard begins, knowing %d ideas."), Known.Num());
+}
+
+void AWWWizardCharacter::SyncScreens(APlayerController* PC)
+{
+	// The two screens never show together: the new-world menu wins.
+	if (bNewWorldMenuOpen && Knowledge->IsGrimoireOpen())
+	{
+		Knowledge->SetGrimoireOpen(false);
+	}
+	const bool bWantGrimoire = Knowledge->IsGrimoireOpen();
+	const bool bWantMenu = bNewWorldMenuOpen;
+	const bool bGrimoireShown = GrimoireScreen && GrimoireScreen->IsInViewport();
+	const bool bMenuShown = NewWorldScreen && NewWorldScreen->IsInViewport();
+	if (bWantGrimoire == bGrimoireShown && bWantMenu == bMenuShown)
+	{
+		// Keep the keyboard on the open screen (a widget that had it may have been rebuilt away).
+		UUserWidget* Open = bWantMenu ? static_cast<UUserWidget*>(NewWorldScreen) : (bWantGrimoire ? static_cast<UUserWidget*>(GrimoireScreen) : nullptr);
+		if (Open && !Open->HasKeyboardFocus() && !Open->HasFocusedDescendants())
+		{
+			Open->SetFocus();
+		}
+		return;
+	}
+
+	if (bGrimoireShown && !bWantGrimoire) { GrimoireScreen->RemoveFromParent(); }
+	if (bMenuShown && !bWantMenu) { NewWorldScreen->RemoveFromParent(); }
+
+	UUserWidget* Focus = nullptr;
+	if (bWantGrimoire && !bGrimoireShown)
+	{
+		if (!GrimoireScreen)
+		{
+			GrimoireScreen = CreateWidget<UWWGrimoireWidget>(PC, UWWGrimoireWidget::StaticClass());
+			GrimoireScreen->Setup(Knowledge);
+		}
+		GrimoireScreen->AddToViewport(50);
+		GrimoireScreen->Refresh();
+		Focus = GrimoireScreen;
+	}
+	if (bWantMenu && !bMenuShown)
+	{
+		if (!NewWorldScreen)
+		{
+			NewWorldScreen = CreateWidget<UWWNewWorldWidget>(PC, UWWNewWorldWidget::StaticClass());
+			TWeakObjectPtr<AWWWizardCharacter> WeakThis(this);
+			NewWorldScreen->OnDone = [WeakThis](bool bWoven)
+			{
+				if (!WeakThis.IsValid()) { return; }
+				if (bWoven) { WeakThis->LastNewWizardKnowledge = WeakThis->NewWorldScreen->GetTicked(); }
+				WeakThis->bNewWorldMenuOpen = false;
+				if (APlayerController* P = Cast<APlayerController>(WeakThis->GetController())) { WeakThis->SyncScreens(P); }
+			};
+			LastNewWizardKnowledge.Reset();
+			for (int32 I = 0; I < WWKnowledge::GNumTopics; ++I)
+			{
+				if (WWKnowledge::GTopics[I].bStarting) { LastNewWizardKnowledge.Add(FName(ANSI_TO_TCHAR(WWKnowledge::GTopics[I].Id))); }
+			}
+		}
+		NewWorldScreen->AddToViewport(60);
+		NewWorldScreen->Open(LastNewWizardKnowledge);
+		Focus = NewWorldScreen;
+	}
+
+	const bool bAnyScreen = bWantGrimoire || bWantMenu;
+	PC->FlushPressedKeys();
+	if (bAnyScreen)
+	{
+		FInputModeUIOnly Mode;
+		if (Focus) { Mode.SetWidgetToFocus(Focus->TakeWidget()); }
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Mode);
+		PC->bShowMouseCursor = true;
+	}
+	else
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->bShowMouseCursor = false;
+	}
+	bScreenShown = bAnyScreen;
 }
 
 void AWWWizardCharacter::HandleGathering(APlayerController* PC, const FWWSpellContext& Context)

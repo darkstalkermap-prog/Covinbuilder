@@ -54,6 +54,12 @@ public:
 	/** Adds the item with this name (the old places name their rewards); false if no item has it. */
 	bool AddItemNamed(const FString& Name);
 	static FString ItemName(const FString& Id);
+	/** What a recipe needs, in words ("2 clay, 1 kindling, with a flint knife"). */
+	static FString InputsText(const WWItems::FRecipe& R);
+	/** What a recipe makes, as a title ("Fired clay cup (2)", "Ground red ochre (2)"). */
+	static FString RecipeTitle(const WWItems::FRecipe& R);
+	/** Where a recipe is made ("By hand", "Workbench", "Hearth", "Cauldron"). */
+	static FString PlaceName(int32 Station);
 
 	// Panel
 	void Open(int32 Station = WWItems::Hand, AWWBuildPiece* At = nullptr);
@@ -95,7 +101,6 @@ private:
 	void Try(int32 TrialIndex);
 	/** Recipes this wizard understands, for the list. */
 	void KnownRecipes(TArray<int32>& Out) const;
-	FString InputsText(const WWItems::FRecipe& R) const;
 	FVector Here() const;
 
 	UPROPERTY() TObjectPtr<UWWKnowledgeComponent> Knowledge;

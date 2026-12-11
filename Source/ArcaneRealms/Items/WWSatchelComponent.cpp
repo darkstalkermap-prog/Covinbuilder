@@ -366,7 +366,18 @@ void UWWSatchelComponent::KnownRecipes(TArray<int32>& Out) const
 	}
 }
 
-FString UWWSatchelComponent::InputsText(const FRecipe& R) const
+FString UWWSatchelComponent::RecipeTitle(const FRecipe& R)
+{
+	const FString Made = R.Makes ? Text(GItems[FindItem(R.Makes)].Name) : TEXT("Ground ") + Text(WWTextiles::GDyes[R.Dye].Name).ToLower();
+	return R.Count > 1 ? FString::Printf(TEXT("%s (%d)"), *Made, R.Count) : Made;
+}
+
+FString UWWSatchelComponent::PlaceName(int32 Station)
+{
+	return Station == WWItems::Hand ? FString(TEXT("By hand")) : Text(StationName(Station));
+}
+
+FString UWWSatchelComponent::InputsText(const FRecipe& R)
 {
 	TArray<FString> Parts;
 	for (const FInput& In : R.Inputs)

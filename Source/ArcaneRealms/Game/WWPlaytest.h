@@ -8,6 +8,7 @@
 
 class APlayerController;
 class AWWWizardCharacter;
+class UWidget;
 
 /**
  * Scripted playtests that play the game through its own input path: key presses, mouse buttons and
@@ -18,6 +19,9 @@ class AWWWizardCharacter;
  *   -WWPlaytestSet=edit                         raise a hill, conjure a piece, Esc + Enter (save and quit)
  *   -WWPlaytestSet=reload                       start again: the hill and the piece must be back
  *   -WWPlaytestSet=tour                         jump, fly, blink, every spell, study, grimoire, first person
+ *   -WWPlaytestSet=craft / craftload            gather, make and drink, save and quit; the satchel must come back
+ *   -WWPlaytestSet=grimoire / grimoireload      the grimoire screen with the mouse: notes, own chapter, drawing, order
+ *   -WWPlaytestSet=newworld / newworldload      F7 menu: a new wizard with chosen starting knowledge and seed
  *   -WWPlaytestSet=manual                       no script, only the playtest save slot (for hand checks)
  * Options: -WWPlaytestHour=<h> (walk), -WWPlaytestFrames=0 (no pictures: clean frame timings).
  * Frames go to <folder>/frames/f_00000.png with their times in frames.csv; results in result.txt.
@@ -66,6 +70,26 @@ private:
 	// Craft (Game/WWPlaytestCraft.cpp): gather, read, make, drink, then save and quit; craftload checks it all came back.
 	void TickCraft(float DeltaSeconds);
 	void TickCraftLoad(float DeltaSeconds);
+	// Grimoire and new world (Game/WWPlaytestGrimoire.cpp): the two screens are driven with Slate mouse and key events,
+	// the way the game window passes a player's clicks and typing on; the load sets check what came back.
+	void TickGrimoire(float DeltaSeconds);
+	void TickGrimoireLoad(float DeltaSeconds);
+	void TickNewWorld(float DeltaSeconds);
+	void TickNewWorldLoad(float DeltaSeconds);
+	/** Moves the pointer onto a widget (At: shares of its size) and clicks the left button there. False if it has no place yet. */
+	bool UiClick(UWidget* Widget, const FVector2D& At = FVector2D(0.5, 0.5));
+	/** Presses the left button at the first point, drags through the rest and lets go, all in this frame. */
+	bool UiDrag(UWidget* Widget, const TArray<FVector2D>& Points);
+	void UiKey(const FKey& Key, bool bControl = false);
+	void UiType(const FString& Text);
+	TArray<FName> Ticked;
+	FName TopicA;
+	FName TopicB;
+	int32 OwnId = 0;
+	int32 StrokesBefore = 0;
+	int32 SeedBefore = 0;
+	FString KeyBefore;
+
 	/** Puts the wizard Distance from Target, on the floor, with Target in plain sight (Expect: the actor that must be seen, or none). */
 	bool StandNear(const FVector& Target, float Distance, const AActor* Expect);
 	/** Moves the satchel's selection to the row whose label starts with Label, then presses Enter. True on the frame Enter is pressed. */

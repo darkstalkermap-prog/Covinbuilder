@@ -53,6 +53,10 @@ void AWWHUD::DrawHUD()
 
 	const AWWGameMode* GameMode = AWWGameMode::Get(this);
 	const AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(GetOwningPawn());
+	if (Wizard && Wizard->IsScreenOpen())
+	{
+		return;   // the grimoire or the new-world menu covers the screen and shows its own notices
+	}
 
 	// Crosshair.
 	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.85f), CX - 1.5f, CY - 1.5f, 3.f, 3.f);
@@ -134,10 +138,6 @@ void AWWHUD::DrawHUD()
 	if (GameMode && GameMode->GetPuzzles() && GameMode->GetPuzzles()->GetOpenRiddle())
 	{
 		DrawRiddle(GameMode->GetPuzzles()->GetOpenRiddle(), UI);
-	}
-	if (Wizard && Wizard->GetKnowledge()->IsGrimoireOpen())
-	{
-		DrawGrimoire(Wizard->GetKnowledge(), UI);
 	}
 	if (Wizard && Wizard->GetWardrobe() && Wizard->GetWardrobe()->IsPanelOpen())
 	{
@@ -289,36 +289,6 @@ void AWWHUD::DrawRiddle(const AWWPuzzle* SpeakingStone, float UI)
 		Y += 24.f * UI;
 	}
 	DrawLabel(TEXT("[R] or walk away to leave it unanswered"), Left + 18.f * UI, Y + 6.f * UI, GHudDim, UI * 0.9f);
-}
-
-void AWWHUD::DrawGrimoire(const UWWKnowledgeComponent* Knowledge, float UI)
-{
-	FString Title;
-	TArray<FString> Lines;
-	int32 Chapter = 0, NumChapters = 0;
-	Knowledge->GetOpenChapter(Title, Lines, Chapter, NumChapters);
-
-	const float PanelW = FMath::Min(Canvas->ClipX * 0.42f, 720.f * UI), PanelH = Canvas->ClipY * 0.62f;
-	const float Left = 20.f, Top = Canvas->ClipY * 0.14f;
-	DrawRect(FLinearColor(0.035f, 0.025f, 0.015f, 0.88f), Left, Top, PanelW, PanelH);
-	float Y = Top + 12.f * UI;
-	DrawLabel(TEXT("GRIMOIRE"), Left + 16.f * UI, Y, GHudGold, UI);
-	DrawLabel(Title, Left + 16.f * UI, Y + 22.f * UI, GHudText, UI * 1.25f);
-	Y += 56.f * UI;
-	for (const FString& Line : Lines)
-	{
-		if (Y > Top + PanelH - 60.f * UI)
-		{
-			DrawLabel(TEXT("..."), Left + 16.f * UI, Y, GHudDim, UI);
-			break;
-		}
-		const bool bBody = Line.StartsWith(TEXT("   "));
-		Y = DrawWrapped(Line, Left + 16.f * UI, Y, PanelW - 32.f * UI, bBody ? GHudDim : GHudText, bBody ? UI * 0.95f : UI * 1.05f) + (bBody ? 8.f * UI : 2.f * UI);
-	}
-	// Which chapter is open, without any count of what remains unknown.
-	const FString Footer = NumChapters > 1 ? TEXT("Left / Right turn to another chapter     [J] close") : TEXT("[J] close");
-	DrawLabel(Footer, Left + 16.f * UI, Top + PanelH - 44.f * UI, GHudDim, UI * 0.9f);
-	DrawLabel(FString::Printf(TEXT("Learning: %s   [K] change"), UWWKnowledgeComponent::ModeName(Knowledge->GetMode())), Left + 16.f * UI, Top + PanelH - 24.f * UI, GHudDim, UI * 0.9f);
 }
 
 // ------------------------------------------------------------------ craft panels

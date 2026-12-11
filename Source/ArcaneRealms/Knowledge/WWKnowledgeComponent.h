@@ -33,6 +33,29 @@ struct FWWKnowledgeRecord
 	UPROPERTY() FString Note;
 };
 
+/** One line of a drawing in the grimoire: points as shares of the drawing's width and height (x, y pairs, 0..65535). */
+USTRUCT()
+struct FWWSketchStroke
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<uint16> Points;
+	/** 0 ink, 1 red ochre, 2 woad blue. */
+	UPROPERTY() uint8 Ink = 0;
+};
+
+/** A chapter the wizard wrote: a title, free text and a drawing. */
+USTRUCT()
+struct FWWGrimoireChapter
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Id = 0;
+	UPROPERTY() FString Title;
+	UPROPERTY() FString Text;
+	UPROPERTY() TArray<FWWSketchStroke> Strokes;
+};
+
 /** Everything the grimoire holds, as written to a save game. */
 USTRUCT()
 struct FWWGrimoireSave
@@ -45,6 +68,27 @@ struct FWWGrimoireSave
 	UPROPERTY() TArray<FString> Keepsakes;
 	UPROPERTY() uint8 Mode = 1;
 	UPROPERTY() bool bValid = false;
+	UPROPERTY() TArray<FWWGrimoireChapter> Chapters;
+	/** The chapters in the order the wizard arranged them (keys as in UWWKnowledgeComponent::GetChapters); empty = natural order. */
+	UPROPERTY() TArray<FString> ChapterOrder;
+	UPROPERTY() int32 NextChapterId = 1;
+	/**
+	 * The starting ideas this wizard was offered when they began, whether or not they took them. A starting idea
+	 * added to the game later is given on load; one the wizard turned down is not. Older saves have none listed.
+	 */
+	UPROPERTY() TArray<FName> StartingOffered;
+	UPROPERTY() bool bStartingOffered = false;
+};
+
+/** A chapter of the grimoire as the grimoire screen lists it. */
+struct FWWChapterInfo
+{
+	enum EKind : uint8 { Discipline, Questions, Experiments, Keepsakes, Recipes, Own };
+	/** Stable name used to remember the chapter's place: "d:<discipline>", "questions", "experiments", "keepsakes", "recipes", "own:<id>". */
+	FString Key;
+	FString Title;
+	EKind Kind = Discipline;
+	int32 OwnId = 0;
 };
 
 /**
@@ -87,26 +131,58 @@ public:
 	void CycleMode();
 	static const TCHAR* ModeName(EWWKnowledgeMode InMode);
 
-	// Grimoire pages
+	// The grimoire (drawn by UI/WWGrimoireWidget)
 	bool IsGrimoireOpen() const { return bGrimoireOpen; }
 	void ToggleGrimoire() { bGrimoireOpen = !bGrimoireOpen; }
-	void TurnPage(int32 Direction);
-	/** Title and lines of the open chapter. Chapters exist only for what the wizard has actually written in them. */
-	void GetOpenChapter(FString& OutTitle, TArray<FString>& OutLines, int32& OutChapter, int32& OutNumChapters) const;
+	void SetGrimoireOpen(bool bOpen) { bGrimoireOpen = bOpen; }
+	/** The chapters, in the wizard's order. A discipline has a chapter only once something is understood in it. */
+	void GetChapters(TArray<FWWChapterInfo>& Out) const;
+	/** Moves a chapter one place up (-1) or down (+1). */
+	bool MoveChapter(const FString& Key, int32 Direction);
+	const TArray<FWWKnowledgeRecord>& GetRecords() const { return Records; }
+	const TArray<FName>& GetOpenQuestions() const { return OpenQuestions; }
+	const TArray<FString>& GetExperiments() const { return Experiments; }
+	const TArray<FString>& GetKeepsakes() const { return Keepsakes; }
+	/** The wizard's own note on something understood. */
+	void SetNote(FName Id, const FString& Note);
+	FString GetNote(FName Id) const;
+	/** A new chapter of the wizard's own; returns its id, or 0 if the grimoire is full. */
+	int32 AddOwnChapter();
+	bool RemoveOwnChapter(int32 Id);
+	const FWWGrimoireChapter* FindOwnChapter(int32 Id) const;
+	const TArray<FWWGrimoireChapter>& GetOwnChapters() const { return OwnChapters; }
+	void SetOwnTitle(int32 Id, const FString& Title);
+	void SetOwnText(int32 Id, const FString& Text);
+	/** Adds a line to a chapter's drawing; false if it would not fit. */
+	bool AddStroke(int32 Id, const FWWSketchStroke& Stroke);
+	bool UndoStroke(int32 Id);
+	void ClearStrokes(int32 Id);
+	/** A new wizard: knows exactly these ideas, with a blank grimoire. The learning mode is kept. */
+	void BeginAnew(const TArray<FName>& Known);
+
+	static const TCHAR* PathPhrase(uint8 Path);
+	static const TCHAR* MasteryPhrase(float Mastery);
+	/** Where an idea might be met, for Guided mode. */
+	static FString RouteSuggestions(uint32 Paths);
 
 	void Capture(FWWGrimoireSave& Out) const;
 	void Restore(const FWWGrimoireSave& In);
 
 private:
 	const FWWKnowledgeRecord* FindRecord(FName Id) const;
-	void GetChapterTitles(TArray<FString>& Out) const;
+	FWWGrimoireChapter* FindOwnChapterMutable(int32 Id);
+	/** The chapters that exist now, in their natural order. */
+	void GetNaturalChapters(TArray<FWWChapterInfo>& Out) const;
 	void Say(const FString& Text, float Duration = 6.f) const;
 
 	TArray<FWWKnowledgeRecord> Records;
 	TArray<FName> OpenQuestions;
 	TArray<FString> Experiments;
 	TArray<FString> Keepsakes;
+	TArray<FWWGrimoireChapter> OwnChapters;
+	TArray<FString> ChapterOrder;
+	TArray<FName> StartingOffered;
+	int32 NextChapterId = 1;
 	EWWKnowledgeMode Mode = EWWKnowledgeMode::Guided;
 	bool bGrimoireOpen = false;
-	int32 Chapter = 0;
 };

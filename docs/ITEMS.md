@@ -98,5 +98,5 @@ what was found. Keepsakes from older saves are moved into the satchel when the s
 
 ## Not in this part of phase 3
 
-The UMG grimoire with notes, drawings and custom chapters; the custom starting-knowledge menu; selling items for
-coin (waits for traders, phase 7); seeds that can be planted; carrying limits.
+Selling items for coin (waits for traders, phase 7); seeds that can be planted; carrying limits. The grimoire
+screen and the starting-knowledge menu came in the second part: `docs/GRIMOIRE.md`.

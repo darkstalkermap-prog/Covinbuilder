@@ -97,10 +97,12 @@ recipes become entries that can be named, annotated and taught to apprentices.
 
 ### The grimoire
 
-The grimoire replaces the skill tree. In the prototype (`J`) it shows, by chapter: what is understood, how it
-was learned, how practised it is, the wizard's open questions, every experiment and its outcome, and keepsakes.
-Planned: free-text notes, drawings, reordering and custom chapters, creature and plant observations, recipes,
-language notes, maps (needs the UMG interface in phase 3).
+The grimoire replaces the skill tree. It is a screen worked with the mouse (`J`; details in `GRIMOIRE.md`). It shows,
+by chapter: what is understood, how it was learned and how practised it is, with the wizard's own note under each
+idea; the open questions; every experiment and its outcome; keepsakes; and the recipes the wizard knows ("Things I
+can make"). The wizard can add chapters of their own with a title, free text and a drawing in three inks, tear them
+out, and reorder every chapter. All of it is saved with the world. Planned: creature and plant observations,
+language notes, maps.
 
 ### Sandbox settings
 
@@ -109,7 +111,7 @@ language notes, maps (needs the UMG interface in phase 3).
 | Natural discovery (nothing is pointed out) | Yes (`K`) |
 | Guided learning (the grimoire suggests where an idea might be met) | Yes, the default |
 | Creative (everything understood) | Yes |
-| Custom starting knowledge | Supported by the data (`bStarting`); no menu yet |
+| Custom starting knowledge | Yes: F7 can bring a new wizard into the new world who knows only the ideas ticked in the menu (ticking an idea ticks what it rests on); presets: the usual start, nothing at all, everything |
 | Optional experimental failures, survival needs, learning complexity | Planned with the settings menu |
 
 ## 4. Natural consequences, not restrictions

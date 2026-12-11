@@ -15,7 +15,7 @@ as the only progression, several routes to everything, nothing mandatory.
 | 2 | Magic, spellcasting and environmental interaction | Six spells written (earth, nature, creation, air, summoning, elements) plus blink. Element availability follows knowledge |
 | 2a | **Knowledge framework** | Rules and catalogue tested. Component, grimoire screen, study, experiments and saving written |
 | 2b | **Mysteries, first five types** | Generators and solvers tested. Actors, manager, hints, riddles and saving written |
-| 3 | Resource gathering, inventory and crafting | First part done 2026-12-11 (`docs/ITEMS.md`): the satchel (U), gathering from trees, plants, stones, the water's edge and high ground, crafting by hand and at the workbench, hearth and cauldron, books as items (the Book route), keepsakes as real items (older saves moved over), books on the clothier's shelf and in the old places. Still to do: UMG interface with an editable grimoire (notes, drawings, custom chapters), custom starting knowledge menu |
+| 3 | Resource gathering, inventory and crafting | First part done 2026-12-11 (`docs/ITEMS.md`): the satchel (U), gathering from trees, plants, stones, the water's edge and high ground, crafting by hand and at the workbench, hearth and cauldron, books as items (the Book route), keepsakes as real items (older saves moved over), books on the clothier's shelf and in the old places. Second part done the same day (`docs/GRIMOIRE.md`): the grimoire as a mouse screen (a note under every idea, chapters of one's own with text and a drawing, reordering, "Things I can make") and the starting-knowledge menu (F7: the seed, the same wizard or a new one who knows only the ticked ideas). Phase 3 done; not done: a title screen |
 | 4 | Building, decorating and terrain manipulation | Core written. To do: sculpted meshes, menus, doors, interiors, underground. **Player-made puzzles**: secret rooms, enchanted and password locks, traps, moving stairs, illusory walls, rune vaults, teleport chambers, and the visual editor that wires triggers, conditions, mechanisms and rewards |
 | 5 | Gardening, alchemy and magical creatures | Not started (plant growth exists). Ingredient experiments on the same rule table as the elements; plant and creature observation as knowledge; original potions as named, teachable entries |
 | 5a | **Languages and deeper mysteries** | Not started. The ancient language beyond numerals and the Translation route; hidden inscriptions; enchanted books; treasure maps; passwords; puzzle types: symbol pillars, braziers, prisms, repair, constellations, music, board games, gravity, portals |
@@ -33,8 +33,9 @@ as the only progression, several routes to everything, nothing mandatory.
    what misbehaves. All checks pass in both the packaged Development and Shipping builds, by day and night, with scripted playtests that use the real input path, run in the packaged
    build: walking from the woods into the cottage, every spell, study, grimoire, a speaking stone, and a terrain
    edit, a conjured piece and cleared grass surviving quit and restart. Checklist and commands: [`PLAYTEST.md`](PLAYTEST.md).
-3. Phase 3, first part (satchel, gathering, crafting, books, keepsakes): done 2026-12-11.
-4. Next: the rest of phase 3 (UMG grimoire, starting-knowledge menu), or phase 4.
+3. Phase 3 (satchel, gathering, crafting, books, keepsakes; the grimoire screen and the starting-knowledge menu):
+   done 2026-12-11.
+4. Next: phase 4.
 
 Running `python Tools/fetch_assets.py` and adding the Third Person content pack can happen at any point and
 does not block the build.
