@@ -64,6 +64,9 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MossGlow;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FlyGlow;
 	UPROPERTY() TArray<TObjectPtr<ULocalFogVolumeComponent>> Mist;
+	/** Distance fade each mist bank was last given (see Tick). */
+	TArray<float> MistFade;
+	float MistDark = 0.f;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
 
 	/** Where the thickest groves are (mist, lights and fireflies gather there). */

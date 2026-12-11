@@ -10,6 +10,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/KismetMaterialLibrary.h"
+#include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/PackageName.h"
 #include "Materials/MaterialParameterCollection.h"
 
@@ -27,8 +29,27 @@ namespace
 	// reads as night (EV -2 makes the moonlit meadow look like an overcast day).
 	const float GNightEVMin = -1.6f, GNightEVMax = -0.6f;
 
+	/** Debug overrides of the night lighting, set with the console command ww.Tune (see below). */
+	TMap<FName, float>& Tunes() { static TMap<FName, float> Map; return Map; }
+	float Tune(const TCHAR* Name, float Default) { const float* Value = Tunes().Find(FName(Name)); return Value ? *Value : Default; }
+
+	FAutoConsoleCommandWithWorldAndArgs GTuneCommand(TEXT("ww.Tune"),
+		TEXT("ww.Tune <name> <value>: try a lighting value without rebuilding (SkyNight, MoonFull, NightEVMin, NightEVMax, ")
+		TEXT("TwilightEV, WandGlow). ww.Tune clear forgets them."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (Args.Num() == 1 && Args[0] == TEXT("clear")) { Tunes().Reset(); }
+			else if (Args.Num() >= 2) { Tunes().Add(FName(*Args[0]), FCString::Atof(*Args[1])); }
+			for (TActorIterator<AWWEnvironment> It(World); It; ++It) { It->SetTimeOfDay(It->GetTimeOfDay()); }
+		}));
+
 	/** Blends two values by daylight with a soft dusk. */
 	float ByDay(float Night, float Day, float Daylight) { return FMath::Lerp(Night, Day, Daylight); }
+}
+
+float AWWEnvironment::Tuned(const TCHAR* Name, float Default)
+{
+	return Tune(Name, Default);
 }
 
 AWWEnvironment::AWWEnvironment()
@@ -254,7 +275,7 @@ void AWWEnvironment::ApplySun()
 	const float SunUp = FMath::SmoothStep(-0.05f, 0.12f, SunHeight);
 	const float MoonUp = FMath::SmoothStep(-0.02f, 0.15f, MoonHeight);
 	Sun->SetIntensity(GSunNoon * SunUp);
-	Moon->SetIntensity(GMoonFull * MoonUp * (1.f - SunUp));
+	Moon->SetIntensity(Tune(TEXT("MoonFull"), GMoonFull) * MoonUp * (1.f - SunUp));
 
 	// One shadow-casting directional light at a time: the sun by day, the moon by night.
 	const bool bSunShadows = SunHeight > -0.04f;
@@ -288,16 +309,18 @@ void AWWEnvironment::ApplyAtmosphere(float SunHeight)
 	Fog->SetVolumetricFogExtinctionScale(FMath::Lerp(1.f, 2.2f, Mist));
 
 	// The sky light keeps a faint moonlit ambient at night instead of falling to black.
-	SkyLight->SetIntensity(ByDay(1.6f, 1.f, Daylight));
+	SkyLight->SetIntensity(ByDay(Tune(TEXT("SkyNight"), 1.6f), 1.f, Daylight));
 
 	FPostProcessSettings& P = Grade->Settings;
 	P.AutoExposureMethod = AEM_Histogram;
 	if (FMath::IsNaN(ExposureOverride))
 	{
-		P.AutoExposureMinBrightness = ByDay(GNightEVMin, GDayEVMin, Daylight) - Golden * 0.6f;
+		// Twilight opens the eye further (2.2 stops at most, was 0.6): after sunset, before the moon is up, the
+		// land went near black under a still-bright sky. Moonlit night (Golden 0) keeps its darker look.
+		P.AutoExposureMinBrightness = ByDay(Tune(TEXT("NightEVMin"), GNightEVMin), GDayEVMin, Daylight) - Golden * Tune(TEXT("TwilightEV"), 2.2f);
 		// Twilight: a bright sky over ground in shade. The meter follows the sky and left the land near
 		// black at dawn; the eye (and a photographer) opens up for the land instead.
-		P.AutoExposureMaxBrightness = ByDay(GNightEVMax, GDayEVMax, Daylight) - Golden * 1.2f;
+		P.AutoExposureMaxBrightness = ByDay(Tune(TEXT("NightEVMax"), GNightEVMax), GDayEVMax, Daylight) - Golden * 1.2f;
 		P.AutoExposureBias = 0.5f * Golden;
 	}
 	else

@@ -45,6 +45,8 @@ public:
 
 	/** 0 at night .. 1 in full day (sun above the horizon). */
 	float GetDaylight() const { return Daylight; }
+	/** A lighting value, or its debug override set with the console command ww.Tune. */
+	static float Tuned(const TCHAR* Name, float Default);
 
 	/** Fixes the exposure (EV100) for calibration pictures; NaN returns to eye adaptation. */
 	void SetExposureOverride(float EV100);

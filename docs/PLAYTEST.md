@@ -28,6 +28,8 @@ footage: `<folder>/frames_<set>/` (JPEG, with game times in `frames_<set>.csv`),
 `G:\GameDev\tools\covin_video.py <folder> <set> <out.mp4> "<caption>"`. Frame times in `result_walk.txt` are clean only with `-WWPlaytestFrames=0`.
 
 Debug switches for the `walk` set (they act while it stands still for its first 6 s):
+`-WWCmds=4=ww.Tune~WandGlow~3;10=ww.Tune~clear` runs console commands at playtest-clock seconds (`~` stands for a space), and `-WWPlaytestSettle=<s>` holds the wizard still that long first. `ww.Tune <name> <value>` overrides a lighting value live (SkyNight, MoonFull, NightEVMin, NightEVMax, TwilightEV, WandGlow); `ww.Tune clear` forgets them. Give each change 4-6 s: the eye adapts and clouds re-light slowly.
+
 `-WWProbeFlags=VolumetricCloud,SkyLighting,Fog` turns each listed engine show flag off for 0.6 s in turn and logs when, so the
 footage shows which feature draws something odd; `-WWProbe [-WWProbeX=170 -WWProbeY=190]` lists what lies under that screen
 pixel (meshes, fog volumes).
@@ -49,7 +51,8 @@ pixel (meshes, fog volumes).
 | 11 | The aim rings are debug lines: a Shipping build would show none | open: needs a real mesh or decal ring before any Shipping build |
 | 12 | Grass cleared by the growth spell grows back after loading | fixed: the cleared circles are saved (`GroundCleared`, empty in older saves); checked by `edit` / `reload` |
 | 13 | Packaged build had no working cloud material (the engine's cloud material is only named by a path, so it was not cooked): no clouds by day, a fallback blob | fixed: `/Engine/EngineSky/VolumetricClouds` added to the cook list in `DefaultGame.ini`. Costs about 2.5 ms a frame (packaged walk 16.7 ms average, 24 ms 99th percentile, was 14.2 / 21) |
-| 14 | At night one cloud low over the hills glows pale blue, the brightest thing on screen | open. It is a volumetric cloud lit by the sky light (gone with `ShowFlag.SkyLighting 0`, unchanged without directional lights). Tried without visible effect: less moonlight on clouds (`CloudScatteredLuminanceScale`), cloud albedo x 0.25 at night, `SkyLightCloudBottomOcclusion` 1, clouds out of the sky capture, thinner valley and grove mist. Next to try: lower the night sky light (1.6) and light the ground another way, or a night cloud layer that is lower in coverage |
+| 14 | At night one pale blue "cloud" glows low over the hills, the brightest thing on screen | fixed: it was not a cloud but a glow-grove mist bank (26 m of glowing local fog) seen from far off; it vanished with `ShowFlag.Fog 0`, not with the cloud flag. Each bank now fades out between 60 and 160 m from the eye (`AWWGlowGrove::Tick`), so it is still there when you walk into the grove. Night measurement at the spot: brightness 94 -> 11. Lesson: measure frames, labels on a contact sheet once covered the blob and made several unrelated changes look like fixes |
+| 16 | Woods near black at dusk (sun down, moon not up) and hard to read at night under trees | fixed: twilight opens the eye up to 2.2 stops (was 0.6), and the wizard carries a soft pale wand glow (5 cd, 18 m, no shadows) that fades in as daylight goes (`WandGlow` in `AWWWizardCharacter`). Moonlit night keeps its darker look. Packaged night walk 15.2 ms average, 20.8 ms 99th percentile |
 | 15 | Test steering grazed the 110 cm door frame when coming from the side | not a game fault: a player lined up with the door passes; the scripted walk enters cleanly when it starts in front |
 
 Last full run (packaged build, 2026-12-11): `walk` day and night, `edit`, `reload`, `tour` 16 of 16 all pass; no errors in the

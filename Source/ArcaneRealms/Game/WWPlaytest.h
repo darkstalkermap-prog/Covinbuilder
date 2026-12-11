@@ -76,6 +76,7 @@ private:
 	bool bFrames = true;
 	bool bDone = false;
 	double Clock = 0.0;
+	FString TimedCommands;
 	double PhaseClock = 0.0;
 	int32 Phase = 0;
 	double NextFrame = 0.0;

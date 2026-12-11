@@ -4,7 +4,9 @@
 #include "ArcaneRealms.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/StaticMesh.h"
 #include "Game/WWAssets.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -383,17 +385,37 @@ void AWWGlowGrove::Tick(float DeltaSeconds)
 			if (Light) { Light->SetIntensity(2.5f * Dark); Light->SetVisibility(Dark > 0.01f); }
 		}
 		if (Night <= 0.3f && Flies && Fireflies.Num() > 0) { MoveFireflies(0.f); }
-		const float Thick = 0.6f * Dark;
-		for (ULocalFogVolumeComponent* Bank : Mist)
+		MistDark = Dark;
+		MistFade.Init(-1.f, Mist.Num());   // every bank is set again below
+	}
+
+	// The mist is for walking through a grove at night. Seen from far off, a 26 m bank of glowing fog
+	// read as a pale blue cloud hanging in the trees, so each bank fades out with distance from the eye.
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+	if (MistFade.Num() != Mist.Num())
+	{
+		MistFade.Init(-1.f, Mist.Num());
+	}
+	for (int32 I = 0; I < Mist.Num(); ++I)
+	{
+		ULocalFogVolumeComponent* Bank = Mist[I];
+		if (!Bank)
 		{
-			if (Bank)
-			{
-				Bank->SetRadialFogExtinction(Thick);
-				Bank->SetHeightFogExtinction(1.1f * Dark);
-				// The mist holds a faint blue-green light from the glowing floor.
-				Bank->SetFogEmissive(FLinearColor(0.016f, 0.055f, 0.07f) * Dark);
-			}
+			continue;
 		}
+		const float Near = 1.f - FMath::SmoothStep(6000.f, 16000.f, static_cast<float>(FVector::Dist2D(Eye, Bank->GetComponentLocation())));
+		const float Strength = MistDark * Near;
+		if (FMath::Abs(Strength - MistFade[I]) < 0.01f && (Strength > 0.f || MistFade[I] == 0.f))
+		{
+			continue;
+		}
+		MistFade[I] = Strength;
+		Bank->SetVisibility(Strength > 0.f);
+		Bank->SetRadialFogExtinction(0.6f * Strength);
+		Bank->SetHeightFogExtinction(1.1f * Strength);
+		// The mist holds a faint blue-green light from the glowing floor.
+		Bank->SetFogEmissive(FLinearColor(0.016f, 0.055f, 0.07f) * Strength);
 	}
 }
 

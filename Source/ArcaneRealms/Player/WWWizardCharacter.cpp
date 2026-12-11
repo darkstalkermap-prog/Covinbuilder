@@ -98,6 +98,18 @@ AWWWizardCharacter::AWWWizardCharacter()
 	CastLight->SoftSourceRadius = 30.f;
 	CastLight->VolumetricScatteringIntensity = 0.6f;
 
+	WandGlow = CreateDefaultSubobject<UPointLightComponent>(TEXT("WandGlow"));
+	WandGlow->SetupAttachment(GetCapsuleComponent());
+	WandGlow->SetRelativeLocation(FVector(30.f, 25.f, 110.f));   // above the wand hand
+	WandGlow->IntensityUnits = ELightUnits::Candelas;
+	WandGlow->Intensity = 0.f;
+	WandGlow->AttenuationRadius = 1800.f;
+	WandGlow->LightColor = FColor(205, 220, 255);   // pale, like the wand tip
+	WandGlow->SourceRadius = 20.f;
+	WandGlow->CastShadows = false;
+	WandGlow->VolumetricScatteringIntensity = 0.f;
+	WandGlow->SetVisibility(false);
+
 	// Placeholder body (engine shapes are 100 units across, centred on their origin).
 	Robe = MakeBodyPart(TEXT("Robe"));
 	Robe->SetRelativeLocation(FVector(0.f, 0.f, -20.f));
@@ -254,6 +266,18 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 	if (!bGlowThisFrame)
 	{
 		CastLight->SetIntensity(FMath::FInterpTo(CastLight->Intensity, 0.f, DeltaSeconds, 8.f));
+	}
+
+	// The wand glows as the light goes: nothing by day, full from deep dusk on.
+	if (const AWWGameMode* Mode = AWWGameMode::Get(this))
+	{
+		if (const AWWEnvironment* Env = Mode->GetEnvironment())
+		{
+			const float Dark = 1.f - FMath::SmoothStep(0.05f, 0.45f, Env->GetDaylight());
+			const float Glow = AWWEnvironment::Tuned(TEXT("WandGlow"), 5.f) * Dark;
+			WandGlow->SetIntensity(Glow);
+			WandGlow->SetVisibility(Glow > 0.01f);
+		}
 	}
 
 	KeepInsideWorld();

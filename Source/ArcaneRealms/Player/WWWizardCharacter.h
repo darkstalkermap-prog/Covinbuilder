@@ -90,6 +90,8 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWFootstepComponent> Footsteps;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWKnowledgeComponent> Knowledge;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> CastLight;
+	/** A soft glow from the wizard at night, so the ground and trunks close by stay readable under trees. */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> WandGlow;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWDresserComponent> Dresser;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWWardrobeComponent> Wardrobe;
 

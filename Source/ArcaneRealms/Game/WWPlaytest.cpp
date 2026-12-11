@@ -36,7 +36,8 @@
 
 namespace
 {
-	const double GSettle = 6.0;            // seconds for streaming, Lumen and exposure before a script starts
+	// Seconds for streaming, Lumen and exposure before a script starts (-WWPlaytestSettle=<s> to stand longer).
+	double GSettle = 6.0;
 	const double GFrameStep = 1.0 / 30.0;  // footage: at most one picture per 1/30 s of game time
 	float GMouseGain = 0.084f;              // degrees of turn per unit of mouse movement (learned as it goes)
 	FRotator GLastRotation = FRotator::ZeroRotator;
@@ -65,6 +66,8 @@ FString AWWPlaytest::RequestedSet()
 
 void AWWPlaytest::Begin(const FString& InFolder, const FString& InSet)
 {
+	FParse::Value(FCommandLine::Get(), TEXT("WWPlaytestSettle="), GSettle);
+	FParse::Value(FCommandLine::Get(), TEXT("WWCmds="), TimedCommands, false);
 	Folder = InFolder;
 	Set = InSet;
 	FString Frames;
@@ -316,6 +319,26 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	Clock += DeltaSeconds;
 	PhaseClock += DeltaSeconds;
 	PumpTaps();
+	// Debug: -WWCmds=2=ww.Tune~SkyNight~0.5;5=ShowFlag.Fog~0 runs (~ for a space) console commands at those playtest seconds.
+	if (!TimedCommands.IsEmpty() && Controller())
+	{
+		TArray<FString> Items;
+		TimedCommands.ParseIntoArray(Items, TEXT(";"));
+		for (const FString& Item : Items)
+		{
+			FString When, Command;
+			if (Item.Split(TEXT("="), &When, &Command))
+			{
+				const double At = FCString::Atod(*When);
+				if (Clock >= At && Clock - DeltaSeconds < At)
+				{
+					Command.ReplaceInline(TEXT("~"), TEXT(" "));   // no spaces on the command line
+					Controller()->ConsoleCommand(Command);
+					Note(FString::Printf(TEXT("command: %s"), *Command));
+				}
+			}
+		}
+	}
 	if (bDone)
 	{
 		// Leave a moment for the last picture and the log, then quit (the edit set quits through the game).
