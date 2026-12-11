@@ -21,7 +21,7 @@ static void TestCatalogue()
 		for (int32_t D = 0; D < GNumDisciplines; ++D) { bFound = bFound || std::strcmp(GDisciplines[D], GTopics[I].Discipline) == 0; }
 		CHECK(bFound);
 	}
-	CHECK(GNumDisciplines == 20);
+	CHECK(GNumDisciplines == 21);
 }
 
 static void TestValidationCatchesMistakes()

@@ -5,7 +5,10 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/HUD.h"
+#include "GameFramework/Character.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Game/WWGameMode.h"
 #include "Player/WWWizardCharacter.h"
 #include "HAL/FileManager.h"
@@ -20,6 +23,7 @@
 #include "World/WWTerrain.h"
 #include "Magic/WWSpellbookComponent.h"
 #include "Building/WWBuildPiece.h"
+#include "Textiles/WWWardrobeComponent.h"
 
 namespace
 {
@@ -140,6 +144,38 @@ void AWWCaptureDirector::BuildShots()
 		High(TEXT("p17_all_dawn"), {}, 7.f);
 	}
 
+	// -WWCaptureSet=tex: the clothier's shop, its stations and the wardrobe panels on the dressed wizard.
+	if (FParse::Value(FCommandLine::Get(), TEXT("WWCaptureSet="), PerfSet) && PerfSet == TEXT("tex"))
+	{
+		Shots.Reset();
+		// The shop stands at (-1350, 450) turned 60 degrees (WWGameMode::SummonClothier); views in its own frame.
+		const FVector2D C(-1350.f, 450.f);
+		const float Cs = FMath::Cos(FMath::DegreesToRadians(60.f)), Sn = FMath::Sin(FMath::DegreesToRadians(60.f));
+		auto L = [&](float X, float Y) { return C + FVector2D(X * Cs - Y * Sn, X * Sn + Y * Cs); };
+		Shots.Add({ TEXT("s00_start_pawn"), 10.f, FVector2D::ZeroVector, 0.f, FVector2D::ZeroVector, 0.f, true, 90.f });
+		Shots.Add({ TEXT("t01_shop_outside"), 10.f, L(-650, -1250), 230.f, L(0, 0), 300.f, false, 70.f });
+		Shots.Add({ TEXT("t02_shop_inside"), 10.f, L(330, -230), 175.f, L(-120, 150), 110.f, false, 80.f });
+		Shots.Add({ TEXT("t03_workroom"), 10.f, L(-120, -200), 175.f, L(320, 80), 90.f, false, 80.f });
+		auto PanelShot = [&](const TCHAR* Name, EWWPanel Panel, const TCHAR* Station, int32 Row = -1)
+		{
+			FShot Shot{ Name, 10.f, FVector2D::ZeroVector, 0.f, FVector2D::ZeroVector, 0.f, true, 90.f };
+			Shot.Panel = static_cast<int32>(Panel);
+			Shot.Station = Station ? FName(Station) : NAME_None;
+			Shot.PanelRow = Row;
+			Shot.bUI = true;
+			Shots.Add(Shot);
+		};
+		PanelShot(TEXT("t00_wardrobe_meadow"), EWWPanel::Wardrobe, nullptr, 3);
+		PanelShot(TEXT("t04_wardrobe"), EWWPanel::Wardrobe, TEXT("MerchantCounter"), 3);
+		PanelShot(TEXT("t05_mirror"), EWWPanel::Looks, TEXT("MerchantCounter"), 0);
+		PanelShot(TEXT("t06_shop_browse"), EWWPanel::Shop, TEXT("MerchantCounter"), 1);
+		PanelShot(TEXT("t07_shop_tryon"), EWWPanel::Shop, TEXT("MerchantCounter"), 5);
+		PanelShot(TEXT("t08_loom"), EWWPanel::Weave, TEXT("Loom"), 3);
+		PanelShot(TEXT("t09_dye"), EWWPanel::Dye, TEXT("DyeVat"), 2);
+		PanelShot(TEXT("t10_tailor"), EWWPanel::Sew, TEXT("SewingTable"), 1);
+		Shots.Add({ TEXT("t11_shop_evening"), 20.5f, L(-650, -1250), 230.f, L(0, 0), 300.f, false, 70.f });
+	}
+
 	// -WWCaptureSet=wind: the same views three times a few seconds apart (plants should have moved).
 	FString WindSet;
 	if (FParse::Value(FCommandLine::Get(), TEXT("WWCaptureSet="), WindSet) && WindSet == TEXT("wind"))
@@ -217,6 +253,10 @@ void AWWCaptureDirector::StartShot()
 	{
 		return;
 	}
+	if (AHUD* Hud = PC->GetHUD())
+	{
+		Hud->bShowHUD = Shot.bUI;
+	}
 	if (AWWEnvironment* WorldEnv = Mode->GetEnvironment())
 	{
 		WorldEnv->SetExposureOverride(Shot.EV);
@@ -225,7 +265,12 @@ void AWWCaptureDirector::StartShot()
 	if (Shot.bPawnView || !Camera)
 	{
 		PC->SetViewTarget(PC->GetPawn());
+		SetUpPanel(Shot);
 		return;
+	}
+	if (AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(PC->GetPawn()))
+	{
+		Wizard->GetWardrobe()->ClosePanel();
 	}
 	const AWWTerrain* Terrain = Mode->GetTerrain();
 	auto Ground = [Terrain](const FVector2D& P)
@@ -303,11 +348,83 @@ void AWWCaptureDirector::Tick(float DeltaSeconds)
 		}
 		FrameMs = GpuMs = GameMs = RenderMs = 0.0;
 		Frames = 0;
-		FScreenshotRequest::RequestScreenshot(File, false, false);
+		FScreenshotRequest::RequestScreenshot(File, Shots[Current].bUI, false);
 		UE_LOG(LogArcane, Log, TEXT("Capture: %s"), *File);
 		bTaken = true;
 		Timer = 0.f;
 	}
+}
+
+void AWWCaptureDirector::SetUpPanel(const FShot& Shot)
+{
+	AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (!Wizard)
+	{
+		return;
+	}
+	UWWWardrobeComponent* Wardrobe = Wizard->GetWardrobe();
+	Wardrobe->ClosePanel();
+	Wardrobe->ClosePanel();
+	if (Shot.Panel == 0)
+	{
+		return;
+	}
+	static bool bGiven = false;
+	if (!bGiven)
+	{
+		bGiven = true;
+		Wardrobe->GiveSampleMaterials();
+	}
+	AWWBuildPiece* Station = nullptr;
+	TArray<AActor*> Found;
+	UGameplayStatics::GetAllActorsOfClass(this, AWWBuildPiece::StaticClass(), Found);
+	for (AActor* Actor : Found)
+	{
+		AWWBuildPiece* Piece = Cast<AWWBuildPiece>(Actor);
+		if (Piece && !Piece->IsGhost() && Piece->GetDefId() == Shot.Station)
+		{
+			Station = Piece;
+			break;
+		}
+	}
+	if (Station)
+	{
+		// Stand beside it on the room's side (the dye vats stand outside: on the side toward the street).
+		const FVector2D C(-1350.f, 450.f);
+		const float Cs = FMath::Cos(FMath::DegreesToRadians(60.f)), Sn = FMath::Sin(FMath::DegreesToRadians(60.f));
+		auto L = [&](float X, float Y) { const FVector2D P = C + FVector2D(X * Cs - Y * Sn, X * Sn + Y * Cs); return FVector(P.X, P.Y, 0.f); };
+		const bool bOutside = Shot.Station == FName(TEXT("DyeVat"));
+		const FVector Toward = bOutside ? L(0.f, -800.f) : L(-60.f, -100.f);
+		const FVector From = Station->GetActorLocation();
+		FVector Dir = FVector(Toward.X - From.X, Toward.Y - From.Y, 0.f).GetSafeNormal();
+		FVector At = From + Dir * (Shot.Station == FName(TEXT("MerchantCounter")) ? 200.f : 150.f);
+		FRotator Face = (-Dir).Rotation();
+		const EWWPanel Want = static_cast<EWWPanel>(Shot.Panel);
+		if (Want == EWWPanel::Wardrobe || Want == EWWPanel::Looks || Want == EWWPanel::Shop)
+		{
+			// The studio camera stands in front of him: put him in the open middle of the shop, facing its length.
+			At = L(-230.f, 20.f);
+			Face = FRotator(0.f, 60.f, 0.f);
+		}
+		At.Z = From.Z + 100.f;
+		Wizard->SetActorLocation(At, false, nullptr, ETeleportType::TeleportPhysics);
+		Wizard->SetActorRotation(FRotator(0.f, Face.Yaw, 0.f));
+		if (AController* Controller = Wizard->GetController()) { Controller->SetControlRotation(FRotator(-10.f, Face.Yaw, 0.f)); }
+		UE_LOG(LogArcane, Log, TEXT("Capture: wizard at %s beside %s"), *At.ToCompactString(), *Shot.Station.ToString());
+	}
+	if (!Station)
+	{
+		// In the open meadow by the start.
+		const AWWGameMode* Mode = AWWGameMode::Get(this);
+		const float Z = Mode && Mode->GetTerrain() ? Mode->GetTerrain()->GetHeightAt(0.f, -350.f) : 0.f;
+		Wizard->SetActorLocation(FVector(0.f, -350.f, Z + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Wizard->SetActorRotation(FRotator(0.f, 90.f, 0.f));
+		if (AController* Controller = Wizard->GetController()) { Controller->SetControlRotation(FRotator(-10.f, 90.f, 0.f)); }
+	}
+	const EWWPanel Panel = static_cast<EWWPanel>(Shot.Panel);
+	const bool bStation = Panel != EWWPanel::Wardrobe && Panel != EWWPanel::Looks;
+	Wardrobe->OpenPanel(Panel, bStation ? Station : nullptr);
+	if (Shot.PanelRow >= 0) { Wardrobe->SetSelectedRow(Shot.PanelRow); }
 }
 
 float AWWCaptureDirector::SettleFor(const FShot& Shot) const

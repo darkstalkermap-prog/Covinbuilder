@@ -292,6 +292,168 @@ namespace
 			Out.Add(D);
 		}
 
+		// ---------------------------------------------------------------- Textiles
+		// Work stations of the clothier's craft. Each one opens its own panel when the wizard presses R at it.
+		const FLinearColor Wool(0.80f, 0.76f, 0.66f);
+		const FLinearColor Madder(0.55f, 0.08f, 0.06f);
+		const FLinearColor Woad(0.07f, 0.13f, 0.38f);
+		const FLinearColor Moss(0.12f, 0.24f, 0.10f);
+		{
+			// Wheel stands upright in the piece's YZ plane (prisms extrude along X).
+			FWWPieceDef D = Make(TEXT("SpinningWheel"), TEXT("Spinning Wheel"), TEXT("Textiles"), Oak, Timber, Wool);
+			D.Box(FVector(0.f, 0.f, 42.f), FVector(28.f, 110.f, 10.f));
+			D.Box(FVector(0.f, -45.f, 20.f), FVector(8.f, 8.f, 40.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 45.f, 20.f), FVector(8.f, 8.f, 40.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 20.f), FVector(8.f, 8.f, 40.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, -25.f, 75.f), FVector(6.f, 6.f, 60.f), WWBuildSlot::Secondary);
+			TArray<FVector2D> Rim;
+			for (int32 I = 0; I < 12; ++I)
+			{
+				const float A = I * PI / 6.f;
+				Rim.Add(FVector2D(38.f * FMath::Cos(A), 38.f * FMath::Sin(A)));
+			}
+			D.Prism(FVector(0.f, -25.f, 108.f), 6.f, Rim);
+			D.Box(FVector(0.f, -25.f, 108.f), FVector(8.f, 12.f, 12.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 32.f, 70.f), FVector(10.f, 10.f, 50.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 32.f, 98.f), FVector(16.f, 16.f, 14.f), WWBuildSlot::Accent);
+			D.Box(FVector(0.f, 32.f, 120.f), FVector(4.f, 4.f, 30.f), WWBuildSlot::Accent);
+			D.Roughness[WWBuildSlot::Accent] = 0.95f;
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("Loom"), TEXT("Floor Loom"), TEXT("Textiles"), Oak, Timber, Woad);
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					D.Box(FVector(70.f * Sx, 55.f * Sy, 80.f), FVector(10.f, 10.f, 160.f), WWBuildSlot::Secondary);
+				}
+				D.Box(FVector(70.f * Sx, 0.f, 155.f), FVector(10.f, 120.f, 10.f), WWBuildSlot::Secondary);
+				D.Box(FVector(70.f * Sx, 0.f, 20.f), FVector(10.f, 120.f, 10.f), WWBuildSlot::Secondary);
+			}
+			D.Box(FVector(0.f, -55.f, 90.f), FVector(150.f, 14.f, 14.f));
+			D.Box(FVector(0.f, 55.f, 120.f), FVector(150.f, 14.f, 14.f));
+			D.Box(FVector(0.f, 0.f, 105.f), FVector(128.f, 108.f, 1.5f), WWBuildSlot::Accent);
+			D.Box(FVector(0.f, -45.f, 92.f), FVector(128.f, 16.f, 10.f), WWBuildSlot::Accent);
+			D.Box(FVector(0.f, 10.f, 140.f), FVector(140.f, 6.f, 40.f));
+			D.Box(FVector(0.f, -95.f, 45.f), FVector(110.f, 35.f, 6.f));
+			D.Box(FVector(-45.f, -95.f, 21.f), FVector(8.f, 30.f, 42.f), WWBuildSlot::Secondary);
+			D.Box(FVector(45.f, -95.f, 21.f), FVector(8.f, 30.f, 42.f), WWBuildSlot::Secondary);
+			D.Roughness[WWBuildSlot::Accent] = 0.95f;
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("DyeVat"), TEXT("Dye Vats"), TEXT("Textiles"), Oak, Iron, Madder);
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				const float X = 55.f * Side;
+				D.Box(FVector(X, 0.f, 40.f), FVector(90.f, 90.f, 80.f));
+				D.Box(FVector(X, 0.f, 22.f), FVector(94.f, 94.f, 6.f), WWBuildSlot::Secondary);
+				D.Box(FVector(X, 0.f, 62.f), FVector(94.f, 94.f, 6.f), WWBuildSlot::Secondary);
+				D.Box(FVector(X, 0.f, 78.f), FVector(78.f, 78.f, 3.f), WWBuildSlot::Accent);
+			}
+			// A drying pole with skeins hung over it.
+			D.Box(FVector(0.f, 70.f, 90.f), FVector(6.f, 6.f, 180.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 70.f, 176.f), FVector(180.f, 5.f, 5.f), WWBuildSlot::Secondary);
+			for (int32 I = 0; I < 5; ++I)
+			{
+				D.Box(FVector(-70.f + 35.f * I, 70.f, 150.f), FVector(12.f, 8.f, 46.f), WWBuildSlot::Accent);
+			}
+			D.Roughness[WWBuildSlot::Accent] = 0.35f;
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("SewingTable"), TEXT("Tailor's Table"), TEXT("Textiles"), Oak, Timber, Moss);
+			D.Box(FVector(0.f, 0.f, 84.f), FVector(200.f, 100.f, 8.f));
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					D.Box(FVector(90.f * Sx, 42.f * Sy, 40.f), FVector(10.f, 10.f, 80.f), WWBuildSlot::Secondary);
+				}
+			}
+			D.Box(FVector(-20.f, 0.f, 89.f), FVector(120.f, 70.f, 2.f), WWBuildSlot::Accent);
+			D.Box(FVector(70.f, 20.f, 92.f), FVector(30.f, 18.f, 8.f), WWBuildSlot::Accent);
+			D.Box(FVector(70.f, -25.f, 90.f), FVector(4.f, 30.f, 2.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 25.f), FVector(180.f, 80.f, 4.f));
+			D.Roughness[WWBuildSlot::Accent] = 0.95f;
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("MerchantCounter"), TEXT("Clothier's Counter"), TEXT("Textiles"), Oak, Timber, Madder);
+			D.Box(FVector(0.f, 0.f, 50.f), FVector(240.f, 60.f, 100.f));
+			D.Box(FVector(0.f, 0.f, 103.f), FVector(250.f, 70.f, 6.f), WWBuildSlot::Secondary);
+			// Bolts of cloth on the counter.
+			D.Box(FVector(-80.f, 0.f, 114.f), FVector(70.f, 22.f, 16.f), WWBuildSlot::Accent);
+			D.Box(FVector(-75.f, 2.f, 130.f), FVector(70.f, 20.f, 14.f));
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("BoutiqueCounter"), TEXT("Your Boutique Counter"), TEXT("Textiles"), FLinearColor(0.30f, 0.08f, 0.22f), Timber, FLinearColor(0.85f, 0.65f, 0.25f));
+			D.Box(FVector(0.f, 0.f, 50.f), FVector(200.f, 60.f, 100.f));
+			D.Box(FVector(0.f, 0.f, 103.f), FVector(210.f, 70.f, 6.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, -31.f, 60.f), FVector(150.f, 2.f, 40.f), WWBuildSlot::Accent);
+			D.Roughness[WWBuildSlot::Accent] = 0.3f;
+			Out.Add(D);
+		}
+		{
+			// The dressed form itself is a figure that stands on this base.
+			FWWPieceDef D = Make(TEXT("Mannequin"), TEXT("Mannequin Stand"), TEXT("Textiles"), Oak, Timber, Iron);
+			D.Box(FVector(0.f, 0.f, 4.f), FVector(60.f, 60.f, 8.f));
+			D.Box(FVector(0.f, 0.f, 10.f), FVector(10.f, 10.f, 12.f), WWBuildSlot::Secondary);
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("ClothesRack"), TEXT("Clothes Rack"), TEXT("Textiles"), Timber, Iron, Woad);
+			D.Box(FVector(-90.f, 0.f, 3.f), FVector(10.f, 50.f, 6.f), WWBuildSlot::Secondary);
+			D.Box(FVector(90.f, 0.f, 3.f), FVector(10.f, 50.f, 6.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 165.f), FVector(190.f, 4.f, 4.f), WWBuildSlot::Secondary);
+			for (int32 I = 0; I < 6; ++I)
+			{
+				const float X = -70.f + 28.f * I;
+				D.Box(FVector(X, 0.f, 160.f), FVector(4.f, 40.f, 3.f), WWBuildSlot::Secondary);
+				D.Box(FVector(X, 0.f, 118.f - 6.f * (I % 3)), FVector(5.f, 38.f, 80.f + 12.f * (I % 3)), (I % 2) ? WWBuildSlot::Accent : WWBuildSlot::Primary);
+			}
+			D.Colors[WWBuildSlot::Primary] = FLinearColor(0.32f, 0.06f, 0.07f);
+			D.Roughness[WWBuildSlot::Accent] = 0.9f;
+			D.Box(FVector(-90.f, 0.f, 85.f), FVector(8.f, 8.f, 170.f), WWBuildSlot::Secondary);
+			D.Box(FVector(90.f, 0.f, 85.f), FVector(8.f, 8.f, 170.f), WWBuildSlot::Secondary);
+			Out.Add(D);
+		}
+		{
+			FWWPieceDef D = Make(TEXT("BoltShelf"), TEXT("Shelf of Cloth Bolts"), TEXT("Textiles"), Oak, Madder, Woad);
+			for (int32 Level = 0; Level < 4; ++Level)
+			{
+				D.Box(FVector(0.f, 0.f, 10.f + 55.f * Level), FVector(200.f, 45.f, 5.f));
+			}
+			D.Box(FVector(-98.f, 0.f, 95.f), FVector(5.f, 45.f, 190.f));
+			D.Box(FVector(98.f, 0.f, 95.f), FVector(5.f, 45.f, 190.f));
+			D.Box(FVector(0.f, 21.f, 95.f), FVector(200.f, 3.f, 190.f));
+			for (int32 Level = 0; Level < 3; ++Level)
+			{
+				for (int32 I = 0; I < 6; ++I)
+				{
+					D.Box(FVector(-80.f + 32.f * I, -4.f, 26.f + 55.f * Level), FVector(26.f, 36.f, 26.f), ((I + Level) % 2) ? WWBuildSlot::Accent : WWBuildSlot::Secondary);
+				}
+			}
+			D.Roughness[WWBuildSlot::Secondary] = 0.95f;
+			D.Roughness[WWBuildSlot::Accent] = 0.95f;
+			Out.Add(D);
+		}
+		{
+			// A hanging sign on a bracket: a needle and thread in gold on a plum board.
+			FWWPieceDef D = Make(TEXT("ShopSign"), TEXT("Hanging Shop Sign"), TEXT("Textiles"), Iron, FLinearColor(0.22f, 0.05f, 0.16f), FLinearColor(0.95f, 0.72f, 0.28f));
+			D.Box(FVector(0.f, -60.f, 10.f), FVector(8.f, 120.f, 8.f));
+			D.Box(FVector(0.f, -110.f, -2.f), FVector(4.f, 4.f, 24.f));
+			D.Box(FVector(0.f, -110.f, -45.f), FVector(6.f, 80.f, 60.f), WWBuildSlot::Secondary);
+			D.Box(FVector(-3.5f, -110.f, -45.f), FVector(1.f, 6.f, 44.f), WWBuildSlot::Accent);
+			D.Box(FVector(-3.5f, -110.f, -24.f), FVector(1.f, 14.f, 4.f), WWBuildSlot::Accent);
+			D.Box(FVector(3.5f, -110.f, -45.f), FVector(1.f, 6.f, 44.f), WWBuildSlot::Accent);
+			D.Emissive[WWBuildSlot::Accent] = 0.4f;
+			D.Roughness[WWBuildSlot::Accent] = 0.3f;
+			Out.Add(D);
+		}
+
 		return Out;
 	}
 
@@ -378,6 +540,63 @@ namespace
 		G.Add(TEXT("Lantern"), FVector(-190.f, -450.f, 0.f));
 		G.Add(TEXT("Lantern"), FVector(190.f, -450.f, 0.f));
 		Out.Add(G);
+
+		// The clothier's shop: a long half-timbered house (9 m x 6 m), its door on the -Y side under a hanging sign.
+		// Inside: the counter with the clothier behind it, shelves of cloth, racks, mannequins and the four work stations.
+		FWWStructureDef S;
+		S.Id = TEXT("Clothier");
+		S.DisplayName = TEXT("Clothier's Shop");
+		S.FootprintRadius = 720.f;
+		{
+			const float ShopFloor = 20.f;
+			const float ShopTop = ShopFloor + WallHeight;
+			const float EdgeY = 290.f, EdgeX = 440.f;
+			for (int32 Ix = -1; Ix <= 1; ++Ix)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					S.Add(TEXT("Foundation"), FVector(300.f * Ix, 150.f * Sy, 0.f));
+				}
+			}
+			S.Add(TEXT("WallWindow"), FVector(-300.f, -EdgeY, ShopFloor));
+			S.Add(TEXT("WallDoor"), FVector(0.f, -EdgeY, ShopFloor));
+			S.Add(TEXT("WallWindow"), FVector(300.f, -EdgeY, ShopFloor));
+			S.Add(TEXT("Wall"), FVector(-300.f, EdgeY, ShopFloor));
+			S.Add(TEXT("WallWindow"), FVector(0.f, EdgeY, ShopFloor));
+			S.Add(TEXT("Wall"), FVector(300.f, EdgeY, ShopFloor));
+			S.Add(TEXT("WallWindow"), FVector(EdgeX, -150.f, ShopFloor), 90.f);
+			S.Add(TEXT("Wall"), FVector(EdgeX, 150.f, ShopFloor), 90.f);
+			S.Add(TEXT("Wall"), FVector(-EdgeX, -150.f, ShopFloor), 90.f);
+			S.Add(TEXT("WallWindow"), FVector(-EdgeX, 150.f, ShopFloor), 90.f);
+			S.Add(TEXT("Gable"), FVector(EdgeX, 0.f, ShopTop));
+			S.Add(TEXT("Gable"), FVector(-EdgeX, 0.f, ShopTop));
+			for (int32 Ix = -1; Ix <= 1; ++Ix)
+			{
+				S.Add(TEXT("Roof"), FVector(305.f * Ix, 0.f, ShopTop), 0.f);
+				S.Add(TEXT("Roof"), FVector(305.f * Ix, 0.f, ShopTop), 180.f);
+			}
+			S.Add(TEXT("Chimney"), FVector(-490.f, 150.f, 0.f));
+
+			// Shop floor: counter across the back, the clothier behind it.
+			S.Add(TEXT("MerchantCounter"), FVector(0.f, 150.f, ShopFloor), 180.f);
+			S.Add(TEXT("BoltShelf"), FVector(0.f, 255.f, ShopFloor), 180.f);
+			S.Add(TEXT("ClothesRack"), FVector(-300.f, 200.f, ShopFloor), 0.f);
+			S.Add(TEXT("Mannequin"), FVector(-150.f, -150.f, ShopFloor), 200.f);
+			S.Add(TEXT("Mannequin"), FVector(150.f, -150.f, ShopFloor), 160.f);
+			S.Add(TEXT("Mannequin"), FVector(-360.f, -40.f, ShopFloor), 120.f);
+			// Workroom end: the four stations.
+			S.Add(TEXT("Loom"), FVector(300.f, 160.f, ShopFloor), 0.f);
+			S.Add(TEXT("SpinningWheel"), FVector(360.f, -40.f, ShopFloor), 90.f);
+			S.Add(TEXT("SewingTable"), FVector(220.f, -30.f, ShopFloor), 90.f);
+			S.Add(TEXT("DyeVat"), FVector(330.f, -430.f, 0.f), 0.f);
+
+			// Street front: sign over the door, lanterns, a rack outside.
+			S.Add(TEXT("ShopSign"), FVector(150.f, -EdgeY - 12.f, ShopFloor + 260.f), 0.f);
+			S.Add(TEXT("Lantern"), FVector(-160.f, -400.f, 0.f));
+			S.Add(TEXT("Lantern"), FVector(160.f, -400.f, 0.f));
+			S.Add(TEXT("ClothesRack"), FVector(-330.f, -420.f, 0.f), 0.f);
+		}
+		Out.Add(S);
 
 		return Out;
 	}

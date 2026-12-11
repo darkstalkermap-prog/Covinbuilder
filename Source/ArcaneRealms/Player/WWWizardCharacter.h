@@ -13,6 +13,8 @@ class UStaticMeshComponent;
 class UWWSpellbookComponent;
 class UWWFootstepComponent;
 class UWWKnowledgeComponent;
+class UWWDresserComponent;
+class UWWWardrobeComponent;
 
 /**
  * The player's wizard: walking, sprinting, flying, blink teleport, first/third
@@ -36,6 +38,8 @@ public:
 	UWWSpellbookComponent* GetSpellbook() const { return Spellbook; }
 	UWWFootstepComponent* GetFootsteps() const { return Footsteps; }
 	UWWKnowledgeComponent* GetKnowledge() const { return Knowledge; }
+	UWWWardrobeComponent* GetWardrobe() const { return Wardrobe; }
+	UWWDresserComponent* GetDresser() const { return Dresser; }
 
 	/** What the interact key would do to whatever is being looked at; empty if nothing. */
 	const FString& GetAimPrompt() const { return AimPrompt; }
@@ -75,6 +79,10 @@ private:
 	void HandleMysteries(APlayerController* PC, const FWWSpellContext& Context);
 	void StudySurroundings(const FWWSpellContext& Context);
 	UStaticMeshComponent* MakeBodyPart(const TCHAR* Name);
+	/** Turns the camera round to face the wizard while a wardrobe, mirror or design panel is open. */
+	void UpdateStudioView(APlayerController* PC, float DeltaSeconds);
+	/** R at a spinning wheel, loom, dye vat, tailor's table or shop counter. */
+	bool HandleStations(APlayerController* PC, const FWWSpellContext& Context);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
@@ -82,6 +90,8 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWFootstepComponent> Footsteps;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWKnowledgeComponent> Knowledge;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> CastLight;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWDresserComponent> Dresser;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UWWWardrobeComponent> Wardrobe;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Robe;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Head;
@@ -95,4 +105,9 @@ private:
 	/** True when an installed humanoid mesh replaced the stand-in body. */
 	bool bHasBody = false;
 	bool bGlowThisFrame = false;
+	/** True when the human body (customisable, dressed in garments) is worn. */
+	bool bHuman = false;
+	bool bStudio = false;
+	bool bStudioWasFirstPerson = false;
+	int32 StudioOpenCount = -1;
 };

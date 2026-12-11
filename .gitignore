@@ -16,3 +16,5 @@ Saved/
 
 # Third-party assets downloaded by Tools/fetch_assets.py
 SourceAssets/
+
+__pycache__/

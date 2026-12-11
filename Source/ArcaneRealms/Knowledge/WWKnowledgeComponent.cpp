@@ -315,6 +315,15 @@ void UWWKnowledgeComponent::Restore(const FWWGrimoireSave& In)
 	Experiments = In.Experiments;
 	Keepsakes = In.Keepsakes;
 	Mode = static_cast<EWWKnowledgeMode>(FMath::Min<uint8>(In.Mode, static_cast<uint8>(EWWKnowledgeMode::Count) - 1));
+	// What everyone knows from the start, including disciplines added since the save was made.
+	for (int32 I = 0; I < WWKnowledge::GNumTopics; ++I)
+	{
+		const FName Id(ANSI_TO_TCHAR(WWKnowledge::GTopics[I].Id));
+		if (WWKnowledge::GTopics[I].bStarting && !FindRecord(Id))
+		{
+			Records.AddDefaulted_GetRef().Id = Id;
+		}
+	}
 }
 
 void UWWKnowledgeComponent::Say(const FString& Text, float Duration) const

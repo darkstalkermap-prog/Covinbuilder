@@ -23,6 +23,9 @@
 #include "Building/WWBuildPiece.h"
 #include "Knowledge/WWKnowledgeComponent.h"
 #include "Puzzle/WWPuzzle.h"
+#include "Textiles/WWDresser.h"
+#include "ArcaneRealms.h"
+#include "Textiles/WWWardrobeComponent.h"
 #include "Puzzle/WWPuzzleManager.h"
 #include "Magic/WWSpellbookComponent.h"
 #include "Magic/WWSpells.h"
@@ -80,6 +83,8 @@ AWWWizardCharacter::AWWWizardCharacter()
 	Spellbook = CreateDefaultSubobject<UWWSpellbookComponent>(TEXT("Spellbook"));
 	Footsteps = CreateDefaultSubobject<UWWFootstepComponent>(TEXT("Footsteps"));
 	Knowledge = CreateDefaultSubobject<UWWKnowledgeComponent>(TEXT("Knowledge"));
+	Dresser = CreateDefaultSubobject<UWWDresserComponent>(TEXT("Dresser"));
+	Wardrobe = CreateDefaultSubobject<UWWWardrobeComponent>(TEXT("Wardrobe"));
 
 	CastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CastLight"));
 	CastLight->SetupAttachment(GetCapsuleComponent());
@@ -123,9 +128,10 @@ void AWWWizardCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// A real animated body replaces the stand-in shapes as soon as one is installed
-	// (the engine's Third Person content pack, or any mesh/anim blueprint at these paths).
-	USkeletalMesh* Body = Cast<USkeletalMesh>(WWAssets::LoadFirstExisting(USkeletalMesh::StaticClass(), {
+	// The human body (MakeHuman, customisable, dressed in sewn garments) when it is installed; otherwise
+	// any animated body (the engine's Third Person content pack, or a mesh/anim blueprint at these paths).
+	bHuman = Dresser->Init(GetMesh());
+	USkeletalMesh* Body = bHuman ? GetMesh()->GetSkeletalMeshAsset() : Cast<USkeletalMesh>(WWAssets::LoadFirstExisting(USkeletalMesh::StaticClass(), {
 		TEXT("/Game/ArcaneRealms/Characters/Wizard/SKM_Wizard.SKM_Wizard"),
 		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"),
 		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"),
@@ -147,6 +153,12 @@ void AWWWizardCharacter::BeginPlay()
 		}
 		Robe->SetVisibility(false);
 		Head->SetVisibility(false);
+		if (bHuman)
+		{
+			// Hats are sewn now; the conjured stand-in hat goes.
+			HatBrim->SetVisibility(false);
+			Hat->SetVisibility(false);
+		}
 		// The hat sits on the head; the staff is carried in the right hand when the skeleton has one.
 		HatBrim->SetRelativeLocation(FVector(0.f, 0.f, 82.f));
 		Hat->SetRelativeLocation(FVector(-4.f, 0.f, 110.f));
@@ -171,6 +183,9 @@ void AWWWizardCharacter::BeginPlay()
 	Staff->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.10f, 0.06f, 0.03f), 0.8f));
 	StaffOrb->SetStaticMesh(WWAssets::Sphere());
 	StaffOrb->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.4f, 0.7f, 1.f), 0.2f, 8.f));
+
+	Wardrobe->Setup(bHuman ? Dresser.Get() : nullptr, Knowledge);
+	Wardrobe->NewWardrobe();
 
 	if (Spellbook->GetSpells().Num() == 0)
 	{
@@ -199,21 +214,42 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
+	// A craft panel (wardrobe, mirror, station, shop) takes the keyboard; the wizard stands still meanwhile.
+	const bool bPanel = Wardrobe->IsPanelOpen();
 	HandleLook(PC);
-	HandleMovement(PC);
+	if (bPanel)
+	{
+		Wardrobe->HandleInput(PC);
+	}
+	else
+	{
+		HandleMovement(PC);
+	}
 	HandleSystemKeys(PC);
+	UpdateStudioView(PC, DeltaSeconds);
 
 	FWWSpellContext Context;
 	BuildSpellContext(PC, Context);
 
-	if (PC->WasInputKeyJustPressed(EKeys::X))
+	if (!bPanel && PC->WasInputKeyJustPressed(EKeys::X))
 	{
 		Blink(Context);
 	}
-	HandleMysteries(PC, Context);
+	if (bPanel)
+	{
+		AimPrompt.Reset();
+	}
+	else
+	{
+		HandleMysteries(PC, Context);
+		HandleStations(PC, Context);
+	}
 
 	bGlowThisFrame = false;
-	Spellbook->UpdateSelectedSpell(DeltaSeconds, Context);
+	if (!bPanel)
+	{
+		Spellbook->UpdateSelectedSpell(DeltaSeconds, Context);
+	}
 	if (!bGlowThisFrame)
 	{
 		CastLight->SetIntensity(FMath::FInterpTo(CastLight->Intensity, 0.f, DeltaSeconds, 8.f));
@@ -284,7 +320,10 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 		if (PC->WasInputKeyJustPressed(SpellKeys[I]))
 		{
 			// While a speaking stone is waiting, the number keys give the answer instead.
-			if (bRiddleOpen)
+			if (Wardrobe->IsPanelOpen())
+			{
+			}
+			else if (bRiddleOpen)
 			{
 				if (I < 4) { Mysteries->AnswerRiddle(I); }
 			}
@@ -293,6 +332,18 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 				Spellbook->SelectSpell(I);
 			}
 		}
+	}
+
+	// Wardrobe and mirror.
+	if (PC->WasInputKeyJustPressed(EKeys::I))
+	{
+		if (Wardrobe->GetPanel() == EWWPanel::Wardrobe) { Wardrobe->ClosePanel(); }
+		else if (!Wardrobe->IsPanelOpen()) { Wardrobe->OpenPanel(EWWPanel::Wardrobe); }
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::P))
+	{
+		if (Wardrobe->GetPanel() == EWWPanel::Looks) { Wardrobe->ClosePanel(); }
+		else if (!Wardrobe->IsPanelOpen()) { Wardrobe->OpenPanel(EWWPanel::Looks); }
 	}
 
 	// Grimoire and learning.
@@ -433,6 +484,75 @@ void AWWWizardCharacter::SetFirstPerson(bool bInFirstPerson)
 		Part->SetOwnerNoSee(bFirstPerson);
 	}
 	GetMesh()->SetOwnerNoSee(bFirstPerson);
+	if (bHuman)
+	{
+		Dresser->SetOwnerNoSee(bFirstPerson);
+	}
+}
+
+void AWWWizardCharacter::UpdateStudioView(APlayerController* PC, float DeltaSeconds)
+{
+	const bool bWant = bHuman && Wardrobe->WantsStudioView();
+	if (bWant && (!bStudio || StudioOpenCount != Wardrobe->GetOpenCount()))
+	{
+		// Turn the camera round to the wizard's front, a little above, close enough to see the cloth.
+		if (!bStudio)
+		{
+			bStudioWasFirstPerson = bFirstPerson;
+			if (bFirstPerson) { SetFirstPerson(false); }
+		}
+		bStudio = true;
+		StudioOpenCount = Wardrobe->GetOpenCount();
+		bUseControllerRotationYaw = false;
+		// Whole figure in view, standing to the right of the panel on the left of the screen.
+		CameraBoom->TargetArmLength = 330.f;
+		CameraBoom->SocketOffset = FVector(0.f, -95.f, 25.f);
+		Staff->SetVisibility(false);
+		StaffOrb->SetVisibility(false);
+		CameraBoom->bEnableCameraLag = false;
+		// Walls still stop the camera (a thin probe, so the arm slips past table legs and rails).
+		CameraBoom->bDoCollisionTest = true;
+		CameraBoom->ProbeSize = 4.f;
+		PC->SetControlRotation(FRotator(-6.f, GetActorRotation().Yaw + 180.f, 0.f));
+	}
+	else if (!bWant && bStudio)
+	{
+		bStudio = false;
+		CameraBoom->bDoCollisionTest = true;
+		CameraBoom->ProbeSize = 12.f;
+		Staff->SetVisibility(true);
+		StaffOrb->SetVisibility(true);
+		bUseControllerRotationYaw = true;
+		PC->SetControlRotation(FRotator(0.f, GetActorRotation().Yaw, 0.f));
+		SetFirstPerson(bStudioWasFirstPerson);
+	}
+	if (bStudio)
+	{
+		// Q / E walk the camera round, like turning a dress form.
+		const float Turn = (PC->IsInputKeyDown(EKeys::E) ? 1.f : 0.f) - (PC->IsInputKeyDown(EKeys::Q) ? 1.f : 0.f);
+		if (Turn != 0.f)
+		{
+			FRotator R = PC->GetControlRotation();
+			R.Yaw += Turn * 90.f * DeltaSeconds;
+			PC->SetControlRotation(R);
+		}
+	}
+}
+
+bool AWWWizardCharacter::HandleStations(APlayerController* PC, const FWWSpellContext& Context)
+{
+	const bool bClose = Context.bHasAim && FVector::Dist(GetActorLocation(), Context.Aim.ImpactPoint) < 450.f;
+	AWWBuildPiece* Piece = bClose ? Cast<AWWBuildPiece>(Context.Aim.GetActor()) : nullptr;
+	if (!Piece || Piece->IsGhost() || UWWWardrobeComponent::PanelFor(Piece->GetDefId()) == EWWPanel::None)
+	{
+		return false;
+	}
+	AimPrompt = UWWWardrobeComponent::PromptFor(Piece->GetDefId());
+	if (PC->WasInputKeyJustPressed(EKeys::R))
+	{
+		Wardrobe->OpenPanel(UWWWardrobeComponent::PanelFor(Piece->GetDefId()), Piece);
+	}
+	return true;
 }
 
 void AWWWizardCharacter::Blink(const FWWSpellContext& Context)

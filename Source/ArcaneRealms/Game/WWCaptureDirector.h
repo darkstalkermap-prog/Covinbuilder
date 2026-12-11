@@ -43,6 +43,10 @@ private:
 		FLinearColor Spell = FLinearColor::Transparent;   // alpha > 0: a spell glows at SpellAt during the shot
 		FVector2D SpellAt = FVector2D::ZeroVector;
 		TArray<int32> Steps;   // indices into PlaySteps, run before the picture (play-through set)
+		int32 Panel = 0;       // textiles set: a craft panel (EWWPanel) opened before the picture, drawn with the HUD
+		FName Station;         // ... at the nearest build piece of this kind (the wizard is put in front of it)
+		int32 PanelRow = -1;
+		bool bUI = false;
 	};
 
 	/** One scripted cast in the play-through: a spell held at a point for a while. */
@@ -64,6 +68,7 @@ private:
 	float SettleFor(const FShot& Shot) const;
 
 	void StartShot();
+	void SetUpPanel(const FShot& Shot);
 	void BuildShots();
 
 	TArray<FShot> Shots;

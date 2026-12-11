@@ -679,7 +679,7 @@ def run():
 # The game draws plants, rocks and build pieces through Nanite and instanced meshes. The
 # editor adds a material's usage flags for those on the fly, but a standalone game cannot,
 # and drew such meshes with the default material instead (trees without their leaves).
-_USAGE_FLAGS = ("used_with_nanite", "used_with_instanced_static_meshes")
+_USAGE_FLAGS = ("used_with_nanite", "used_with_instanced_static_meshes", "used_with_skeletal_mesh", "used_with_morph_targets")
 
 
 def _project_copy(material, copies):

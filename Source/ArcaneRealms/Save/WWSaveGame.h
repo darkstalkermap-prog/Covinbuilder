@@ -56,4 +56,19 @@ public:
 	UPROPERTY() float Mana = 100.f;
 	UPROPERTY() int32 SelectedSpell = 0;
 	UPROPERTY() uint8 Ruleset = 0;
+
+	// Textiles: the town clothier, the player's boutique and the wizard's wardrobe.
+	// bHasTextiles is false in saves made before the craft existed; the shop is then built on load.
+	UPROPERTY() bool bHasTextiles = false;
+	UPROPERTY() FString TextileShop;
+	UPROPERTY() FString TextileBoutique;
+	UPROPERTY() double TextileHours = 0.0;
+	UPROPERTY() TArray<FString> TextileCommissions;
+	UPROPERTY() TArray<double> TextileCommissionReady;
+	UPROPERTY() FString Inventory;
+	UPROPERTY() FString Look;
+	UPROPERTY() TArray<int32> Worn;
+	UPROPERTY() TArray<FString> Designs;
+	UPROPERTY() TArray<FString> Motifs;
+	UPROPERTY() TArray<FString> Recipes;
 };

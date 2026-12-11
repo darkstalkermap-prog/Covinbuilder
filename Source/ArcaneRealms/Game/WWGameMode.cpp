@@ -16,6 +16,8 @@
 #include "Player/WWWizardCharacter.h"
 #include "Puzzle/WWPuzzleManager.h"
 #include "Save/WWSaveGame.h"
+#include "Textiles/WWTextileWorld.h"
+#include "Textiles/WWWardrobeComponent.h"
 #include "UI/WWHUD.h"
 #include "World/WWEnvironment.h"
 #include "World/WWTerrain.h"
@@ -65,6 +67,7 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Audio->Initialize(this);
 	Puzzles = World->SpawnActor<AWWPuzzleManager>(AWWPuzzleManager::StaticClass(), FTransform::Identity, Params);
 	Puzzles->Initialize(Terrain, Vegetation);
+	Textiles = World->SpawnActor<AWWTextileWorld>(AWWTextileWorld::StaticClass(), FTransform::Identity, Params);
 
 	// Benchmark captures always start from the freshly generated world.
 	UWWSaveGame* Save = (bAutoLoadOnStart && AWWCaptureDirector::RequestedFolder().IsEmpty()) ? ReadSaveSlot() : nullptr;
@@ -151,6 +154,8 @@ void AWWGameMode::GenerateFreshWorld(int32 Seed)
 	{
 		SummonStructure(Structures[0], FVector(0.f, 1500.f, 0.f), 0.f);
 	}
+	Textiles->Reset(static_cast<uint32>(Seed));
+	SummonClothier();
 	Puzzles->GenerateInitial(Seed);
 	UE_LOG(LogArcane, Log, TEXT("Generated world from seed %d: %d plants."), Seed, Vegetation->GetPlantCount());
 }
@@ -174,6 +179,19 @@ void AWWGameMode::SummonStructure(const FWWStructureDef& Structure, const FVecto
 		Vegetation->RemovePlants(Base, Structure.FootprintRadius);
 	}
 	FWWBuildCatalog::SpawnStructure(GetWorld(), Structure, FTransform(FRotator(0.f, Yaw, 0.f), Base));
+}
+
+void AWWGameMode::SummonClothier()
+{
+	for (const FWWStructureDef& Structure : FWWBuildCatalog::Structures())
+	{
+		if (Structure.Id == FName(TEXT("Clothier")))
+		{
+			// West of the meadow, its door turned toward where the wizard first stands.
+			SummonStructure(Structure, FVector(-1350.f, 450.f, 0.f), 60.f);
+			return;
+		}
+	}
 }
 
 void AWWGameMode::DestroyAllPieces()
@@ -254,8 +272,10 @@ bool AWWGameMode::SaveWorld()
 			Save->Mana = Wizard->GetSpellbook()->GetMana();
 			Save->SelectedSpell = Wizard->GetSpellbook()->GetSelectedIndex();
 			Wizard->GetKnowledge()->Capture(Save->Grimoire);
+			Wizard->GetWardrobe()->Capture(Save);
 		}
 	}
+	Textiles->Capture(Save);
 
 	const bool bSaved = UGameplayStatics::SaveGameToSlot(Save, SaveSlotName(), GSaveUserIndex);
 	ShowMessage(bSaved
@@ -329,6 +349,12 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 		Puzzles->GenerateInitial(Save->Seed);
 	}
 	Puzzles->SetHintsEnabled(Save->bHintsEnabled);
+
+	if (!Textiles->Restore(Save))
+	{
+		// A world saved before the textile trade: the clothier opens a shop in it now.
+		SummonClothier();
+	}
 }
 
 void AWWGameMode::ApplySaveToPlayer(const UWWSaveGame* Save)
@@ -345,6 +371,7 @@ void AWWGameMode::ApplySaveToPlayer(const UWWSaveGame* Save)
 	Wizard->GetSpellbook()->SetMana(Save->Mana);
 	Wizard->GetSpellbook()->SelectSpell(Save->SelectedSpell);
 	Wizard->GetKnowledge()->Restore(Save->Grimoire);
+	Wizard->GetWardrobe()->Restore(Save);
 }
 
 // --------------------------------------------------------------------- Notices

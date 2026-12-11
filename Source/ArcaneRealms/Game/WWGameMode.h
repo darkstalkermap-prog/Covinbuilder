@@ -12,6 +12,7 @@ class AWWMist;
 class AWWEnvironment;
 class AWWAudioDirector;
 class AWWPuzzleManager;
+class AWWTextileWorld;
 class UWWSaveGame;
 struct FWWStructureDef;
 
@@ -38,6 +39,7 @@ public:
 	AWWEnvironment* GetEnvironment() const { return Environment; }
 	AWWAudioDirector* GetAudio() const { return Audio; }
 	AWWPuzzleManager* GetPuzzles() const { return Puzzles; }
+	AWWTextileWorld* GetTextiles() const { return Textiles; }
 
 	EWWRuleset GetRuleset() const { return Ruleset; }
 	void CycleRuleset();
@@ -67,6 +69,8 @@ private:
 	void ApplySaveToWorld(const UWWSaveGame* Save);
 	void ApplySaveToPlayer(const UWWSaveGame* Save);
 	void DestroyAllPieces();
+	/** Builds the clothier's shop at its place in the meadow. */
+	void SummonClothier();
 	FTransform GetDefaultStartTransform() const;
 	UWWSaveGame* ReadSaveSlot() const;
 
@@ -76,6 +80,7 @@ private:
 	UPROPERTY() TObjectPtr<AWWEnvironment> Environment;
 	UPROPERTY() TObjectPtr<AWWAudioDirector> Audio;
 	UPROPERTY() TObjectPtr<AWWPuzzleManager> Puzzles;
+	UPROPERTY() TObjectPtr<AWWTextileWorld> Textiles;
 
 	/** Save loaded during InitGame, waiting for the wizard to spawn. */
 	UPROPERTY() TObjectPtr<UWWSaveGame> PendingSave;

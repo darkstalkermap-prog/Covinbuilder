@@ -14,6 +14,7 @@
 #include "Puzzle/WWPuzzle.h"
 #include "Puzzle/WWPuzzleManager.h"
 #include "World/WWEnvironment.h"
+#include "Textiles/WWWardrobeComponent.h"
 
 namespace
 {
@@ -86,6 +87,7 @@ void AWWHUD::DrawHUD()
 		TEXT("H hint   Shift+H hints on / off"),
 		TEXT("T +1 hour   [ ] time speed   M game mode"),
 		TEXT("O sound mixer   F5 save   F6 load   F7 new world"),
+		TEXT("I wardrobe   P mirror   R at a loom, wheel, vat, table or counter"),
 	};
 	float ControlsY = 18.f;
 	for (const TCHAR* Line : Controls)
@@ -120,6 +122,12 @@ void AWWHUD::DrawHUD()
 	if (Wizard && Wizard->GetKnowledge()->IsGrimoireOpen())
 	{
 		DrawGrimoire(Wizard->GetKnowledge(), UI);
+	}
+	if (Wizard && Wizard->GetWardrobe() && Wizard->GetWardrobe()->IsPanelOpen())
+	{
+		// The craft panel takes the screen's left side; the spell bar stays hidden while it is open.
+		DrawCraftPanel(Wizard->GetWardrobe(), UI);
+		return;
 	}
 
 	// Spellbook, bottom centre.
@@ -290,4 +298,172 @@ void AWWHUD::DrawGrimoire(const UWWKnowledgeComponent* Knowledge, float UI)
 	const FString Footer = NumChapters > 1 ? TEXT("Left / Right turn to another chapter     [J] close") : TEXT("[J] close");
 	DrawLabel(Footer, Left + 16.f * UI, Top + PanelH - 44.f * UI, GHudDim, UI * 0.9f);
 	DrawLabel(FString::Printf(TEXT("Learning: %s   [K] change"), UWWKnowledgeComponent::ModeName(Knowledge->GetMode())), Left + 16.f * UI, Top + PanelH - 24.f * UI, GHudDim, UI * 0.9f);
+}
+
+// ------------------------------------------------------------------ craft panels
+
+struct FWWSwatchSpec
+{
+	FLinearColor Warp, Weft, Warp2, Weft2, Figure;
+	int32 Weave = 0;
+	bool bVariegated = false;
+	WWTextiles::FMotif Motif;
+	bool bMotif = false;
+};
+
+void AWWHUD::DrawWovenSwatch(const FWWSwatchSpec& Spec, float X, float Y, float Size)
+{
+	const int32 N = 32;
+	const float Cell = Size / N;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), X - 3.f, Y - 3.f, Size + 6.f, Size + 6.f);
+	{
+		// The gaps between threads show the cloth's own colour in shadow, not black.
+		const FLinearColor Mid = (Spec.Warp + Spec.Weft) * 0.5f * 0.55f;
+		DrawRect(FLinearColor(FMath::Pow(FMath::Clamp(Mid.R, 0.f, 1.f), 1.f / 2.2f), FMath::Pow(FMath::Clamp(Mid.G, 0.f, 1.f), 1.f / 2.2f), FMath::Pow(FMath::Clamp(Mid.B, 0.f, 1.f), 1.f / 2.2f), 1.f), X, Y, Size, Size);
+	}
+	for (int32 Row = 0; Row < N; ++Row)
+	{
+		for (int32 Col = 0; Col < N; ++Col)
+		{
+			// Which thread lies on top at this crossing.
+			bool bWarpUp;
+			switch (Spec.Weave)
+			{
+			case WWTextiles::Twill: case WWTextiles::Damask: bWarpUp = ((Col + Row) % 4) < 2; break;
+			case WWTextiles::Satin: bWarpUp = ((Col * 2 + Row) % 5) != 0; break;
+			case WWTextiles::Tapestry: bWarpUp = false; break;
+			default: bWarpUp = ((Col + Row) % 2) == 0; break;
+			}
+			FLinearColor C = bWarpUp ? Spec.Warp : Spec.Weft;
+			if (Spec.bVariegated)
+			{
+				// The second colour comes round in long stretches along each thread.
+				const int32 Along = bWarpUp ? Row : Col;
+				if (((Along + (bWarpUp ? Col : Row) * 3) / 6) % 2) { C = bWarpUp ? Spec.Warp2 : Spec.Weft2; }
+			}
+			if (Spec.bMotif && Spec.Motif.Get(Col % 16, Row % 16) && !bWarpUp)
+			{
+				C = Spec.Figure;
+			}
+			// A little shading across each thread so the interlacing reads.
+			const float Shade = bWarpUp ? 1.f : 0.86f;
+			FLinearColor Lit = C * Shade;
+			Lit.A = 1.f;
+			// Cloth colours are linear reflectance; the canvas wants display values.
+			const FLinearColor Shown(FMath::Pow(FMath::Clamp(Lit.R, 0.f, 1.f), 1.f / 2.2f), FMath::Pow(FMath::Clamp(Lit.G, 0.f, 1.f), 1.f / 2.2f), FMath::Pow(FMath::Clamp(Lit.B, 0.f, 1.f), 1.f / 2.2f), 1.f);
+			DrawRect(Shown, X + Col * Cell, Y + Row * Cell, Cell - (bWarpUp ? 0.6f : 0.f), Cell - (bWarpUp ? 0.f : 0.6f));
+		}
+	}
+}
+
+void AWWHUD::DrawCraftPanel(UWWWardrobeComponent* Wardrobe, float UI)
+{
+	TArray<FWWPanelRow> Rows;
+	FString Title, Help;
+	Wardrobe->BuildRows(Rows, Title, Help);
+	const float H = Canvas->ClipY;
+	const float Left = 24.f * UI, Top = 96.f * UI;
+	const float PanelW = 600.f * UI;
+	const float RowH = 19.f * UI;
+	const int32 Selected = Wardrobe->GetSelectedRow();
+	const int32 MaxRows = FMath::Max(4, static_cast<int32>((H - Top - 90.f * UI) / RowH) - 3);
+	// Scroll so the chosen line stays in view.
+	const int32 First = FMath::Clamp(Selected - MaxRows / 2, 0, FMath::Max(0, Rows.Num() - MaxRows));
+	const int32 Shown = FMath::Min(Rows.Num() - First, MaxRows);
+	const float PanelH = (Shown + 3.2f) * RowH;
+	DrawRect(FLinearColor(0.02f, 0.015f, 0.03f, 0.78f), Left, Top, PanelW, PanelH);
+	DrawRect(GHudGold * FLinearColor(1.f, 1.f, 1.f, 0.6f), Left, Top, PanelW, 2.f * UI);
+	DrawLabel(Title, Left + 12.f * UI, Top + 6.f * UI, GHudGold, UI * 1.1f);
+	float Y = Top + 1.6f * RowH;
+	const float ValueX = Left + 230.f * UI;
+	for (int32 I = First; I < First + Shown; ++I)
+	{
+		const FWWPanelRow& R = Rows[I];
+		const bool bSel = I == Selected;
+		if (bSel)
+		{
+			DrawRect(FLinearColor(1.f, 0.82f, 0.42f, 0.16f), Left + 4.f * UI, Y - 1.f * UI, PanelW - 8.f * UI, RowH);
+		}
+		const FLinearColor TextCol = R.bHeading ? GHudGold : (R.bDim ? GHudDim * 0.8f : (bSel ? GHudText : GHudText * 0.9f));
+		const float Indent = R.bHeading ? 0.f : 8.f * UI;
+		float X = Left + 12.f * UI + Indent;
+		if (R.bSwatch)
+		{
+			auto Display = [](const FLinearColor& C) { return FLinearColor(FMath::Pow(FMath::Clamp(C.R, 0.f, 1.f), 1.f / 2.2f), FMath::Pow(FMath::Clamp(C.G, 0.f, 1.f), 1.f / 2.2f), FMath::Pow(FMath::Clamp(C.B, 0.f, 1.f), 1.f / 2.2f), 1.f); };
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), X - 1.f, Y + 2.f * UI - 1.f, 14.f * UI + 2.f, 13.f * UI + 2.f);
+			DrawRect(Display(R.Swatch), X, Y + 2.f * UI, 10.f * UI, 13.f * UI);
+			DrawRect(Display(R.Swatch2), X + 10.f * UI, Y + 2.f * UI, 4.f * UI, 13.f * UI);
+			X += 20.f * UI;
+		}
+		DrawLabel((bSel && R.bSelectable ? TEXT("> ") : TEXT("")) + R.Label, X, Y, TextCol, UI * (R.bHeading ? 0.95f : 0.9f));
+		if (!R.Value.IsEmpty())
+		{
+			float TW = 0.f, TH = 0.f;
+			GetTextSize(R.Value, TW, TH, GEngine->GetSmallFont(), UI * 0.85f);
+			const float Room = Left + PanelW - 12.f * UI - ValueX;
+			FString Value = R.Value;
+			while (TW > Room && Value.Len() > 4)
+			{
+				Value = Value.LeftChop(5) + TEXT("..");
+				GetTextSize(Value, TW, TH, GEngine->GetSmallFont(), UI * 0.85f);
+			}
+			DrawLabel(Value, ValueX, Y + 1.f * UI, R.bDim ? GHudDim * 0.8f : (bSel ? GHudGold : GHudDim * 1.25f), UI * 0.85f);
+		}
+		Y += RowH;
+	}
+	if (First > 0) { DrawLabel(TEXT("^ more"), Left + PanelW - 70.f * UI, Top + 6.f * UI, GHudDim, UI * 0.8f); }
+	if (First + Shown < Rows.Num()) { DrawLabel(TEXT("v more"), Left + PanelW - 70.f * UI, Top + PanelH - RowH, GHudDim, UI * 0.8f); }
+	DrawLabel(Help, Left + 12.f * UI, Top + PanelH - RowH * 1.1f, GHudDim, UI * 0.8f);
+
+	// The motif editor: a 16 x 16 grid of stitches.
+	if (Wardrobe->GetPanel() == EWWPanel::Motif)
+	{
+		const WWTextiles::FMotif& M = Wardrobe->GetEditMotif();
+		const FIntPoint Cur = Wardrobe->GetMotifCursor();
+		const float Cell = 22.f * UI;
+		const float GX = Left + PanelW + 30.f * UI, GY = Top;
+		DrawRect(FLinearColor(0.10f, 0.08f, 0.06f, 0.92f), GX - 6.f * UI, GY - 6.f * UI, Cell * 16 + 12.f * UI, Cell * 16 + 12.f * UI);
+		for (int32 Yc = 0; Yc < 16; ++Yc)
+		{
+			for (int32 Xc = 0; Xc < 16; ++Xc)
+			{
+				const bool bOn = M.Get(Xc, Yc);
+				DrawRect(bOn ? FLinearColor(0.95f, 0.78f, 0.35f) : FLinearColor(0.20f, 0.17f, 0.14f), GX + Xc * Cell + 1.f, GY + Yc * Cell + 1.f, Cell - 2.f, Cell - 2.f);
+			}
+		}
+		DrawRect(FLinearColor(0.4f, 0.8f, 1.f, 0.55f), GX + Cur.X * Cell - 2.f, GY + Cur.Y * Cell - 2.f, Cell + 4.f, Cell + 4.f);
+		// Repeated small, as it would look stitched along a hem.
+		const float Small = 4.f * UI;
+		for (int32 Rep = 0; Rep < 6; ++Rep)
+		{
+			for (int32 Yc = 0; Yc < 16; ++Yc)
+			{
+				for (int32 Xc = 0; Xc < 16; ++Xc)
+				{
+					if (M.Get(Xc, Yc)) { DrawRect(GHudGold, GX + Rep * 16 * Small + Xc * Small, GY + Cell * 16 + 20.f * UI + Yc * Small, Small, Small); }
+				}
+			}
+		}
+		return;
+	}
+
+	// A swatch of the cloth for the loom, the vats and the tailor's table.
+	WWTextiles::FFabric Cloth;
+	if (Wardrobe->GetClothPreview(Cloth))
+	{
+		FWWSwatchSpec Spec;
+		Spec.Warp = UWWDresserComponent::ToLinear(Cloth.Warp.Colour);
+		Spec.Weft = UWWDresserComponent::ToLinear(Cloth.Weft.Colour);
+		Spec.Warp2 = UWWDresserComponent::ToLinear(Cloth.Warp.Colour2);
+		Spec.Weft2 = UWWDresserComponent::ToLinear(Cloth.Weft.Colour2);
+		Spec.Figure = UWWDresserComponent::ToLinear(Cloth.Figure);
+		Spec.Weave = Cloth.Weave;
+		Spec.bVariegated = ((Cloth.Warp.Effects | Cloth.Weft.Effects) & WWTextiles::Variegated) != 0;
+		Spec.bMotif = Cloth.Motif >= 0 && Wardrobe->GetMotif(Cloth.Motif, Spec.Motif);
+		const float Size = 190.f * UI;
+		const bool bStudio = Wardrobe->WantsStudioView();
+		const float SX = bStudio ? Canvas->ClipX - Size - 30.f * UI : Left + PanelW + 30.f * UI;
+		DrawWovenSwatch(Spec, SX, Top + 20.f * UI, Size);
+		DrawLabel(UWWWardrobeComponent::Describe(Cloth), SX, Top + 26.f * UI + Size, GHudDim, UI * 0.8f);
+	}
 }

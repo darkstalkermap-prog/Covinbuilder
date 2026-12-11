@@ -13,6 +13,11 @@ import ww_import_assets
 init_unreal.setup_materials()
 for line in ww_import_assets.run():
     unreal.log("ww_rebuild: " + line)
+try:
+    import ww_character   # the human body, hair and garments (MakeHuman, CC0), and their materials
+    ww_character.run()
+except Exception as error:
+    unreal.log_error("ww_rebuild: character import failed: {}".format(error))
 ww_import_assets.ensure_material_usages()
 ww_import_assets.ensure_plant_nanite()
 ww_import_assets.add_plant_wind()
