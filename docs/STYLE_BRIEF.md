@@ -51,6 +51,5 @@ a roundhouse with a conical roof), rowboats tied along the pier, a net drying on
 are heard (`Water.Falls.Loop`, the river recording) and send rings of ripples out from a soft boil of foam; the tree crowns
 are covered in small leaf blades.
 Still weak:
-1. The lake shows darker squares where the ground under it changes (seen from above near the stilt village).
-2. The waterfall sound reuses the river recording; a real waterfall recording would be better.
-3. Leaves are flat blades on a smooth core: fine at a distance, simple close up.
+1. The waterfall sound reuses the river recording; a real waterfall recording would be better.
+2. Leaves are flat blades on a smooth core: fine at a distance, simple close up.
