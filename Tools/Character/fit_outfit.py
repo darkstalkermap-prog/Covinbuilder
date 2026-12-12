@@ -60,6 +60,10 @@ ASH = json.loads(arg("--sliders", "{}")) or {
     "Older": 1.0, "Slim": 0.45, "Soft": 0.15, "LongLimbed": 0.25, "FaceAged": 1.0, "HeadSquare": 0.15, "HeadOval": 0.5,
     "NoseNarrow": 0.1, "NoseLong": 0.35, "NoseHump": 0.3, "ChinProminent": 0.15, "JawNarrow": 0.1, "CheekBones": 0.5,
     "CheeksHollow": 0.55, "EyesSmall": 0.1, "BrowsLow": 0.1, "LipsThin": 0.45, "EarsLarge": 0.15}
+# his own body (Tools/Character/build_ashroad_body.py, run this tool on ashroad_body.blend) has one more morph: the
+# portrait's face beyond the sliders
+if "AshroadFace" in me.shape_keys.key_blocks and "--no-ashroad-face" not in sys.argv:
+    ASH["AshroadFace"] = 1.0
 ASHD = np.zeros_like(CO)
 for k, wgt in ASH.items():
     ASHD += wgt * DALL[k]
@@ -341,9 +345,9 @@ _saved_argv = sys.argv
 sys.argv = [sys.argv[0], "--"]
 exec(compile(_ps, "build_poses.py", "exec"), _pg)
 sys.argv = _saved_argv
-# the sheet's hands hang loose, the fingers only a little bent (the general pose's curl made near fists of them, and
-# on his aged hand the skin folded over itself at the knuckles)
-_pg["CURL_SCALE"] = float(arg("--curl-scale", "0.5"))
+# the sheet's hands hang loose, the fingers gently bent and together (the general pose's full curl made near fists of
+# them; at half of it, on the game body whose old-age morph tore the knuckles, they read as a stiff claw)
+_pg["CURL_SCALE"] = float(arg("--curl-scale", "0.8"))
 _pg["sheet_pose"]()
 CLAV_FWD = math.radians(float(arg("--clav-fwd", "0")))
 CLAV_DROP = math.radians(float(arg("--clav-drop", "4")))
@@ -430,8 +434,8 @@ for sd in ("l", "r"):
         # the body's rest hand has its fingers spread: an old man's hanging hand has them together
         n_palm = _pg["palm_normal"](sd)
         mid_dir = Vector(posed_head("middle_02_" + sd) - posed_head("middle_01_" + sd)).normalized()
-        for f, deg in (("index", float(arg("--close-index", "7"))), ("ring", float(arg("--close-ring", "5"))),
-                       ("pinky", float(arg("--close-pinky", "11")))):
+        for f, deg in (("index", float(arg("--close-index", "14"))), ("ring", float(arg("--close-ring", "12"))),
+                       ("pinky", float(arg("--close-pinky", "22")))):
             if "%s_01_%s" % (f, sd) not in ARM.pose.bones:
                 continue
             tip = Vector(posed_head("%s_02_%s" % (f, sd)) - posed_head("%s_01_%s" % (f, sd))).normalized()
@@ -440,6 +444,39 @@ for sd in ("l", "r"):
         for f, ang3 in (("index", (2, 4, 2)), ("middle", (3, 5, 2)), ("ring", (4, 6, 3)), ("pinky", (5, 7, 3))):
             _pg["curl"](sd, f, ang3)
         _pg["curl"](sd, "thumb", (-4, -6, 0))
+        # a relaxed hanging thumb lies along the index finger's side, its tip beside the finger's middle joint (the
+        # body's rest hand held it off like a hand round a cup, and turned in it closed an "OK" ring with the index):
+        # the thumb is aimed at that place, nearly straight, its last joint bent a little towards the palm
+        def _tail(n):
+            bpy.context.view_layer.update()
+            return np.array(ARM.pose.bones[n].tail)
+        if arg("--thumb-aim", "1") != "0" and "thumb_03_" + sd in ARM.pose.bones:
+            rad = posed_head("index_01_" + sd) - posed_head("pinky_01_" + sd)
+            rad = rad / np.linalg.norm(rad)
+            pal = np.array(_pg["palm_normal"](sd))
+            pip = posed_head("index_02_" + sd)
+            dip = posed_head("index_03_" + sd)
+            reach_ = float(arg("--thumb-reach", "0.35"))       # 0 = beside the middle joint, 1 = beside the last joint
+            tgt = pip + (dip - pip) * reach_ + rad * float(arg("--thumb-side", "0.014")) + pal * float(arg("--thumb-palm", "0.006"))
+            g0 = float(np.linalg.norm(_tail("thumb_03_" + sd) - tgt))
+            aim("thumb_01_" + sd, "thumb_02_" + sd, tgt)
+            aim("thumb_02_" + sd, "thumb_03_" + sd, tgt)
+            cur = Vector(_tail("thumb_03_" + sd) - posed_head("thumb_03_" + sd)).normalized()
+            turn("thumb_03_" + sd, cur.rotation_difference(Vector(tgt - posed_head("thumb_03_" + sd)).normalized()))
+            for n_, deg in (("thumb_02_" + sd, float(arg("--thumb-bend2", "6"))), ("thumb_03_" + sd, float(arg("--thumb-bend3", "14")))):
+                d_ = _tail(n_) - posed_head(n_)
+                ax = Vector(np.cross(d_, pal)).normalized()
+                tip0 = _tail(n_)
+                best = None
+                for sg in (1.0, -1.0):
+                    keep_m = ARM.pose.bones[n_].matrix_basis.copy()
+                    turn(n_, Quaternion(ax, sg * math.radians(deg)))
+                    sc_ = float(np.dot(_tail(n_) - tip0, pal))
+                    ARM.pose.bones[n_].matrix_basis = keep_m
+                    if best is None or sc_ > best[0]:
+                        best = (sc_, sg)
+                turn(n_, Quaternion(ax, best[1] * math.radians(deg)))
+            print("FIT thumb %s aimed beside the index: tip to that place %.3f -> %.3f" % (sd, g0, float(np.linalg.norm(_tail("thumb_03_" + sd) - tgt))))
         print("FIT palm %s turned %.0f deg, now faces %s" % (sd, math.degrees(ang), tuple(round(c, 2) for c in _pg["palm_normal"](sd))))
 # his sliders move the skin but not the joints ("Older" lifts his hands 5 cm and his finger roots 8 cm off their bones),
 # so a curled finger turned about the young body's knuckle and tore off the hand (in Unreal as here). The pose is
@@ -565,8 +602,27 @@ debug_views("a_placed")
 
 if "--stop-after-pose" in sys.argv:
     FIT.hide_render = True
-    debug_views("p_hand_l", box=(0.16, 0.46, 0.74, 1.04), px=700, views=("front", "left", "back"))
-    debug_views("p_hand_r", box=(-0.46, -0.16, 0.74, 1.04), px=700, views=("front", "right", "back"))
+    debug_views("p_body", box=(-0.5, 0.5, 0.70, 1.30), px=700, views=("front", "left"))
+    # close views of each posed hand, framed on its own skin (the debug box is for whole-body views)
+    _sc_ = bpy.context.scene
+    bo = bpy.data.objects.get("dbg_body")
+    _cam = bpy.data.objects.get("dbg_cam")
+    _sc_.render.resolution_x = _sc_.render.resolution_y = 800
+    _cam.data.ortho_scale = float(arg("--hand-frame", "0.24"))
+    for sd in ("l", "r"):
+        _hm = SKIN & (HANDW > 0.3) & ((MA[:, 0] > 0) == (sd == "l"))
+        _c = POSED[_hm].mean(0)
+        for v, yaw in (("front", 0), ("out", 90 if sd == "l" else 270), ("back", 180), ("in", 270 if sd == "l" else 90), ("below", None)):
+            if yaw is None:
+                _cam.location = Vector((_c[0], _c[1], _c[2] - 5))
+                _cam.rotation_euler = (0, 0, 0)
+                _cam.rotation_euler = (math.radians(180), 0, 0)
+            else:
+                a = math.radians(yaw)
+                _cam.location = Vector((_c[0] + math.sin(a) * 5, _c[1] - math.cos(a) * 5, _c[2]))
+                _cam.rotation_euler = (math.radians(90), 0, a)
+            _sc_.render.filepath = os.path.join(DEBUG, "p_hand_%s_%s.png" % (sd, v))
+            bpy.ops.render.render(write_still=True)
     print("FIT stopped after the pose")
     raise SystemExit(0)
 
@@ -682,6 +738,19 @@ if "--cut-back-slab" in sys.argv:  # off: the crown under its bent-back tip look
     hat_ok &= ~_under_b
 STATS["hair_under_back_brim_faces"] = int(_under_b.sum())
 print("FIT hair under the back brim: %d faces" % int(_under_b.sum()))
+# at his sides the figure's hair hung from the drooping brim's edge as two upright flaps (dark shards under the brim
+# beside his face in Unreal, past the reach of the rules above): upright faces at the sides, below the brim's own
+# height there, with hat above them (--keep-side-flaps for the old)
+_flap = np.zeros(NF, bool)
+if "--keep-side-flaps" not in sys.argv:
+    for fi in np.nonzero(hat_ok & (dhead < float(arg("--flap-r", "0.32"))) & (np.abs(FN[:, 2]) < float(arg("--flap-upright", "0.55")))
+                         & (np.abs(np.sin(ANG)) > 0.5) & (FC[:, 2] < BRIM[abin] - float(arg("--flap-below", "0.01"))))[0]:
+        loc, nrm, hfi, dist = OUT_BVH.ray_cast(Vector(FC[fi] + np.array([0.0, 0.0, 0.004])), Vector((0.0, 0.0, 1.0)), 0.18)
+        if loc is not None and hfi != fi:
+            _flap[fi] = True
+    hat_ok &= ~_flap
+STATS["hair_flaps_at_sides"] = int(_flap.sum())
+print("FIT hair flaps under the brim at his sides: %d faces" % int(_flap.sum()))
 tip = int(np.argmax(FC[:, 2]))
 hat = flood([tip], hat_ok)
 LAB[hat] = OHAT
@@ -727,18 +796,25 @@ for sd, hd in HANDS.items():
     hv[hd["ids"]] = True
     fh = np.array([hv[f].mean() > 0.5 for f in FV])
     sgn = 1.0 if sd == "l" else -1.0
-    skinf = (FRED > float(arg("--skin-red", "0.385"))) & (FS > 0.12) & (sgn * FC[:, 0] > 0.5 * SHOULDER_X) & (FC[:, 2] < hd["wrist"][2] + 0.03)
-    LAB[flood(np.nonzero(fh)[0], skinf | fh) & (LAB < 0)] = CUT
-    # and the shaded rest of the figure's hand (dark fingers the skin colour missed): past the wrist, close round the
-    # hand's line; they hung round his own hand as dark shreds
     dn = hd["centre"] - hd["wrist"]
     dn = dn / max(np.linalg.norm(dn), 1e-9)
     t_ = (FC - hd["wrist"]) @ dn
     r_ = np.linalg.norm(FC - hd["wrist"] - t_[:, None] * dn, axis=1)
+    # nothing above the wrist is hand: the ochre patches on the lower sleeves are near skin colour, and the skin flood
+    # and the hand ball below ate the cuffs (ragged cuffs with shards round his wrists); --cuff-keep -1 for the old cut
+    _ck = float(arg("--cuff-keep", "0.005"))
+    above_wrist = (t_ < -_ck) if _ck >= 0 else np.zeros(NF, bool)
+    skinf = (FRED > float(arg("--skin-red", "0.385"))) & (FS > 0.12) & (sgn * FC[:, 0] > 0.5 * SHOULDER_X) & (FC[:, 2] < hd["wrist"][2] + 0.03) \
+        & ~above_wrist
+    LAB[flood(np.nonzero(fh & ~above_wrist)[0], skinf | (fh & ~above_wrist)) & (LAB < 0)] = CUT
+    STATS["cuff_kept_" + sd] = int((above_wrist & fh).sum())
+    # and the shaded rest of the figure's hand (dark fingers the skin colour missed): past the wrist, close round the
+    # hand's line; they hung round his own hand as dark shreds
     past = (t_ > float(arg("--past-wrist", "0.015"))) & (t_ < 0.21) & (r_ < float(arg("--hand-r", "0.05"))) & (LAB < 0)
     # skin-coloured scraps a little further out (the figure's fingers spread wider than his)
     past |= (t_ > -0.01) & (t_ < 0.22) & (r_ < 0.10) & (FRED > float(arg("--skin-red", "0.385")) - 0.005) & (LAB < 0)
     past |= (np.linalg.norm(FC - hd["centre"], axis=1) < float(arg("--hand-ball", "0.15"))) & (FRED > 0.375) & (FS > 0.08) & (LAB < 0)
+    past &= ~above_wrist
     # (--mend-hands: mended into the cloth round them instead of cut; the mended cloth took arm and leg weights at
     # once and stretched into spikes when posed)
     if "--mend-hands" in sys.argv:
@@ -754,7 +830,7 @@ for sd, hd in HANDS.items():
         _hk.balance()
         _gap = float(arg("--hand-gap", "0.045"))
         near_ = np.zeros(NF, bool)
-        for fi in np.nonzero((LAB < 0) & (np.linalg.norm(FC - hd["centre"], axis=1) < 0.22))[0]:
+        for fi in np.nonzero((LAB < 0) & ~above_wrist & (np.linalg.norm(FC - hd["centre"], axis=1) < 0.22))[0]:
             if _hk.find(Vector(FC[fi]))[2] < _gap:
                 near_[fi] = True
         LAB[near_] = CUT
@@ -849,6 +925,26 @@ DARKF = LAB == MANTLE                                      # the dark mantle (fo
 if "--split-cloth" not in sys.argv:
     LAB[(LAB == ROBE) | (LAB == OGEAR)] = MANTLE
 LAB[np.isin(LAB, (MANTLE, ROBE, OGEAR)) & (FC[:, 2] > CHIN + float(arg("--cloth-top", "0.03")))] = CUT
+# the figure's long hair hanging at its sides under the brim is dark, so it was taken for mantle: two upright flaps
+# from the brim down to the shoulders (dark shards beside his face under the hat in Unreal). Upright cloth beside the
+# head, above the mantle's top, with the hat right above it, is cut (--keep-hair-flaps for the old)
+if "--keep-hair-flaps" not in sys.argv:
+    _side = np.abs(FC[:, 0] - HEAD_AX[0])
+    _cand = np.nonzero(np.isin(LAB, (MANTLE, ROBE, OGEAR)) & (FC[:, 2] > CHIN - float(arg("--flap-low", "0.05")))
+                       & (_side > 0.08) & (_side < 0.32) & (np.abs(FN[:, 2]) < 0.65))[0]
+    _hf = np.zeros(NF, bool)
+    for fi in _cand:
+        loc, nrm, hfi, dist = OUT_BVH.ray_cast(Vector(FC[fi] + np.array([0.0, 0.0, 0.004])), Vector((0.0, 0.0, 1.0)), 0.20)
+        # through other flap faces up to the brim: the first hat face above, if any, within reach
+        hops = 0
+        while loc is not None and hfi is not None and LAB[hfi] != OHAT and hops < 6:
+            loc, nrm, hfi, d2 = OUT_BVH.ray_cast(Vector(np.array(loc) + np.array([0.0, 0.0, 0.003])), Vector((0.0, 0.0, 1.0)), 0.20)
+            hops += 1
+        if loc is not None and hfi is not None and LAB[hfi] == OHAT and float(loc[2]) - FC[fi, 2] < 0.20:
+            _hf[fi] = True
+    LAB[_hf] = CUT
+    STATS["hair_flaps_cut"] = int(_hf.sum())
+    print("FIT the figure's hair under the brim at its sides (taken for cloth): %d faces cut" % int(_hf.sum()))
 
 # scraps: a piece's islands smaller than this many faces (left round the cut hands, face and hair) are dropped
 SCRAP = int(arg("--scrap", "60"))
@@ -880,6 +976,73 @@ _small[np.nonzero(_ok)[0]] = _cnt_i[_inv] < SCRAP
 LAB[_small] = CUT
 STATS["scrap_faces"] = int(_small.sum())
 print("FIT scraps dropped: %d faces in %d islands" % (int(_small.sum()), int((_cnt_i < SCRAP).sum())))
+
+# round the cut hands the cloth's edge was a fringe of teeth and shreds still joined to it by a corner or a thin strip
+# (the figure's shaded fingers and the skirt they rested on; dark shards hanging beside his hands in Unreal): there,
+# faces with fewer than two kept neighbours go, over and over, then whatever the zone splits into that is small
+# (--hand-fringe 0 for the old edge)
+_fr_rounds = int(arg("--hand-fringe", "6"))
+if _fr_rounds > 0:
+    _zone = np.zeros(NF, bool)
+    for sd, hd in HANDS.items():
+        _zone |= (np.linalg.norm(FC - hd["centre"], axis=1) < float(arg("--fringe-r", "0.20"))) & \
+                 (FC[:, 2] < hd["wrist"][2] + float(arg("--fringe-up", "0.04")))
+    _kept = (LAB >= 0) & (LAB != CUT)
+    _gone = np.zeros(NF, bool)
+
+    def _teeth():
+        for _ in range(_fr_rounds):
+            _drop = np.array([_zone[f] and _kept[f] and sum(1 for n_ in FNB[f] if _kept[n_] and LAB[n_] == LAB[f]) < 2
+                              for f in range(NF)])
+            if not _drop.any():
+                break
+            _kept[_drop] = False
+            _gone[_drop] = True
+    _teeth()
+    # an opening: strips thinner than about 2k faces in the zone (shreds still joined by a strip) vanish when the
+    # kept cloth is eaten k rings in from its edge, and are not grown back when it grows k rings out again
+    _k = int(arg("--fringe-open", "2"))
+    _er = _kept.copy()
+    for _ in range(_k):
+        _er = _er & np.array([(not _zone[f]) or all(_er[n_] for n_ in FNB[f]) and len(FNB[f]) >= 3 for f in range(NF)])
+    _di = _er.copy()
+    for _ in range(_k):
+        _di = _di | (_kept & np.array([any(_di[n_] for n_ in FNB[f]) for f in range(NF)]))
+    _thin = _zone & _kept & ~_di
+    _kept[_thin] = False
+    _gone[_thin] = True
+    _teeth()
+    # pieces of the zone that hang on the rest by a thread: the zone's kept faces grouped among themselves, and any
+    # group under --fringe-min faces that touches the zone's border by fewer than 3 edges is a shred
+    _zk = np.nonzero(_zone & _kept)[0]
+    _grp = -np.ones(NF, int)
+    _ng = 0
+    for f0 in _zk:
+        if _grp[f0] >= 0:
+            continue
+        st = [f0]
+        _grp[f0] = _ng
+        while st:
+            f = st.pop()
+            for n_ in FNB[f]:
+                if _grp[n_] < 0 and _zone[n_] and _kept[n_] and LAB[n_] == LAB[f]:
+                    _grp[n_] = _ng
+                    st.append(n_)
+        _ng += 1
+    _fmin = int(arg("--fringe-min", "40"))
+    _shred = 0
+    for g in range(_ng):
+        mem = np.nonzero(_grp == g)[0]
+        if len(mem) >= _fmin:
+            continue
+        links = sum(1 for f in mem for n_ in FNB[f] if not _zone[n_] and _kept[n_] and LAB[n_] == LAB[f])
+        if links < 3:
+            _kept[mem] = False
+            _gone[mem] = True
+            _shred += 1
+    LAB[_gone] = CUT
+    STATS["hand_fringe_faces"] = int(_gone.sum())
+    print("FIT hand fringe: %d faces dropped (teeth and %d shreds) round the hands" % (int(_gone.sum()), _shred))
 
 # where the figure's own beard and hair lay on the cloth: kept as cloth (our beard and hair cover it), smoothed flat and
 # painted with the cloth round it
@@ -1214,7 +1377,64 @@ for sd in ("l", "r"):
         & (VPIECE != OHAT) & (VPIECE != OBOOTS) & ((P2[:, 0] > 0) == (sd == "l"))
 # one or two stray points do not make a sleeve
 in_arm = (even(in_arm.astype(float)[:, None], 3, keep=0.3, mask=USED)[:, 0] > 0.5) & USED
+STATS["sleeve_points_near"] = int(in_arm.sum())
+# The rule above kept only the cloth nearer the arm than the trunk: the sheet's wide sleeves hang beside his hips, so
+# most of each sleeve stayed on the trunk and in the walk the bare arm swung out through it. A sleeve is the LIGHT
+# cloth that hangs together round the arm: grown from the cloth close round the arm's line through light faces within
+# a wide tube, from the shoulder to just below the cuff (--old-sleeves: the rule above alone).
+SLEEVE_F = np.zeros(NF, bool)
+if "--old-sleeves" not in sys.argv:
+    _fc2 = np.array([P2[f].mean(0) for f in FV])
+    _usedf = np.array([all(USED[v] for v in f) for f in FV])
+    for sd in ("l", "r"):
+        sh, el, wr = posed_head("upperarm_" + sd), posed_head("lowerarm_" + sd), posed_head("hand_" + sd)
+        tip = wr + (wr - el) / max(np.linalg.norm(wr - el), 1e-6) * 0.06
+        _da = np.minimum(seg_dist(_fc2, sh, el)[0], seg_dist(_fc2, el, tip)[0])
+        _cand = _usedf & ~DARKF & (LAB != OHAT) & (LAB != OBOOTS) & (LAB != OGEAR) & ((_fc2[:, 0] > 0) == (sd == "l")) \
+            & (_da < float(arg("--sleeve-tube", "0.24"))) & (_fc2[:, 2] > wr[2] - float(arg("--sleeve-below", "0.10"))) \
+            & (_fc2[:, 2] < sh[2] + 0.06)
+        _seed = _cand & (_da < float(arg("--sleeve-seed", "0.07")))
+        _got = flood(list(np.nonzero(_seed)[0]), _cand)
+        SLEEVE_F |= _got
+        STATS["sleeve_faces_" + sd] = int(_got.sum())
+    for fi in np.nonzero(SLEEVE_F)[0]:
+        in_arm[FV[fi]] = True
+    in_arm &= USED
 STATS["sleeve_points"] = int(in_arm.sum())
+# how much of each point goes with the arm: all of a sleeve, fading over a few rings into the cloth round it (a hard
+# edge tore the mantle where the sleeve's inner side is fused to it)
+ARM_SHARE = in_arm.astype(float)
+if "--old-sleeves" not in sys.argv:
+    # The generated outfit is ONE shell round body and arms (cross-sections, 2026-12-12): below the elbow the sleeve is
+    # only the side of that shell where the arm is, and its paint is as dark as the mantle's. So every point of the
+    # shell close round the arm's line goes with the arm whatever its colour, all of it within --sleeve-near of the
+    # line, none beyond --sleeve-far (the cloth between arm and flank stretches; the arm no longer swings out bare).
+    _near, _far = float(arg("--sleeve-near", "0.08")), float(arg("--sleeve-far", "0.16"))
+    for sd in ("l", "r"):
+        sh, el, wr = posed_head("upperarm_" + sd), posed_head("lowerarm_" + sd), posed_head("hand_" + sd)
+        tip = wr + (wr - el) / max(np.linalg.norm(wr - el), 1e-6) * 0.06
+        _dv = np.minimum(seg_dist(P2, sh, el)[0], seg_dist(P2, el, tip)[0])
+        _sg = smooth(_far, _near, _dv) * smooth(wr[2] - 0.16, wr[2] - 0.08, P2[:, 2]) * smooth(sh[2] + 0.05, sh[2] - 0.03, P2[:, 2])
+        _sg[(VPIECE == OHAT) | (VPIECE == OBOOTS) | ((P2[:, 0] > 0) != (sd == "l")) | ~USED] = 0.0
+        ARM_SHARE = np.maximum(ARM_SHARE, _sg)
+    ARM_SHARE = np.maximum(even(ARM_SHARE[:, None], int(arg("--sleeve-fade", "4")), keep=0.5, mask=USED)[:, 0], ARM_SHARE)
+    ARM_SHARE[~USED] = 0.0
+    ARM_SHARE[ARM_SHARE < 0.05] = 0.0
+    in_arm |= ARM_SHARE >= 0.5
+    STATS["sleeve_points_share"] = int((ARM_SHARE >= 0.5).sum())
+if DEBUG:
+    _arms = {sd: np.array([posed_head(n + sd) for n in ("upperarm_", "lowerarm_", "hand_")]) for sd in ("l", "r")}
+    np.savez(os.path.join(DEBUG, "sleeves.npz"), fc=np.array([P2[f].mean(0) for f in FV]), dark=DARKF, sleeve=SLEEVE_F,
+             lab=LAB, fcol=FCOL, used=np.array([all(USED[v] for v in f) for f in FV]), arm_l=_arms["l"], arm_r=_arms["r"],
+             skin=POSED[SKIN], armw=ARMW[SKIN])
+    _sc = VCA * 0.5
+    _sc[:, 0] += 0.5 * ARM_SHARE
+    _sc[~USED, 2] += 0.5
+    debug_views("g_sleeves", cols=_sc, views=("front", "left", "back", "right"))
+    debug_views("g_sleeves_arms", cols=_sc, box=(-0.5, 0.5, 0.65, 1.55), px=900, views=("front", "left", "back", "right"))
+if "--stop-after-sleeves" in sys.argv:
+    print("FIT sleeves:", {k: v for k, v in STATS.items() if k.startswith("sleeve")})
+    raise SystemExit(0)
 ARM_SKIN = SKIN & (ARMW > 0.5)
 POSED_KD_ARM = kdtree.KDTree(int(ARM_SKIN.sum()))
 for i in np.nonzero(ARM_SKIN)[0]:
@@ -1225,15 +1445,19 @@ HANDB = {sd: [BI[n] for n in BI if n.endswith("_" + sd) and (n.startswith("hand"
 NEAR = np.zeros(NVF, int)
 WV = np.zeros((NVF, NB))
 for v in np.nonzero(USED)[0]:
-    tree = POSED_KD_ARM if in_arm[v] else POSED_KD_NOARM
+    s_ = ARM_SHARE[v]
+    tree = POSED_KD_ARM if s_ >= 0.5 else POSED_KD_NOARM
     co_, i, d = tree.find(Vector(P2[v]))
     NEAR[v] = i
-    w = W[i].copy()
-    if in_arm[v]:
+    if s_ > 0.0:
         sd = "l" if P2[v, 0] > 0 else "r"
-        hs = w[HANDB[sd]].sum()
-        w[HANDB[sd]] = 0.0
-        w[BI["lowerarm_" + sd]] += hs
+        wa = W[POSED_KD_ARM.find(Vector(P2[v]))[1]].copy()
+        hs = wa[HANDB[sd]].sum()
+        wa[HANDB[sd]] = 0.0
+        wa[BI["lowerarm_" + sd]] += hs
+        w = wa * s_ + W[POSED_KD_NOARM.find(Vector(P2[v]))[1]] * (1.0 - s_)
+    else:
+        w = W[i].copy()
     WV[v] = w
 # below the hips the robe and the mantle hang as skirts: a blend of pelvis and thighs, not trousers
 HIP_Z = float(J["pelvis"][2])
@@ -1390,6 +1614,40 @@ if hv.any():
     P3[hv] = C + hs * (P3[hv] - C) + np.array([0.0, hdy, hdz])
     STATS["hat_seat"] = {"scale": round(float(hs), 3), "dy": round(float(hdy), 3), "dz": round(float(hdz), 3), "misses": int(hb)}
     print("FIT hat seated: scale %.3f, back %.3f, up %.3f (%d of %d skull points still outside)" % (hs, hdy, hdz, hb, len(hq)))
+    # the seat is tested on a sample of the skull: the crown of his forehead still met the band's front (a peach spot of
+    # skin through the hat in Unreal). Every hat point closer to the skull than --hat-clear, seen from the head's middle,
+    # is moved out to it, the move spread over its neighbours (--hat-clear 0 for the old)
+    _clr = float(arg("--hat-clear", "0.007"))
+    if _clr > 0:
+        _hpolys = [p_ for p_ in SKIN_POLYS if all(HEADW[v] > 0.3 for v in p_)]
+        _HS = BVHTree.FromPolygons([Vector(c) for c in MA], _hpolys)
+        _hvi = np.nonzero(hv)[0]
+        _push = np.zeros(NVF)
+        for i in _hvi:
+            d_ = P3[i] - C
+            L_ = float(np.linalg.norm(d_))
+            if L_ < 1e-6:
+                continue
+            loc, nrm, fi_, dist = _HS.ray_cast(Vector(C), Vector(d_ / L_), L_ + 0.05)
+            if loc is not None and L_ < dist + _clr:
+                _push[i] = dist + _clr - L_
+        _nb = [[] for _ in range(NVF)]
+        for fi_ in np.nonzero(LAB == OHAT)[0]:
+            f_ = FV[fi_]
+            for a_ in f_:
+                _nb[a_].extend(b_ for b_ in f_ if b_ != a_)
+        for _ in range(4):
+            _np = _push.copy()
+            for i in _hvi:
+                if _nb[i]:
+                    _np[i] = max(_push[i], 0.7 * float(np.mean(_push[_nb[i]])))
+            _push = _np
+        _moved = _push > 1e-5
+        for i in np.nonzero(_moved)[0]:
+            d_ = P3[i] - C
+            P3[i] = P3[i] + _push[i] * d_ / max(float(np.linalg.norm(d_)), 1e-6)
+        STATS["hat_cleared_points"] = int(_moved.sum())
+        print("FIT hat cleared off the skull: %d points moved out, at most %.4f" % (int(_moved.sum()), float(_push.max())))
 PBASE[hv] = (P3[hv] - np.array([0.0, 0.0, HAT_DZ])) / HAT_S
 for k in BD:
     BD[k][hv] = 0.0
@@ -1586,7 +1844,7 @@ if arg("--albedo-out", "") and ALBEDO:
         HM = HM | np.roll(HM, 1, 0) | np.roll(HM, -1, 0) | np.roll(HM, 1, 1) | np.roll(HM, -1, 1)
     # the felt's light and dark: the sheet's photo light is painted in (bright ridges, black creases) and over Unreal's
     # own light the hat read as crumpled foil; its luminance is drawn towards the front level (power --hat-contrast)
-    _k = float(arg("--hat-contrast", "0.6"))
+    _k = float(arg("--hat-contrast", "0.4"))
     if _k != 1.0:
         _Lh = (_lin @ np.array([0.2126, 0.7152, 0.0722])) * G
         _c = np.power(np.maximum(_Lh, 1e-4) / max(_front, 1e-4), _k - 1.0)
@@ -1636,6 +1894,18 @@ if arg("--albedo-out", "") and ALBEDO:
             sub = G[y0:y1 + 1, x0:x1 + 1]
             sub[inside] = np.maximum(sub[inside], _GI[y0:y1 + 1, x0:x1 + 1][inside])
     _new = np.clip(_lin * G[:, :, None], 0, 1)
+    # skin-coloured texels on the hat (the figure's forehead painted onto the band's front: a peach spot over his brow
+    # in Unreal) take the felt's own colour
+    if "--keep-hat-skin" not in sys.argv:
+        _sr = np.where(_new <= 0.0031308, _new * 12.92, 1.055 * _new ** (1 / 2.4) - 0.055)
+        _mx, _mn = _sr.max(2), _sr.min(2)
+        _skinish = HM & (_sr[..., 0] - _sr[..., 2] > 0.10) & ((_mx - _mn) / np.maximum(_mx, 1e-6) > 0.28) & (_mx > float(arg("--hat-skin-min", "0.5"))) & \
+            (_sr[..., 0] >= _sr[..., 1])
+        if _skinish.any():
+            _felt = np.median(_new[HM & ~_skinish], axis=0)
+            _new[_skinish] = _felt
+        STATS["hat_skin_texels"] = int(_skinish.sum())
+        print("FIT hat: %d skin-coloured texels repainted as felt" % int(_skinish.sum()))
     _new = np.where(_new <= 0.0031308, _new * 12.92, 1.055 * _new ** (1 / 2.4) - 0.055)
     _out = np.concatenate([_new, APX[:, :, 3:4]], 2).astype(np.float32)
     _oi = bpy.data.images.new("albedo_levelled", _w, _h, alpha=True)
@@ -1683,6 +1953,32 @@ for code, pname in PIECE.items():
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in keep], context="FACES")
     loose = [v for v in bm.verts if not v.link_faces]
     bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    # small holes in the hat (faces of the figure's forehead or hair cut out of its band: his forehead showed through as
+    # a peach spot): filled, each new face wound like its neighbours and given its corners' UVs (--keep-hat-holes)
+    if pname == "OHat" and "--keep-hat-holes" not in sys.argv:
+        _res = bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=int(arg("--hat-hole-sides", "16")))
+        _nf = set(_res["faces"])
+        _uvl = bm.loops.layers.uv.active
+        for f_ in _nf:
+            _flip = False
+            for l_ in f_.loops:
+                for l2 in l_.edge.link_loops:
+                    if l2.face is not f_ and l2.face not in _nf:
+                        _flip = l2.vert is l_.vert          # the same direction along a shared edge: wound the wrong way
+                        break
+                else:
+                    continue
+                break
+            if _flip:
+                bmesh.ops.reverse_faces(bm, faces=[f_])
+            if _uvl is not None:
+                for l_ in f_.loops:
+                    for l2 in l_.vert.link_loops:
+                        if l2.face not in _nf:
+                            l_[_uvl].uv = l2[_uvl].uv
+                            break
+        STATS["hat_holes_filled"] = len(_nf)
+        print("FIT hat: %d small holes filled" % len(_nf))
     bm.to_mesh(me2)
     bm.free()
     for a in [a.name for a in me2.color_attributes]:

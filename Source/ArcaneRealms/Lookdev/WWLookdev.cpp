@@ -277,27 +277,75 @@ void AWWLookdevFigure::DressAshroad()
 
 	// Strand hair and beard when the grooms are installed (-WWNoGroom: the cards instead); the braid, bead and tassel stay meshes.
 	const bool bGroom = !FParse::Param(FCommandLine::Get(), TEXT("WWNoGroom"));
-	UGroomComponent* HairStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Hair"), FLinearColor(0.25f, 0.23f, 0.21f), TEXT("long wavy grey hair")) : nullptr;
-	UGroomComponent* BeardStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Beard"), FLinearColor(0.46f, 0.40f, 0.355f), TEXT("full silver beard")) : nullptr;
+	// Colours measured off the portrait against the v4b render (sRGB medians: hair beside the face 0.32 / 0.27 / 0.24 there,
+	// 0.43 / 0.41 / 0.38 here; beard 0.63 / 0.57 / 0.52 there, 0.71 / 0.67 / 0.62 here): darker, browner grey.
+	// -WWGroomOld for the old colours.
+	const bool bOldGroom = FParse::Param(FCommandLine::Get(), TEXT("WWGroomOld"));
+	const FLinearColor HairTone = bOldGroom ? FLinearColor(0.25f, 0.23f, 0.21f) : FLinearColor(0.15f, 0.12f, 0.10f);
+	const FLinearColor BeardTone = bOldGroom ? FLinearColor(0.46f, 0.40f, 0.355f) : FLinearColor(0.36f, 0.29f, 0.245f);
+	UGroomComponent* HairStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Hair"), HairTone, TEXT("long wavy grey hair")) : nullptr;
+	UGroomComponent* BeardStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Beard"), BeardTone, TEXT("full grey beard")) : nullptr;
 	USkeletalMeshComponent* OwnHair = HairStrands ? nullptr : WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Hair"), TEXT("long wavy grey hair"));
 	USkeletalMeshComponent* OwnBeard = BeardStrands ? WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Braid"), TEXT("one braid, a wooden bead and the loose ends"))
 		: WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Beard"), TEXT("silver beard with one braid and a wooden bead"));
 	if (OwnHair || HairStrands) { L.Hair = -1; }
 	if (OwnBeard || BeardStrands) { L.Beard = -1; }
+	// His own copy of the human body (Tools/Character/build_ashroad_body.py): the game body's morphs with the hands mended
+	// (its old-age morph tore the skin at the knuckles) and one more morph, AshroadFace, the portrait's face beyond the
+	// sliders; no card brows (his are strands in the beard groom). -WWGameBody: the game's body instead.
+	const bool bOwnBody = !FParse::Param(FCommandLine::Get(), TEXT("WWGameBody"))
+		&& Dresser->UseBody(LoadQuiet<USkeletalMesh>(FString::Printf(TEXT("%s/Ashroad/SKM_Ashroad_Body"), GWizardsDir)));
 	Dresser->ApplyLook(L);
-	// His skin: paler and less ruddy than the stock old skin (the sheet's weathered, pale, slightly pink face).
+	if (bOwnBody)
+	{
+		Body->SetMorphTarget(TEXT("AshroadFace"), 1.f);
+	}
+	// His skin: with his own body, his own skin picture (Tools/Character/face_paint.py: the face painted from the portrait,
+	// wrinkles, spots and ruddiness; the rest of the stock skin re-toned to it) and eyes (Tools/Character/eye_tint.py: pale
+	// grey-blue, duller whites). Else the stock old skin tinted paler and less ruddy.
+	UTexture* OwnSkin = bOwnBody ? LoadQuiet<UTexture>(FString::Printf(TEXT("%s/Ashroad/T_Ashroad_Skin_D"), GWizardsDir)) : nullptr;
+	UTexture* OwnEyes = bOwnBody ? LoadQuiet<UTexture>(FString::Printf(TEXT("%s/Ashroad/T_Ashroad_Eye_D"), GWizardsDir)) : nullptr;
+	UTexture* OwnRelief = OwnSkin ? LoadQuiet<UTexture>(FString::Printf(TEXT("%s/Ashroad/T_Ashroad_Skin_N"), GWizardsDir)) : nullptr;
 	for (int32 I = 0; I < Body->GetNumMaterials(); ++I)
 	{
 		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Body->GetMaterial(I));
 		if (MID && MID->GetMaterial() && MID->GetMaterial()->GetName().Contains(TEXT("Skin")))
 		{
-			// weathered and a little ruddy (measured off the portrait: linear G/R 0.48, B/R 0.35, the face 0.36 of the
-			// beard's brightness; at 0.80 / 0.88 / 1.10 it read orange, twice as bright against the beard)
-			MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(0.42f, 0.56f, 0.84f));
+			if (OwnSkin)
+			{
+				// the tone is in the picture
+				MID->SetTextureParameterValue(TEXT("SkinTexture"), OwnSkin);
+				if (OwnRelief) { MID->SetTextureParameterValue(TEXT("SkinNormal"), OwnRelief); }
+				float G = 1.f;
+				FParse::Value(FCommandLine::Get(), TEXT("WWSkinGain="), G);
+				MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(G, G, G));
+			}
+			else
+			{
+				// weathered and a little ruddy (measured off the portrait: linear G/R 0.48, B/R 0.35, the face 0.36 of the
+				// beard's brightness; at 0.80 / 0.88 / 1.10 it read orange, twice as bright against the beard)
+				MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(0.42f, 0.56f, 0.84f));
+			}
 			MID->SetVectorParameterValue(TEXT("SubsurfaceTint"), FLinearColor(0.62f, 0.40f, 0.36f));
 		}
+		else if (OwnEyes && MID && MID->GetMaterial() && MID->GetMaterial()->GetName().Contains(TEXT("Eye")))
+		{
+			MID->SetTextureParameterValue(TEXT("EyeTexture"), OwnEyes);
+		}
+		else if (bOwnBody && Body->GetMaterialSlotNames().IsValidIndex(I) && Body->GetMaterialSlotNames()[I].ToString().Contains(TEXT("Lash")))
+		{
+			// an old man's lashes are pale and sparse: the stock near-black lashes read as mascara round his pale eyes
+			UMaterialInstanceDynamic* LM = Body->CreateDynamicMaterialInstance(I);
+			if (LM) { LM->SetVectorParameterValue(TEXT("HairColor"), FLinearColor(0.16f, 0.14f, 0.12f)); }
+		}
 	}
+	if (OwnSkin) { Parts.Add(TEXT("added: his skin picture, the face painted from his portrait (wrinkles, spots, ruddy tone), the rest re-toned to match")); }
+	if (OwnEyes) { Parts.Add(TEXT("added: his eyes, pale grey-blue with duller whites (from the game's grey eyes)")); }
 	Parts.Insert(TEXT("reused: human body (old caucasian male skin, grey eyes; sliders age, lean, long face, hollow cheeks, hooked nose, thin lips, weathered)"), 0);
+	if (bOwnBody)
+	{
+		Parts.Insert(TEXT("added: his own copy of the body (hands mended at the knuckles; face morph toward the portrait: heavy brow ridge, open eyes under heavy lids, shorter nose, hollow temples)"), 1);
+	}
 	if (!OwnHair) { Parts.Add(TEXT("reused: hair Long, grey")); }
 	if (!OwnBeard) { Parts.Add(TEXT("reused: beard Full, white")); }
 
@@ -329,8 +377,16 @@ void AWWLookdevFigure::DressAshroad()
 		if (USkeletalMeshComponent* Hat = WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_OHat"), TEXT("crooked charcoal felt hat with braided cord; from the sheet")))
 		{
 			const float Top = 178.f;
-			Hat->SetRelativeScale3D(FVector(Dresser->GetHeadScale()));
-			Hat->SetRelativeLocation(FVector(0.f, 0.f, (Top - Dresser->GetHeadDrop()) - Top * Dresser->GetHeadScale()));
+			// The portrait and the sheet wear it low, the brim just over the brows (fitted where the generated figure wore
+			// it, about twice as much forehead showed): lowered by Drop cm and grown by Grow about its band (-WWHatDrop=,
+			// -WWHatGrow= to try others), so it sits round the wider brow instead of cutting into it.
+			float Drop = 0.f, Grow = 1.f;
+			FParse::Value(FCommandLine::Get(), TEXT("WWHatDrop="), Drop);
+			FParse::Value(FCommandLine::Get(), TEXT("WWHatGrow="), Grow);
+			const float Band = 168.f;
+			const float S = Dresser->GetHeadScale() * Grow;
+			Hat->SetRelativeScale3D(FVector(S));
+			Hat->SetRelativeLocation(FVector(0.f, 0.f, (Top - Dresser->GetHeadDrop()) - Top * Dresser->GetHeadScale() + Band * (1.f - Grow) - Drop));
 		}
 		// Trying the painted pieces' look without importing again: -WWOutfitBright=, -WWOutfitSat=, -WWOutfitTint=r,g,b,
 		// -WWOutfitFuzz= set those parameters on each worn sheet piece.

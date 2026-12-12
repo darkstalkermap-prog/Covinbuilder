@@ -213,6 +213,25 @@ bool UWWDresserComponent::Init(USkeletalMeshComponent* InBody, bool bDressForm)
 	}
 	bHuman = true;
 	Body->SetSkeletalMeshAsset(Human);
+	BindMaterials();
+	return true;
+}
+
+bool UWWDresserComponent::UseBody(USkeletalMesh* Mesh)
+{
+	if (!bHuman || !Body || !Mesh)
+	{
+		return false;
+	}
+	Body->SetSkeletalMeshAsset(Mesh);
+	Body->EmptyOverrideMaterials();
+	BindMaterials();
+	return true;
+}
+
+void UWWDresserComponent::BindMaterials()
+{
+	const bool bDressForm = bDressFormBody;
 	SkinMaterials.Reset();
 	EyeMaterials.Reset();
 	BrowMaterials.Reset();
@@ -239,7 +258,6 @@ bool UWWDresserComponent::Init(USkeletalMeshComponent* InBody, bool bDressForm)
 			BrowMaterials.Add(Body->CreateDynamicMaterialInstance(I));
 		}
 	}
-	return true;
 }
 
 void UWWDresserComponent::ApplyLook(const FWWLook& Look)

@@ -289,6 +289,31 @@ def import_wizard(wizard, slots, parents, replace=False):
     return made > 0
 
 
+def import_body(wizard, replace=False):
+    """The wizard's own copy of the human body (Tools/Character/build_ashroad_body.py), SKM_<W>_Body: the human's
+    material instances by slot name (skin, eyes, lashes; it has no card brows)."""
+    fbx = os.path.join(wc._source("Character", "Wizards", wizard), "SKM_{}_Body.fbx".format(wizard))
+    if not os.path.exists(fbx):
+        return False
+    mesh = wc._import_skeletal(fbx, "{}/{}".format(ROOT, wizard), replace)
+    if not mesh:
+        return False
+    mis = {slot: _eal.load_asset("{}/{}".format(wc.MATS, name)) for slot, name in
+           (("M_Skin", "MI_WW_Skin"), ("M_Eyes", "MI_WW_Eye"), ("M_Brows", "MI_WW_Brows"), ("M_Lashes", "MI_WW_Lashes"))}
+    wc._assign(mesh, mis)
+    # his own skin and eye pictures (Tools/Character/face_paint.py, eye_tint.py): the lookdev puts them on the body
+    tdir = wc._source("Character", "Wizards", wizard, "Textures")
+    for stem in ("T_{}_Skin_D".format(wizard), "T_{}_Eye_D".format(wizard)):
+        png = os.path.join(tdir, stem + ".png")
+        if os.path.exists(png):
+            wc._import_texture(png, "{}/{}".format(ROOT, wizard), srgb=True, replace=replace)
+    npng = os.path.join(tdir, "T_{}_Skin_N.png".format(wizard))
+    if os.path.exists(npng):
+        wc._import_texture(npng, "{}/{}".format(ROOT, wizard), normal=True, replace=replace)
+    _note("{}: own body".format(wizard))
+    return True
+
+
 def build_hair_strands_material(replace=False):
     """M_WW_HairStrands: strand hair (grooms). HairColor, lighter and greyer at random per strand (the groom's seed),
     a little darker at the root."""
@@ -466,6 +491,7 @@ def run(replace=False):
     cloth = build_worn_cloth_material(n, h, tex["T_Rag"], tex["T_Patch"], replace)
     parents = {"hair": hair, "cloth": cloth, "braid_tex": tex["T_HairBraid"]}
     import_wizard("Ashroad", ASHROAD_SLOTS, parents, replace)
+    import_body("Ashroad", replace)
     build_hair_strands_material(replace)
     import_grooms("Ashroad", replace)
     # the picture is the sheet's paint with its shading in it: lifted and cooled to the sheet's charcoal and light grey
@@ -474,7 +500,7 @@ def run(replace=False):
     import_outfit("Ashroad", n, {"s": {"FibreTile": 40.0, "DetailStrength": 1.0, "FibreStrength": 0.25,
                                        "Brightness": 1.6, "Saturation": 0.75},
                                  "v": {"Tint": (0.93, 1.0, 1.06)},
-                                 "pieces": {"OHat": {"s": {"Brightness": 1.15, "Saturation": 0.6, "Fuzz": 0.6, "Specular": 0.2, "Roughness": 1.0}}}}, replace)
+                                 "pieces": {"OHat": {"s": {"Brightness": 0.8, "Saturation": 0.6, "Fuzz": 0.25, "FuzzTint": 0.9, "Specular": 0.1, "Roughness": 1.0, "FibreStrength": 0.6}}}}, replace)
 
 
 if __name__ == "__main__":

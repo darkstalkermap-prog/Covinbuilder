@@ -40,8 +40,42 @@
   strands vanished into his chin in Unreal). Hair: wavy (`--hair-straight` for the old), one mass down his back (`--hair-gather`).
 - Lookdev light: the key turns with the camera (`-WWLookdevTune=keyfixed=1` for the old fixed key), and a weak shadowless floor bounce lights undersides
   (`bounce=10`). Before, back views got only the fill and the hat read black from behind.
-- Known: the robe's sleeves are fused to his flanks by the generator (the figure's arms hung against its sides), so a swinging arm stretches a web of cloth in the
-  walk; the real fix is an outfit generated from the sheet with the arms held off the body. The hair still spreads over the mantle's shoulders.
+- Sleeves: the generated outfit is ONE shell round body and arms (cross-sections: below the elbow the "sleeve" is the shell's side, painted as dark as the
+  mantle), so the old rule (a point goes with the arm when it is nearer the arm than the trunk) moved only about 1000 points and the arm swung out bare
+  in the walk. Now each point's arm share comes from its distance to the posed arm's line (`--sleeve-near 0.08`, `--sleeve-far 0.16`, faded over
+  `--sleeve-fade` rings; `--old-sleeves` for the old rule), about 2800 points. The hand cut starts at the figure's wrist (`--cuff-keep`), not mid-forearm.
+- **His own body** (third pass): `blender -b SourceAssets/Character/human_build.blend -P Tools/Character/build_ashroad_body.py -- --out SourceAssets/Character/Wizards/Ashroad`
+  writes `ashroad_body.blend` (run fit_outfit.py, build_ashroad.py and face_dump.py on THIS file: they add `AshroadFace` = 1 to his sliders) and
+  `SKM_Ashroad_Body.fbx` (no card brows). The lookdev swaps it in with `UWWDresserComponent::UseBody` (`-WWGameBody` for the game's body).
+  It mends a bug of the GAME's body: the macro morphs Older, Feminine and Younger (less so LongLimbed, Heavy, Muscular) stretch hand edges up to 13-18 times
+  at the knuckles, so every character using them has torn finger roots, at rest and in any pose. Here each such morph is replaced over each hand by one
+  affine map fitted to the hand (largest stretch 13.5 -> 1.5 for Older), fading back to the morph up the forearm. Maps per bone left a step at every knuckle.
+  The game's own body is NOT changed (that needs a yes: it changes every character).
+  `AshroadFace` = finer MakeHuman targets (CC0, from MPFB's data folder; mapped exactly: target units x 0.1029, axes x, -z, y) measured against the portrait
+  at the same eye spacing: brow ridge forward, hollow temples, eyes as open as the portrait's (0.15 of their spacing) under hooded lids, a shorter nose with
+  a broad tip, the mouth higher with its corners down, deep laugh lines; it takes back NoseLong and EyesSmall.
+- His face skin is painted from the portrait: `blender -b <ashroad_body.blend> -P Tools/Character/face_dump.py -- <face.npz>` (skin triangles, UVs, his shape,
+  landmarks), then `python Tools/Character/face_paint.py <face.npz> <portrait> SourceAssets/Character/Textures/T_Skin_OldCaucasianMale.png <Textures/T_Ashroad_Skin_D.png>
+  --normal-in SourceAssets/Character/Textures/T_Skin_N.png --normal-out <Textures/T_Ashroad_Skin_N.png>`: a thin-plate spline through eyes, brows, nose tip,
+  nostril wings and mouth bends his front view onto the portrait; only the portrait's skin is taken (beard, hair, hat, eyes left out by colour, holes filled
+  from round them), its broad light (the hat's shadow) divided out; the rest of the stock skin is re-toned to the face, so neck, ears and hands match.
+  The relief map adds the portrait's wrinkles to the pore map (mostly the middle band; the fine band smeared onto a head read as cracked clay).
+  Where the portrait shows no skin (its shaded side, a hair across it) the mirrored place on his other side is used; above the brows the
+  hat-shadowed forehead is taken with looser colour rules; the painted part fades in over 18 texels; everything is made less saturated
+  (`--sat 0.78`: through the subsurface the portrait's tone read orange). Used with SkinTint 1 (`-WWSkinGain=` scales it). Eyes: `python Tools/Character/eye_tint.py
+  SourceAssets/Character/Textures/T_Eye_Grey.png <Textures/T_Ashroad_Eye_D.png>` (pale grey-blue, a dark ring, duller whites; the stock grey read teal).
+- Eyebrows are strands in the beard's groom (`build_brows` in build_ashroad.py, `--brows` per side, `--brow-wiry`), rooted where the body's card brows lie,
+  as two arches with a gap over the nose that end over the eyes' outer corners (`--brow-gap`, `--brow-span`, `--brow-arch`; `--old-brows`: one bar to the temples).
+  The moustache's mouth is found from the profile (the deepest notch between the lips; `--old-mouth` for the old third-of-the-way guess, 6 mm too low on his face);
+  its middle hairs hang straight down over the lip, the outer ones sweep to the corners (`--mous-corners`: all to the corners, which left a parting).
+- Lookdev colours measured off the portrait: hair (0.15, 0.12, 0.10), beard (0.36, 0.29, 0.245) linear (`-WWGroomOld` for the old silver), lashes pale grey-brown.
+- Fit clean-ups round the head and hands: the figure's long side hair under the brim is dark and was taken for mantle (two flaps beside his face): cut when
+  upright beside the head with the hat above (`--keep-hair-flaps`); round each cut hand, cloth teeth and strips thinner than about four faces are dropped
+  (`--hand-fringe`, `--fringe-open`); the hat's small holes are filled (`--keep-hat-holes`; his forehead showed through one as a peach spot), skin-coloured hat
+  texels take the felt's colour, and the felt's painted light is drawn in further (`--hat-contrast 0.4`).
+- Hands: fingers gently bent and together (`--curl-scale 0.8`, `--close-index 14`, `--close-ring 12`, `--close-pinky 22`), the thumb aimed to lie along the
+  index finger beside its middle joint (`--thumb-aim`, `--thumb-reach`, `--thumb-side`; turned in about the palm it closed an "OK" ring with the index).
+- Known: the hair still spreads over the mantle's shoulders; Manny's walk swings the arms wider than an old man would.
 
 ## The profession (no XP, no levels: you learn by knowing)
 - **Knowledge:** 80 textile topics, with fibres, weaves, dyes, mordants and cuts among them. A topic is learned by study, lessons bought in the shop, or doing the work. A recipe that works is written into the grimoire.

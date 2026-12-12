@@ -50,6 +50,10 @@ for k in ALLK:
 ASH = {"Older": 1.0, "Slim": 0.45, "Soft": 0.15, "LongLimbed": 0.25, "FaceAged": 1.0, "HeadSquare": 0.15, "HeadOval": 0.5,
        "NoseNarrow": 0.1, "NoseLong": 0.35, "NoseHump": 0.3, "ChinProminent": 0.15, "JawNarrow": 0.1, "CheekBones": 0.5,
        "CheeksHollow": 0.55, "EyesSmall": 0.1, "BrowsLow": 0.1, "LipsThin": 0.45, "EarsLarge": 0.15}
+# his own body (Tools/Character/build_ashroad_body.py, run this tool on ashroad_body.blend) has one more morph: the
+# portrait's face beyond the sliders
+if "AshroadFace" in me.shape_keys.key_blocks and "--no-ashroad-face" not in sys.argv:
+    ASH["AshroadFace"] = 1.0
 MA = CO.copy()
 for k, wgt in ASH.items():
     MA += wgt * DALL[k]
@@ -108,6 +112,33 @@ while z > NOSE_Z - 0.14:
     z -= 0.002
 NOSE_BASE = NOSE_Z - 0.012
 MOUTH_Z = NOSE_BASE - (NOSE_BASE - CHIN_Z) / 3.0
+
+
+def mouth_slit():
+    """The mouth's slit on the midline: the deepest notch of the profile between the two lips (the third of the way
+    from nose to chin was 6 mm under it on his own face, and the moustache left the upper lip bare)."""
+    def fy(zq):
+        m = SKIN & (np.abs(MA[:, 0]) < 0.004) & (np.abs(MA[:, 2] - zq) < 0.002)
+        return float(MA[m, 1].min()) if m.any() else None
+    zs = np.arange(NOSE_Z - 0.055, NOSE_Z - 0.012, 0.0005)
+    pr = [fy(zq) for zq in zs]
+    ok = np.array([v is not None for v in pr])
+    zs, pr = zs[ok], np.array([v for v in pr if v is not None])
+    if len(zs) < 10:
+        return None
+    hi = zs > NOSE_Z - 0.035
+    up_i = int(np.argmin(np.where(hi, pr, 9.0)))
+    lo_i = int(np.argmin(np.where(zs < NOSE_Z - 0.030, pr, 9.0)))
+    a, b = min(lo_i, up_i), max(lo_i, up_i)
+    if b - a < 2:
+        return None
+    return float(zs[a + int(np.argmax(pr[a:b + 1]))])
+
+
+if "--old-mouth" not in sys.argv:
+    _slit = mouth_slit()
+    if _slit is not None:
+        MOUTH_Z = _slit
 MOUTH_Y = front_y(MOUTH_Z)
 TOP_Z = float(MA[SKIN, 2].max())
 HAT_Z = 1.716 * 0.997 - 0.0293            # the hat band on his head (FitHeadwear: drop 3.46 cm, scale 0.997)
@@ -941,11 +972,17 @@ def build_beard():
         if not mous and rng.random() > 0.25 + 0.75 * edge:
             continue
         if mous:
-            c1 = np.array([sx * (0.027 + 0.006 * rng.random()), MOUTH_Y - 0.010 - 0.006 * d, MOUTH_Z + 0.001])
+            # the portrait's moustache is a curtain over the whole upper lip and the slit: the middle hairs hang
+            # straight down in front of the mouth, the outer ones sweep to its corners and on into the beard (all of
+            # them going to the corners left the middle bare, the lips showing through a parting)
+            a_ = 1.0 if "--mous-corners" in sys.argv else float(np.clip(abs(p0[0]) / 0.034, 0, 1)) ** 1.5
+            cx = abs(p0[0]) * 1.1 + 0.003
+            c1 = np.array([sx * (cx + (0.027 + 0.006 * rng.random() - cx) * a_), MOUTH_Y - 0.010 - 0.006 * d,
+                           MOUTH_Z + 0.001 - (1 - a_) * rng.uniform(0.004, 0.009)])
             tt = np.linspace(0, 1, 10)[:, None]
-            ctrl = p0 + n0 * 0.008 + np.array([sx * 0.008, 0, -0.004])
+            ctrl = p0 + n0 * 0.008 + np.array([sx * 0.008 * a_, 0, -0.004])
             head_part = (1 - tt) ** 2 * (p0 + n0 * 0.0015) + 2 * (1 - tt) * tt * ctrl + tt ** 2 * c1
-            u = sx * rng.uniform(0.32, 0.55)
+            u = sx * (rng.uniform(0.32, 0.55) * a_ + abs(p0[0]) / 0.074 * (1 - a_))
             d = 0.85 + 0.15 * rng.random()
             z_end = CHIN_Z - rng.uniform(0.02, 0.08)
             kind = 2 if rng.random() < 0.55 else 1
@@ -1087,7 +1124,77 @@ def build_beard():
         dl = {m: DALL[m][chin_vid][None] * 0.3 + DALL[m][near] * 0.7 for m in ALLK}
         card(part, "M_Beard", pts, out, widths, 2 if i % 3 else 1, wts, dl)
     print("beard strands", N, "braid length %.3f, bead at z %.3f" % (length, bead_top[2]))
+    if "--no-brows" not in sys.argv:
+        build_brows(part)
     return part
+
+
+def build_brows(part):
+    """His eyebrows as strands (in the beard's groom, its grey): the portrait's are heavy and bushy, long wiry hairs
+    standing off the brow ridge, combed outward, the inner hairs rising, the outer ones drooping over the lid. Rooted
+    where the body's card brows lie (his own body leaves the cards out; on the game body they were thin dark lines)."""
+    bi = [i for i, m in enumerate(me.materials) if m and "Brow" in m.name]
+    BV = np.array(sorted(set(v for p_ in me.polygons if p_.material_index in bi for v in p_.vertices)))
+    if not len(BV):
+        print("brows: the body has no card brows to root them by")
+        return
+    per_side = int(arg("--brows", "320"))
+    made = 0
+    for sgn in (1.0, -1.0):
+        bv = BV[MA[BV, 0] * sgn > 0]
+        ax = np.abs(MA[bv, 0])
+        x_in, x_out = float(np.percentile(ax, 2)), float(np.percentile(ax, 98))
+        cz = np.polyfit(ax, MA[bv, 2], 2)
+        # the portrait's brows: two arches with a gap over the nose, the peak about 60 % out, ending over the eye's outer
+        # corner (long hairs combed straight outward from the card brows' end reached his temples: one bar across)
+        old_b = "--old-brows" in sys.argv
+        x0_c, x1_c = x_in, x_out
+        if not old_b:
+            x_in = x_in + float(arg("--brow-gap", "0.002"))
+            x_out = x_in + (x_out - x_in) * float(arg("--brow-span", "0.88"))
+        arch = 0.0 if old_b else float(arg("--brow-arch", "0.0025"))
+        def z_c(a):
+            t_ = (a - x_in) / max(x_out - x_in, 1e-6)
+            return float(np.polyval(cz, min(max(a, x0_c), x1_c))) + arch * math.sin(math.pi * min(max(t_, 0.0), 1.0) ** 0.8) - arch * 0.3
+        def half_h(a):
+            t = (a - x_in) / max(x_out - x_in, 1e-6)
+            return float(np.interp(t, [0.0, 0.25, 0.7, 1.0], [0.0065, 0.0075, 0.0055, 0.0035])) * float(arg("--brow-height", "1.0"))
+        def test(c, n):
+            a = c[0] * sgn
+            if a < x_in - 0.002 or a > x_out + 0.005 or n[1] > -0.2 or c[1] > HEAD_C[1]:
+                return False
+            return abs(c[2] - z_c(a)) < half_h(a)
+        roots, normals, vids = sample_skin(test, per_side)
+        for r, n_, vid in zip(roots, normals, vids):
+            a = r[0] * sgn
+            t = float(np.clip((a - x_in) / max(x_out - x_in, 1e-6), 0, 1))
+            lat = np.array([sgn, 0.0, 0.0])
+            up = np.array([0.0, 0.0, 1.0])
+            if old_b:
+                d = lat * (0.25 + 0.75 * t) + up * (0.95 * (1 - t) ** 1.5) - up * (0.35 * t ** 2)
+            else:
+                d = lat * (0.25 + 0.55 * t) + up * (0.95 * (1 - t) ** 1.5) - up * (0.65 * t ** 2)
+            d = d - n_ * np.dot(d, n_)
+            d = unit(d)
+            wiry = rng.random() < float(arg("--brow-wiry", "0.12"))
+            L = rng.uniform(0.026, 0.042) if wiry else rng.uniform(0.010, 0.020)
+            if not old_b:
+                L *= 1.0 - 0.45 * t                      # the outer hairs shorter: they droop over the lid's corner
+            lift = (0.55 if wiry else 0.32) * L
+            k = 7 if wiry else 5
+            tt = np.linspace(0, 1, k)[:, None]
+            jit = rng.normal(0, 0.12, 3)
+            dd = unit(d + jit - n_ * np.dot(jit, n_))
+            pts = r[None] + dd[None] * (L * tt) + n_[None] * (lift * np.sin(np.pi * 0.5 * tt)) - up[None] * (0.35 * L * tt ** 2)
+            pts[0] = r - n_ * 0.0008
+            pts[1:] = push_surface(pts[1:], SKIN_S, 0.0012)
+            out = np.tile(n_, (k, 1))
+            widths = np.full(k, rng.uniform(0.0030, 0.0045))
+            wts = np.tile(bone_w(head=1.0), (k, 1))
+            dl = {m: np.tile(DALL[m][vid], (k, 1)) for m in ALLK}
+            card(part, "M_Beard", pts, out, widths, 3 if wiry else 2, wts, dl)
+            made += 1
+    print("brows: %d strands' cards" % made)
 
 
 # ------------------------------------------------------------------ hat (base head, rigid on the head)

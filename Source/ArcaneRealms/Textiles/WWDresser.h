@@ -78,6 +78,9 @@ class ARCANEREALMS_API UWWDresserComponent : public UActorComponent
 public:
 	/** Puts the human body on the given component. False if the human assets are not installed. */
 	bool Init(USkeletalMeshComponent* InBody, bool bDressForm = false);
+	/** Swaps in a character's own copy of the human body (same skeleton, morphs and material slots; for example a named
+	 *  wizard's body with his own face morph). Call before ApplyLook. False if the mesh is null or Init failed. */
+	bool UseBody(USkeletalMesh* Mesh);
 	bool HasHuman() const { return bHuman; }
 	USkeletalMeshComponent* GetBody() const { return Body; }
 
@@ -106,6 +109,7 @@ private:
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Hair;
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Beard;
 	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> Garments;
+	void BindMaterials();
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SkinMaterials;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> EyeMaterials;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> BrowMaterials;
