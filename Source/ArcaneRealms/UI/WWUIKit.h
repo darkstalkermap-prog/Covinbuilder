@@ -28,6 +28,7 @@ public:
 	TFunction<void()> OnClick;
 	TFunction<void(const FText&)> OnText;
 	TFunction<void(bool)> OnCheck;
+	TFunction<void(float)> OnValue;
 
 	/** A click or a tick ends typing in a text box: the screen that made the relay takes the keyboard back. */
 	void EndTyping();
@@ -36,6 +37,7 @@ public:
 	UFUNCTION() void TextChanged(const FText& Text) { if (OnText) { OnText(Text); } }
 	UFUNCTION() void TextCommitted(const FText& Text, ETextCommit::Type Method) { if (OnText) { OnText(Text); } }
 	UFUNCTION() void Checked(bool bChecked) { EndTyping(); if (OnCheck) { OnCheck(bChecked); } }
+	UFUNCTION() void ValueChanged(float Value) { if (OnValue) { OnValue(Value); } }
 };
 
 /** A button that never takes the keyboard: the screen keeps it, so J, Esc and the arrows always reach the screen. */

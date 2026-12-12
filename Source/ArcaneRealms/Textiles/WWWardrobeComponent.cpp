@@ -129,7 +129,47 @@ void UWWWardrobeComponent::Setup(UWWDresserComponent* InDresser, UWWKnowledgeCom
 	Knowledge = InKnowledge;
 }
 
-void UWWWardrobeComponent::NewWardrobe()
+FWWLook UWWWardrobeComponent::StartingLook(bool bWoman)
+{
+	FWWLook L;
+	if (bWoman)
+	{
+		L.Skin = 0;               // young_caucasian_female
+		L.Eyes = 5;               // blue
+		L.Hair = 0;               // long, down her back (a braid hid under the hat)
+		L.HairColour = 4;         // copper: auburn read as black in the shade of the brim
+		L.Beard = -1;
+		L.Values[0] = 1.f;        // body form: curved
+		L.Values[1] = 0.05f;      // age
+		L.Values[5] = 0.55f;      // chest: fuller
+		L.Values[7] = -0.2f;      // head shape: rounder
+		L.Values[12] = -0.2f;     // chin: softer
+		L.Values[13] = -0.3f;     // jaw: narrower
+		L.Values[14] = 0.5f;      // cheekbones: high
+		L.Values[16] = 0.2f;      // eyes: larger
+		L.Values[18] = 0.35f;     // lips: fuller
+	}
+	else
+	{
+		L.Skin = 1;               // young_caucasian_male
+		L.Eyes = 3;               // green
+		L.Hair = 1;               // short
+		L.HairColour = 2;         // chestnut
+		L.Beard = 1;              // full
+		L.BeardColour = 2;
+		L.Values[1] = 0.25f;      // a little older than the model
+		L.Values[2] = 0.1f;       // weight
+		L.Values[3] = 0.45f;      // muscle: broad shoulders and arms
+		L.Values[7] = 0.3f;       // head shape: squarer
+		L.Values[12] = 0.3f;      // chin: strong
+		L.Values[13] = 0.35f;     // jaw: wide
+		L.Values[14] = 0.3f;      // cheekbones
+		L.Values[17] = -0.15f;    // brows: lower
+	}
+	return L;
+}
+
+void UWWWardrobeComponent::NewWardrobe(bool bWoman)
 {
 	Inv = FInventory();
 	Inv.Coins = 6000;
@@ -154,9 +194,11 @@ void UWWWardrobeComponent::NewWardrobe()
 	Robe.TrimColour = FColour{ 0.35f, 0.28f, 0.12f };
 	Robe.Wear = 0.3f;
 	Inv.Garments.push_back(Robe);
-	FGarment Hat = ReadyMade(PointedHat, PlainCloth(Wool, PlainWeave, Midnight, 2.f), "Old pointed hat", "Your teacher");
-	Hat.Params[2] = 0.65f;
-	Hat.Params[3] = 0.6f;
+	// A wizard's crumpled pointed hat, or a witch's wide brim.
+	FGarment Hat = bWoman ? ReadyMade(WideBrimHat, PlainCloth(Wool, PlainWeave, Midnight, 2.f), "Old wide-brimmed hat", "Your teacher")
+		: ReadyMade(PointedHat, PlainCloth(Wool, PlainWeave, Midnight, 2.f), "Old pointed hat", "Your teacher");
+	Hat.Params[2] = bWoman ? 0.35f : 0.65f;
+	Hat.Params[3] = bWoman ? 0.3f : 0.6f;
 	Hat.Wear = 0.4f;
 	Inv.Garments.push_back(Hat);
 	for (int32 I = 0; I < static_cast<int32>(Inv.Garments.size()); ++I)
@@ -164,16 +206,7 @@ void UWWWardrobeComponent::NewWardrobe()
 		Worn[GPatterns[Inv.Garments[I].Pattern].Slot] = I;
 	}
 
-	Look = FWWLook();
-	Look.Skin = 1;
-	Look.Eyes = 3;
-	Look.Hair = 0;
-	Look.HairColour = 2;
-	Look.Beard = 1;
-	Look.BeardColour = 2;
-	Look.Values[1] = 0.15f;   // a little older than the model
-	Look.Values[3] = 0.25f;
-	Look.Values[14] = 0.3f;
+	Look = StartingLook(bWoman);
 	if (Dresser) { Dresser->ApplyLook(Look); }
 	RefreshBody();
 }

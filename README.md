@@ -85,6 +85,19 @@ Python Editor Script Plugin, Editor Scripting Utilities.
 | M | Cycle game mode |
 | O, then arrows | Sound mixer |
 | F5 / F6 / F7 | Save / load / new world (F7 opens a menu: the seed, and the same wizard or a new one who knows only the ideas you tick) |
+| I / P / U | Wardrobe / mirror (face, body, hair) / satchel |
+| F8 | Next graphics quality level |
+| Esc | Close a panel; otherwise the pause menu (the world stops): Resume, Save, Settings, save and go to the title, save and quit, quit without saving. On the pause menu Enter saves and quits |
+
+The game opens on a **title screen** with the world already alive behind it: Continue (or Begin, in a fresh world),
+New world (choose a man or a woman and a seed), Settings, Credits and Quit. **Settings** (also on the pause menu)
+take effect at once and are kept for next time: Display (graphics quality, full screen / borderless / window,
+resolution, vertical sync, frame limit, field of view), Sound (master volume and the six mixer channels) and
+Controls (mouse speed, inverted mouse, the key list). `-WWNoTitle` starts straight in the world.
+
+Doors: every doorway in the world is at least 110 cm clear (the wizard is 68 cm wide), and walking into a doorway
+slightly off its middle eases the wizard sideways into it. Walking into a closed plain door for a moment pushes it
+open; a door bound by an enchantment stays shut (R says why).
 
 ## Realistic assets
 
@@ -172,8 +185,8 @@ geometry and engine basic shapes. With them, the rows marked *fetched* are repla
 
 Other known limits: one fixed-size world on the engine's empty map (no World Partition yet); the water is a
 single level, so rivers do not flow downhill; the terrain is a procedural mesh rather than a Nanite landscape,
-which limits Lumen quality; input is polled from fixed keys (no rebinding yet); familiars, NPCs and weather are
-not started; there is no title screen (the game opens in the last saved world; F7 makes a new one).
+which limits Lumen quality; input is polled from fixed keys (no rebinding yet: the Controls page lists them and sets mouse speed and
+inversion); familiars, NPCs and weather are not started.
 
 ## Architecture
 

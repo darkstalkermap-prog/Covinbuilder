@@ -48,8 +48,15 @@ public:
 	UWWWardrobeComponent();
 
 	void Setup(UWWDresserComponent* InDresser, UWWKnowledgeComponent* InKnowledge);
-	/** A first wardrobe: plain clothes, a travelling robe and hat, a little money and wool. */
-	void NewWardrobe();
+	/** A first wardrobe: plain clothes, a travelling robe and hat, a little money and wool; a man's look or a woman's. */
+	void NewWardrobe(bool bWoman = false);
+	/**
+	 * The look a new wizard starts with. A man: short hair, a full beard, broad shoulders, a square jaw (from behind, in a
+	 * robe, long hair had made him look like a woman). A woman: the female body and skin, a fuller chest, long hair, no beard.
+	 */
+	static FWWLook StartingLook(bool bWoman);
+	/** True if the look is a woman's (the body form slider past half way). */
+	static bool IsWomanLook(const FWWLook& Look) { return Look.Get(0) >= 0.5f; }
 	void Capture(UWWSaveGame* Save) const;
 	/** False if the save has no wardrobe (made before textiles): keeps a new one. */
 	bool Restore(const UWWSaveGame* Save);

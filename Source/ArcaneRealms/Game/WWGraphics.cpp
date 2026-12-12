@@ -147,6 +147,13 @@ namespace WWGraphics
 
 	void ApplyStartup()
 	{
+		// Development builds print "[VSM] Non-Nanite Marking Job Queue overflow" over the game when many build pieces
+		// shadow one area. On overflow the shader marks those pages one thread at a time: same shadows, a little slower.
+		// It is a note for engine programmers, not the player.
+		if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.AllowScreenOverflowMessages")))
+		{
+			Cvar->Set(0, ECVF_SetByCode);
+		}
 		FString Text;
 		EPreset Preset;
 		if (FParse::Value(FCommandLine::Get(), TEXT("WWPreset="), Text) && ParsePreset(Text, Preset))

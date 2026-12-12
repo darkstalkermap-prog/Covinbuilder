@@ -148,7 +148,7 @@ namespace
 		TArray<TArray<FVector>> Hulls;
 		for (int32 I = From; I < To; ++I)
 		{
-			if (Def.Parts[I].Profile.Num() >= 3)
+			if (Def.Parts[I].Profile.Num() >= 3 && !Def.Parts[I].bNoCollide)
 			{
 				Shifted(Def.Parts[I], Origin).GetCorners(Hulls.AddDefaulted_GetRef());
 			}

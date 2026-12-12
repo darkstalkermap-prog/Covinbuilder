@@ -17,6 +17,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Async/Async.h"
 #include "HAL/FileManager.h"
 #include "IImageWrapper.h"
@@ -78,10 +79,15 @@ void AWWPlaytest::Begin(const FString& InFolder, const FString& InSet)
 	ShotHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &AWWPlaytest::OnShot);
 	FrameTimes = TEXT("frame,seconds\n");
 	Note(FString::Printf(TEXT("Playtest '%s' into %s (frames %s)"), *Set, *Folder, bFrames ? TEXT("on") : TEXT("off")));
+	bWasForeground = FPlatformApplicationMisc::IsThisApplicationForeground();
+	if (!bWasForeground)
+	{
+		Note(TEXT("the game window does not have the focus: another program is in front"));
+	}
 	static const TCHAR* Known[] = { TEXT("walk"), TEXT("edit"), TEXT("reload"), TEXT("tour"), TEXT("craft"), TEXT("craftload"),
 		TEXT("grimoire"), TEXT("grimoireload"), TEXT("newworld"), TEXT("newworldload"), TEXT("mechanisms"), TEXT("mechanismsload"),
 		TEXT("puzzles"), TEXT("interiors"), TEXT("underground"), TEXT("undergroundload"),
-		TEXT("sculpt"), TEXT("sculptload") };
+		TEXT("sculpt"), TEXT("sculptload"), TEXT("doors"), TEXT("menus") };
 	bool bKnown = false;
 	for (const TCHAR* K : Known) { bKnown = bKnown || Set == K; }
 	if (!bKnown)
@@ -115,8 +121,8 @@ void AWWPlaytest::KeyEvent(const FKey& Key, bool bDown)
 	PC->InputKey(Args);
 }
 
-void AWWPlaytest::Hold(const FKey& Key) { KeyEvent(Key, true); }
-void AWWPlaytest::Let(const FKey& Key) { KeyEvent(Key, false); }
+void AWWPlaytest::Hold(const FKey& Key) { KeyEvent(Key, true); HeldKeys.Add(Key); }
+void AWWPlaytest::Let(const FKey& Key) { KeyEvent(Key, false); HeldKeys.Remove(Key); }
 
 void AWWPlaytest::Tap(const FKey& Key)
 {
@@ -325,6 +331,16 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	}
 	Clock += DeltaSeconds;
 	PhaseClock += DeltaSeconds;
+	// When another program takes the focus, Unreal lets go of every held key (a scripted walk stops), and the game
+	// view takes the mouse. Say so in the result and hold the keys again (the clicks let go of the mouse first).
+	const bool bForeground = FPlatformApplicationMisc::IsThisApplicationForeground();
+	if (bForeground != bWasForeground)
+	{
+		bWasForeground = bForeground;
+		Note(FString::Printf(TEXT("the game window %s (%d held keys pressed again)"),
+			bForeground ? TEXT("has the focus again") : TEXT("lost the focus to another program"), HeldKeys.Num()));
+		for (const FKey& Key : HeldKeys) { KeyEvent(Key, true); }
+	}
 	PumpTaps();
 	// Debug: -WWCmds=2=ww.Tune~SkyNight~0.5;5=ShowFlag.Fog~0 runs (~ for a space) console commands at those playtest seconds.
 	if (!TimedCommands.IsEmpty() && Controller())
@@ -349,7 +365,7 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	if (bDone)
 	{
 		// Leave a moment for the last picture and the log, then quit (the edit set quits through the game).
-		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft") || Set == TEXT("grimoire") || Set == TEXT("newworld") || Set == TEXT("mechanisms") || Set == TEXT("puzzles") || Set == TEXT("interiors") || Set == TEXT("underground") || Set == TEXT("sculpt");
+		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft") || Set == TEXT("grimoire") || Set == TEXT("newworld") || Set == TEXT("mechanisms") || Set == TEXT("puzzles") || Set == TEXT("interiors") || Set == TEXT("underground") || Set == TEXT("sculpt") || Set == TEXT("menus");
 		if (PhaseClock > 1.5 && !bQuitsItself)
 		{
 			Folder.Empty();
@@ -383,7 +399,9 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	else if (Set == TEXT("undergroundload")) { TickUndergroundLoad(DeltaSeconds); }
 	else if (Set == TEXT("sculpt")) { TickSculpt(DeltaSeconds); }
 	else if (Set == TEXT("sculptload")) { TickSculptLoad(DeltaSeconds); }
-	if (Clock > 240.0)
+	else if (Set == TEXT("doors")) { TickDoors(DeltaSeconds); }
+	else if (Set == TEXT("menus")) { TickMenus(DeltaSeconds); }
+	if (Clock > (Set == TEXT("doors") ? 600.0 : 240.0))
 	{
 		Finish(false, TEXT("timed out"));
 		PhaseClock = 0.0;

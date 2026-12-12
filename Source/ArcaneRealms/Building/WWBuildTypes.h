@@ -29,6 +29,8 @@ struct FWWPartDef
 	 *  so stacked rings read as one round dome. Zero radii: flat faces. */
 	FVector SmoothCenter = FVector::ZeroVector;
 	FVector SmoothRadii = FVector::ZeroVector;
+	/** Drawn but not solid: hanging cloth, a washing line (the wizard brushes through). */
+	bool bNoCollide = false;
 
 	/** The 2*N corner points in piece space. */
 	void GetCorners(TArray<FVector>& Out) const

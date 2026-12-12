@@ -129,25 +129,40 @@ namespace
 		return D;
 	}
 
+	/** Clear width of a round wall's doorway at its inside face: the wizard is 68 cm wide and must not need to aim. */
+	const float RoundDoorWidth = 130.f;
+
 	/**
 	 * A ring of wall segments round the origin from height Z, Height tall. Segment 0 faces -Y.
 	 * Door segments are open below DoorHeight; window segments have a pane (Accent) at 100..210.
+	 * One missing segment leaves only about 60 cm at the inside face of a thick ring, so the segments either side of a
+	 * door are cut back below DoorHeight until the opening is RoundDoorWidth wide there, with a post at each cut.
 	 */
 	void RoundWall(FWWPieceDef& D, float Z, float Radius, float Height, float Thickness, int32 Segments,
 		const TArray<int32>& Doors, const TArray<int32>& Windows, int32 Slot, float DoorHeight = 215.f)
 	{
 		const float Step = 2.f * PI / Segments;
 		const float Len = 2.f * (Radius + Thickness * 0.5f) * FMath::Tan(Step * 0.5f) + 1.f;
+		// How far a door's neighbour is cut back (along its own length, from its door-side end): its inside corner then
+		// stands RoundDoorWidth / 2 from the door's middle line.
+		const float Inner = Radius - Thickness * 0.5f;
+		const float KeepFrom = FMath::Clamp((RoundDoorWidth * 0.5f - Inner * FMath::Sin(Step)) / FMath::Cos(Step), -Len * 0.5f, Len * 0.5f - 20.f);
 		for (int32 I = 0; I < Segments; ++I)
 		{
 			const float A = I * Step - PI * 0.5f;
 			const FVector2D Dir(FMath::Cos(A), FMath::Sin(A));
+			const FVector2D Along(-Dir.Y, Dir.X);
 			const FRotator Yaw(0.f, FMath::RadiansToDegrees(A) + 90.f, 0.f);
-			auto Piece = [&](float Z0, float Z1, float Depth, int32 PartSlot, float Out = 0.f)
+			// T0..T1: the part of the segment's length to build (0 is its middle; +T is the next segment's way).
+			auto Piece = [&](float Z0, float Z1, float Depth, int32 PartSlot, float Out = 0.f, float T0 = -1e9f, float T1 = 1e9f)
 			{
-				const FVector2D P = Dir * (Radius + Out);
-				D.TurnedBox(FVector(P.X, P.Y, (Z0 + Z1) * 0.5f), FVector(Len, Depth, Z1 - Z0), Yaw, PartSlot);
+				T0 = FMath::Max(T0, -Len * 0.5f);
+				T1 = FMath::Min(T1, Len * 0.5f);
+				const FVector2D P = Dir * (Radius + Out) + Along * ((T0 + T1) * 0.5f);
+				D.TurnedBox(FVector(P.X, P.Y, (Z0 + Z1) * 0.5f), FVector(T1 - T0, Depth, Z1 - Z0), Yaw, PartSlot);
 			};
+			const bool bDoorBefore = Doors.Contains((I + Segments - 1) % Segments);
+			const bool bDoorAfter = Doors.Contains((I + 1) % Segments);
 			if (Doors.Contains(I))
 			{
 				Piece(Z + DoorHeight, Z + Height, Thickness, Slot);
@@ -160,6 +175,16 @@ namespace
 				Piece(Z + 100.f, Z + 210.f, 4.f, WWBuildSlot::Accent);
 				Piece(Z + 94.f, Z + 102.f, Thickness + 14.f, WWBuildSlot::Secondary, -2.f);
 				Piece(Z + 208.f, Z + 216.f, Thickness + 8.f, WWBuildSlot::Secondary);
+			}
+			else if (bDoorBefore || bDoorAfter)
+			{
+				// Beside a door: whole above the door's head, cut back below it, a post at the cut.
+				const float T0 = bDoorBefore ? KeepFrom : -1e9f;
+				const float T1 = bDoorAfter ? -KeepFrom : 1e9f;
+				Piece(Z + DoorHeight, Z + Height, Thickness, Slot);
+				Piece(Z, Z + DoorHeight, Thickness, Slot, 0.f, T0, T1);
+				if (bDoorBefore) { Piece(Z, Z + DoorHeight, Thickness + 8.f, WWBuildSlot::Secondary, 0.f, KeepFrom, KeepFrom + 10.f); }
+				if (bDoorAfter) { Piece(Z, Z + DoorHeight, Thickness + 8.f, WWBuildSlot::Secondary, 0.f, -KeepFrom - 10.f, -KeepFrom); }
 			}
 			else
 			{
@@ -246,40 +271,55 @@ namespace WWTown
 		Out.Add(Window);
 		Out.Add(Leaning(Window, TEXT("LaneWindowLean"), TEXT("Leaning Window Wall"), 2.5f));
 		{
-			// Doorway (opening x -50..50, z 0..215) with a heavy frame and a lamp-lit fanlight.
+			// Doorway (opening x -66..66, z 0..221) with a heavy frame and a lamp-lit fanlight. 132 cm clear: the wizard
+			// is 68 cm wide and walks in without lining up.
 			FWWPieceDef D = Make(TEXT("LaneDoor"), TEXT("Timber Doorway"), TEXT("Town"), Plaster, Timber, LampGlass);
-			D.Box(FVector(-100.f, 0.f, StoreyH * 0.5f), FVector(98.f, Thick, StoreyH));
-			D.Box(FVector(100.f, 0.f, StoreyH * 0.5f), FVector(98.f, Thick, StoreyH));
-			D.Box(FVector(0.f, 0.f, 257.5f), FVector(104.f, Thick, 45.f));
+			D.Box(FVector(-114.f, 0.f, StoreyH * 0.5f), FVector(72.f, Thick, StoreyH));
+			D.Box(FVector(114.f, 0.f, StoreyH * 0.5f), FVector(72.f, Thick, StoreyH));
+			D.Box(FVector(0.f, 0.f, 257.5f), FVector(156.f, Thick, 45.f));
 			Frame(D, 300.f, false);
-			D.Box(FVector(-55.f, 0.f, 112.f), FVector(12.f, 32.f, 224.f), WWBuildSlot::Secondary);
-			D.Box(FVector(55.f, 0.f, 112.f), FVector(12.f, 32.f, 224.f), WWBuildSlot::Secondary);
-			D.Box(FVector(0.f, 0.f, 228.f), FVector(134.f, 34.f, 14.f), WWBuildSlot::Secondary);
-			D.Box(FVector(0.f, 0.f, 248.f), FVector(70.f, 4.f, 22.f), WWBuildSlot::Accent);
-			Brace(D, FVector2D(-130.f, 22.f), FVector2D(-70.f, 140.f));
-			Brace(D, FVector2D(130.f, 22.f), FVector2D(70.f, 140.f));
-			// The door itself stands open against the inside of the wall.
-			D.TurnedBox(FVector(-52.f, 45.f, 106.f), FVector(94.f, 6.f, 208.f), FRotator(0.f, 80.f, 0.f), WWBuildSlot::Secondary);
+			D.Box(FVector(-72.f, 0.f, 112.f), FVector(12.f, 32.f, 224.f), WWBuildSlot::Secondary);
+			D.Box(FVector(72.f, 0.f, 112.f), FVector(12.f, 32.f, 224.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 228.f), FVector(168.f, 34.f, 14.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, -9.f, 248.f), FVector(70.f, 4.f, 22.f), WWBuildSlot::Accent);
+			Brace(D, FVector2D(-130.f, 22.f), FVector2D(-86.f, 140.f));
+			Brace(D, FVector2D(130.f, 22.f), FVector2D(86.f, 140.f));
+			// Two door leaves stand open into the house, each hinged behind its post and turned a little past square,
+			// so neither reaches into the opening.
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				const float Turn = FMath::DegreesToRadians(Side < 0 ? 100.f : 80.f);
+				const FVector2D Hinge(72.f * Side, 18.f);
+				const FVector2D Mid = Hinge + FVector2D(FMath::Cos(Turn), FMath::Sin(Turn)) * 33.f;
+				D.TurnedBox(FVector(Mid.X, Mid.Y, 106.f), FVector(66.f, 5.f, 208.f), FRotator(0.f, FMath::RadiansToDegrees(Turn), 0.f), WWBuildSlot::Secondary);
+			}
 			D.Emissive[WWBuildSlot::Accent] = LampGlow;
 			Out.Add(D);
 		}
 		{
-			// A shop front: a wide opening over a let-down counter board, the upper shutter propped as an awning.
+			// A shop front: a doorway on the left (x -111..8, 119 cm clear), and on the right a let-down counter board
+			// under an opening, the upper shutter propped as an awning over both.
 			FWWPieceDef D = Make(TEXT("LaneShopFront"), TEXT("Shop Front"), TEXT("Town"), Plaster, Timber, Madder);
 			D.Box(FVector(-130.f, 0.f, StoreyH * 0.5f), FVector(38.f, Thick, StoreyH));
 			D.Box(FVector(130.f, 0.f, StoreyH * 0.5f), FVector(38.f, Thick, StoreyH));
-			D.Box(FVector(0.f, 0.f, 37.5f), FVector(224.f, Thick, 75.f));
+			D.Box(FVector(65.5f, 0.f, 37.5f), FVector(91.f, Thick, 75.f));
 			D.Box(FVector(0.f, 0.f, 245.f), FVector(224.f, Thick, 70.f));
-			Frame(D, 300.f);
-			D.Box(FVector(0.f, -28.f, 78.f), FVector(236.f, 60.f, 7.f), WWBuildSlot::Secondary);
-			D.Box(FVector(-100.f, -50.f, 55.f), FVector(8.f, 8.f, 40.f), WWBuildSlot::Secondary);
-			D.Box(FVector(100.f, -50.f, 55.f), FVector(8.f, 8.f, 40.f), WWBuildSlot::Secondary);
-			D.TurnedBox(FVector(0.f, -36.f, 222.f), FVector(236.f, 76.f, 5.f), FRotator(0.f, 0.f, 16.f), WWBuildSlot::Accent);
+			Frame(D, 300.f, false);
+			D.Box(FVector(65.5f, 0.f, 10.f), FVector(91.f, Thick + 6.f, 20.f), WWBuildSlot::Secondary);
+			// The post between the door and the counter, and the door's head beam.
+			D.Box(FVector(14.f, 0.f, 105.f), FVector(12.f, 30.f, 210.f), WWBuildSlot::Secondary);
+			D.Box(FVector(-51.f, 0.f, 214.f), FVector(126.f, 30.f, 10.f), WWBuildSlot::Secondary);
+			D.Box(FVector(65.f, -28.f, 78.f), FVector(104.f, 60.f, 7.f), WWBuildSlot::Secondary);
+			D.Box(FVector(26.f, -50.f, 55.f), FVector(8.f, 8.f, 40.f), WWBuildSlot::Secondary);
+			D.Box(FVector(104.f, -50.f, 55.f), FVector(8.f, 8.f, 40.f), WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(0.f, -36.f, 232.f), FVector(236.f, 76.f, 5.f), FRotator(0.f, 0.f, 16.f), WWBuildSlot::Accent);
 			// Goods on the counter: folded cloth and a few bolts.
-			D.Box(FVector(-70.f, -28.f, 87.f), FVector(40.f, 30.f, 12.f), WWBuildSlot::Accent);
-			D.Box(FVector(-20.f, -28.f, 85.f), FVector(36.f, 28.f, 8.f), WWBuildSlot::Primary);
-			Bar(D, FVector(50.f, -26.f, 92.f), 70.f, 10.f, 8, WWBuildSlot::Accent);
-			Bar(D, FVector(55.f, -40.f, 92.f), 70.f, 10.f, 8, WWBuildSlot::Primary);
+			D.Box(FVector(36.f, -28.f, 87.f), FVector(28.f, 30.f, 12.f), WWBuildSlot::Accent);
+			D.Box(FVector(64.f, -28.f, 85.f), FVector(24.f, 28.f, 8.f), WWBuildSlot::Primary);
+			Bar(D, FVector(94.f, -22.f, 92.f), 30.f, 10.f, 8, WWBuildSlot::Accent);
+			Bar(D, FVector(94.f, -40.f, 92.f), 30.f, 10.f, 8, WWBuildSlot::Primary);
+			// The shop door stands open against the inside of the counter wall's post.
+			D.TurnedBox(FVector(22.f, 76.f, 104.f), FVector(119.f, 5.f, 204.f), FRotator(0.f, 80.f, 0.f), WWBuildSlot::Secondary);
 			D.Roughness[WWBuildSlot::Accent] = 0.95f;
 			Out.Add(D);
 		}
@@ -750,10 +790,12 @@ namespace WWTown
 			D.Box(FVector(-200.f, 0.f, 130.f), FVector(10.f, 10.f, 260.f), WWBuildSlot::Secondary);
 			D.Box(FVector(200.f, 0.f, 130.f), FVector(10.f, 10.f, 260.f), WWBuildSlot::Secondary);
 			D.Box(FVector(0.f, 0.f, 245.f), FVector(400.f, 2.f, 2.f), WWBuildSlot::Secondary);
+			D.Parts.Last().bNoCollide = true;
 			for (int32 I = 0; I < 6; ++I)
 			{
 				const float H = 90.f + 25.f * (I % 3);
 				D.TurnedBox(FVector(-150.f + 60.f * I, 0.f, 245.f - H * 0.5f), FVector(44.f, 2.f, H), FRotator(0.f, 0.f, (I % 2 ? 4.f : -5.f)), I % 2 == 0 ? WWBuildSlot::Primary : WWBuildSlot::Accent);
+				D.Parts.Last().bNoCollide = true;   // washing hangs loose: walk through it
 			}
 			D.Roughness[WWBuildSlot::Primary] = 0.95f;
 			D.Roughness[WWBuildSlot::Accent] = 0.95f;
@@ -1156,9 +1198,12 @@ namespace WWTown
 			S.Add(TEXT("Lantern"), FVector(60.f, -2950.f, 0.f));
 			S.Add(TEXT("Barrel"), FVector(-1340.f, -380.f, 0.f), 20.f);
 			S.Add(TEXT("Crate"), FVector(-760.f, -380.f, 0.f), 8.f);
-			S.Add(TEXT("NetRack"), FVector(-1050.f, -400.f, 0.f), 0.f);
-			S.Add(TEXT("DryingLine"), FVector(1050.f, -390.f, 0.f), 0.f);
-			S.Add(TEXT("Barrel"), FVector(1300.f, -300.f, 0.f));
+			// The net dries on the porch's right, clear of the path from the walk to the longhouse door (x -1185).
+			S.Add(TEXT("NetRack"), FVector(-850.f, -320.f, 0.f), 0.f);
+			// The roundhouse's porch is too small for a 4 m washing line clear of its door and its thatch (the line hung
+			// across the doorway): a crate and a barrel stand on its right instead.
+			S.Add(TEXT("Crate"), FVector(1250.f, -360.f, 0.f), 12.f);
+			S.Add(TEXT("Barrel"), FVector(1300.f, -260.f, 0.f));
 			// Boats tied up along the pier and beside a hut's walk; their waterline is 70 below the decks.
 			S.Add(TEXT("Rowboat"), FVector(150.f, -1900.f, -70.f), 92.f);
 			S.Add(TEXT("Rowboat"), FVector(-150.f, -2500.f, -70.f), -84.f);
@@ -1197,7 +1242,8 @@ namespace WWTown
 			S.Add(TEXT("ThatchRidge"), FVector(0.f, 0.f, Top), 0.f);
 			S.Add(TEXT("Chimney"), FVector(-340.f, 150.f, 0.f));
 			S.Add(TEXT("Planter"), FVector(180.f, -420.f, 0.f));
-			S.Add(TEXT("Planter"), FVector(-200.f, -430.f, 0.f), 8.f);
+			// Along the west wall, clear of the door (in front of it, its 2.4 m box left an 80 cm squeeze).
+			S.Add(TEXT("Planter"), FVector(-375.f, -60.f, 0.f), 90.f);
 			S.Add(TEXT("WallLantern"), FVector(-60.f, -302.f, 235.f), 0.f);
 			Out.Add(S);
 		}

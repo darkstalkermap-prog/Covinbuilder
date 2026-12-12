@@ -26,6 +26,28 @@ fireplace, curtained windows, a writing corner under two sconces, a bookshelf, a
 the hearth, a wardrobe and washstand, a chandelier, a hanging lantern and a fern. Everything in it can be moved,
 recoloured or dismissed afterwards. Its windows glow at night.
 
+## Doorways
+
+Every doorway the world builds is at least 110 cm clear; the wizard is 68 cm across.
+
+| Doorway | Clear width |
+|---|---|
+| Doorway wall (cottage, clothier, study) | 110 cm (a plank door or shelf door fits it) |
+| Lane house door | 132 cm, two leaves standing open into the house |
+| Shop front | 119 cm, a door beside the counter (shops had no way in before) |
+| Round walls (wizard tower, mushroom house, hollow tree, stilt roundhouse) | 130 cm at the inside face (they were 60-64 cm: nobody could pass) |
+
+- Walking at a doorway a little off its middle eases the wizard sideways into it (`-WWNoDoorAssist` turns this off).
+- Walking into a closed plain door for a quarter of a second pushes it open. A door bound by an enchantment stays
+  shut and says nothing (R says why), so a hidden door does not give itself away.
+- When a world is made or loaded, and after any summons, the ground just outside each doorway is levelled if the
+  step up is over 32 cm or the ground has come up over the sill. Props standing there move with the ground. This
+  also mends worlds saved before it.
+- A village plot is never levelled over another plot's own ground (their soft outer rims may still meet), and the
+  clothier's shop is built before the cottage, so its levelling no longer reaches the cottage's doorstep.
+- Hanging washing is drawn but not solid. The drying line's posts are. In new worlds the stilt roundhouse has a crate
+  and a barrel on its porch instead of a washing line, which hung across its doorway.
+
 ## Underground rooms (Shape the Land, 1: the Delve mode)
 
 Tab steps Shape the Land through its modes: Raise, Lower, Flatten, Smooth, **Delve**, Sculpt.

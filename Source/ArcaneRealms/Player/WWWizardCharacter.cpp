@@ -1,5 +1,6 @@
 // Arcane Realms: The Worldweaver
 #include "Player/WWWizardCharacter.h"
+#include "Misc/CommandLine.h"
 #include "Game/WWGraphics.h"
 
 #include "Audio/WWAudioDirector.h"
@@ -42,6 +43,10 @@
 #include "UI/WWBuildMenuWidget.h"
 #include "UI/WWEnchantWidget.h"
 #include "UI/WWPuzzleMap.h"
+#include "UI/WWMenuWidget.h"
+#include "Game/WWSettings.h"
+#include "Save/WWSaveGame.h"
+#include "Kismet/GameplayStatics.h"
 #include "Building/WWMechanismSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Framework/Application/SlateApplication.h"
@@ -63,6 +68,8 @@ UStaticMeshComponent* AWWWizardCharacter::MakeBodyPart(const TCHAR* Name)
 AWWWizardCharacter::AWWWizardCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// The pause menu stops the world; the wizard still reads its keys (Esc, Enter) and keeps the menu on screen.
+	PrimaryActorTick.bTickEvenWhenPaused = true;
 
 	GetCapsuleComponent()->InitCapsuleSize(34.f, 90.f);
 
@@ -231,6 +238,19 @@ void AWWWizardCharacter::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
+	ApplyControls();
+	ControlsChangedHandle = WWSettings::OnControlsChanged().AddUObject(this, &AWWWizardCharacter::ApplyControls);
+}
+
+void AWWWizardCharacter::EndPlay(const EEndPlayReason::Type Reason)
+{
+	WWSettings::OnControlsChanged().Remove(ControlsChangedHandle);
+	Super::EndPlay(Reason);
+}
+
+void AWWWizardCharacter::ApplyControls()
+{
+	Camera->SetFieldOfView(WWSettings::Controls().FieldOfView);
 }
 
 void AWWWizardCharacter::Tick(float DeltaSeconds)
@@ -240,6 +260,13 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC)
 	{
+		return;
+	}
+	if (GetWorld()->IsPaused())
+	{
+		// Only the pause menu runs while the world is stopped.
+		HandleSystemKeys(PC);
+		SyncScreens(PC);
 		return;
 	}
 
@@ -328,9 +355,11 @@ void AWWWizardCharacter::HandleLook(APlayerController* PC)
 	{
 		return;
 	}
+	const WWSettings::FControls& Controls = WWSettings::Controls();
+	const float Speed = LookSensitivity * 10.f * Controls.MouseSpeed;
 	FRotator Rotation = PC->GetControlRotation();
-	Rotation.Yaw += DeltaX * LookSensitivity * 10.f;
-	Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) + DeltaY * LookSensitivity * 10.f, -85.f, 85.f);
+	Rotation.Yaw += DeltaX * Speed;
+	Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) + DeltaY * Speed * (Controls.bInvertY ? -1.f : 1.f), -85.f, 85.f);
 	Rotation.Roll = 0.f;
 	PC->SetControlRotation(Rotation);
 }
@@ -368,11 +397,112 @@ void AWWWizardCharacter::HandleMovement(APlayerController* PC)
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::SpaceBar)) { Jump(); }
 		if (PC->WasInputKeyJustReleased(EKeys::SpaceBar)) { StopJumping(); }
+		FVector Want = Forward * ForwardAxis + Right * RightAxis;
+		Want.Z = 0.f;
+		if (Move->IsMovingOnGround() && Want.SizeSquared() > 0.25f)
+		{
+			EaseThroughDoorways(Want.GetSafeNormal(), GetWorld()->GetDeltaSeconds());
+		}
+		else
+		{
+			DoorPush = 0.f;
+		}
+	}
+}
+
+bool AWWWizardCharacter::DoorAssistOn()
+{
+	static const bool bOn = !FParse::Param(FCommandLine::Get(), TEXT("WWNoDoorAssist"));
+	return bOn;
+}
+
+void AWWWizardCharacter::EaseThroughDoorways(const FVector& Want, float DeltaSeconds)
+{
+	// The wizard is 68 cm wide and doorways 110-130 cm, so a player walking at one a little off its middle meets the
+	// jamb and stops. When a built piece blocks the way straight ahead but a short step to one side opens a way on
+	// through (a doorway, not just a corner), the wizard is eased sideways into it. Steps under 45 cm don't count: the
+	// test shape starts above them.
+	UWorld* World = GetWorld();
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const float Half = Capsule->GetScaledCapsuleHalfHeight();
+	const float Lift = 24.f;
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius - 1.f, Half - Lift);
+	FCollisionQueryParams Query(FName(TEXT("WizardDoorway")), false, this);
+	const FVector Start = GetActorLocation() + FVector(0.f, 0.f, Lift + 2.f);
+	FHitResult Hit;
+	if (!World->SweepSingleByChannel(Hit, Start, Start + Want * 40.f, FQuat::Identity, ECC_Pawn, Shape, Query)
+		|| Hit.ImpactNormal.Z > 0.5f || FVector::DotProduct(Hit.ImpactNormal, -Want) < 0.25f)
+	{
+		DoorPush = 0.f;
+		return;
+	}
+	AWWBuildPiece* Piece = Cast<AWWBuildPiece>(Hit.GetActor());
+	if (!Piece)
+	{
+		DoorPush = 0.f;
+		return;
+	}
+
+	// An ordinary closed door opens when walked into (the R key still opens and shuts it). A door bound by an
+	// enchantment stays shut without a word: a bookshelf door must not give itself away by saying it is a door.
+	if (Piece->GetOpens() == WWMechanisms::Door && !Piece->IsOpen() && Piece->GetTrigger() < 0)
+	{
+		DoorPush = DoorPushed.Get() == Piece ? DoorPush + DeltaSeconds : DeltaSeconds;
+		DoorPushed = Piece;
+		UWWMechanismSubsystem* Mechanisms = UWWMechanismSubsystem::Get(this);
+		if (Mechanisms && DoorPush > 0.25f && !UWWMechanismSubsystem::IsBound(Piece))
+		{
+			Mechanisms->Use(Piece, Satchel);
+			DoorPush = 0.f;
+		}
+		return;
+	}
+	DoorPush = 0.f;
+	if (!DoorAssistOn())
+	{
+		return;
+	}
+
+	// The nearest side step (up to 55 cm) from which the way runs on for 90 cm.
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Want);
+	const float Lean = FVector::DotProduct(Hit.ImpactNormal, Side);   // the jamb's own push, to break ties
+	for (float Offset = 8.f; Offset <= 56.f; Offset += 8.f)
+	{
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const float Sign = (Pass == 0) == (Lean >= 0.f) ? 1.f : -1.f;
+			const FVector To = Start + Side * (Offset * Sign);
+			FHitResult Ignore;
+			if (World->SweepSingleByChannel(Ignore, Start, To, FQuat::Identity, ECC_Pawn, Shape, Query)
+				|| World->SweepSingleByChannel(Ignore, To, To + Want * 90.f, FQuat::Identity, ECC_Pawn, Shape, Query))
+			{
+				continue;
+			}
+			AddMovementInput(Side * Sign, 1.f);
+			++DoorAssists;
+			return;
+		}
 	}
 }
 
 void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 {
+	// The title and the pause menu take the keyboard (the playtests press keys in the game, so they arrive here too):
+	// Esc goes back a page or resumes; on the pause menu's first page Enter saves and quits, N quits without saving.
+	if (bTitleOpen || bPauseOpen)
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::Escape))
+		{
+			if (MenuScreen) { MenuScreen->HandleKey(EKeys::Escape); }
+		}
+		else if (bPauseOpen && MenuScreen && MenuScreen->GetPage() == UWWMenuWidget::EPage::Main
+			&& (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::N)))
+		{
+			LeaveGame(PC->WasInputKeyJustPressed(EKeys::Enter));
+		}
+		return;
+	}
 	static const FKey SpellKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
 	AWWGameMode* Mode = AWWGameMode::Get(this);
 	AWWPuzzleManager* Mysteries = Mode ? Mode->GetPuzzles() : nullptr;
@@ -457,9 +587,7 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 	if (PC->WasInputKeyJustPressed(EKeys::F7) && !bOtherPanel && !Knowledge->IsGrimoireOpen()) { SetNewWorldMenuOpen(!bNewWorldMenuOpen); }
 	if (PC->WasInputKeyJustPressed(EKeys::M)) { GameMode->CycleRuleset(); }
 
-	// Leaving: Esc asks first (or closes an open panel); Enter saves and quits, N quits without saving.
-	const double Now = GetWorld()->GetRealTimeSeconds();
-	const bool bAskingToQuit = Now < QuitPromptUntil;
+	// Esc closes an open panel, or opens the pause menu (resume, save, settings, the title, quit).
 	if (PC->WasInputKeyJustPressed(EKeys::Escape))
 	{
 		if (bNewWorldMenuOpen)
@@ -478,29 +606,9 @@ void AWWWizardCharacter::HandleSystemKeys(APlayerController* PC)
 		{
 			Wardrobe->ClosePanel();
 		}
-		else if (bAskingToQuit)
-		{
-			QuitPromptUntil = -1.0;
-			GameMode->ShowMessage(TEXT("Carry on, Worldweaver."), 1.5f);
-		}
 		else
 		{
-			QuitPromptUntil = Now + 10.0;
-			GameMode->ShowMessage(TEXT("Leave the world?   Enter: save and quit   N: quit without saving   Esc: stay"), 10.f);
-		}
-	}
-	else if (bAskingToQuit && (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::N)))
-	{
-		const bool bSave = PC->WasInputKeyJustPressed(EKeys::Enter);
-		QuitPromptUntil = -1.0;
-		if (bSave && !GameMode->SaveWorld())
-		{
-			GameMode->ShowMessage(TEXT("Saving failed, so the game stays open. See the log."), 6.f);
-		}
-		else
-		{
-			UE_LOG(LogArcane, Log, TEXT("Quit requested by the player (%s)."), bSave ? TEXT("saved first") : TEXT("not saved"));
-			UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
+			bPauseOpen = true;
 		}
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::F8))
@@ -606,8 +714,12 @@ void AWWWizardCharacter::SetFirstPerson(bool bInFirstPerson)
 
 void AWWWizardCharacter::UpdateStudioView(APlayerController* PC, float DeltaSeconds)
 {
-	const bool bWant = bHuman && Wardrobe->WantsStudioView();
-	if (bWant && (!bStudio || StudioOpenCount != Wardrobe->GetOpenCount()))
+	// The title screen shows the wizard from the front, beside its column (and the new-world page's man or woman).
+	const bool bWant = bHuman && (Wardrobe->WantsStudioView() || bTitleOpen);
+	// 0 the wardrobe's framing, 1 the title's (the whole figure), 2 the new-world page's (close: who walks into it).
+	const int32 Framing = !bTitleOpen || Wardrobe->WantsStudioView() ? 0
+		: (MenuScreen && MenuScreen->GetPage() == UWWMenuWidget::EPage::NewWorld ? 2 : 1);
+	if (bWant && (!bStudio || StudioOpenCount != Wardrobe->GetOpenCount() || StudioFraming != Framing))
 	{
 		// Turn the camera round to the wizard's front, a little above, close enough to see the cloth.
 		if (!bStudio)
@@ -628,6 +740,27 @@ void AWWWizardCharacter::UpdateStudioView(APlayerController* PC, float DeltaSeco
 		CameraBoom->bDoCollisionTest = true;
 		CameraBoom->ProbeSize = 4.f;
 		PC->SetControlRotation(FRotator(-6.f, GetActorRotation().Yaw + 180.f, 0.f));
+		StudioFraming = Framing;
+		// The arm turns about a point 160 cm over the feet: the view's line passes the wizard at 160 cm + the offset's
+		// height, and the camera stands arm x sin(pitch) below that. Both menu views look from below a hat's brim, so
+		// the face shows (from 1.9-2.2 m up, as at first, the brim hid it and the hat's crown filled the picture).
+		auto Frame = [&](float Arm, float Side, float LookAt, float CameraAt, float Round)
+		{
+			CameraBoom->TargetArmLength = Arm;
+			CameraBoom->SocketOffset = FVector(0.f, Side, LookAt - 160.f);
+			const float Pitch = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((LookAt - CameraAt) / Arm, -0.5f, 0.5f)));
+			PC->SetControlRotation(FRotator(Pitch, GetActorRotation().Yaw + Round, 0.f));
+		};
+		if (Framing == 1)
+		{
+			// The title: the whole figure, head to boots, from chest height; right of the title's column, the land behind.
+			Frame(430.f, -125.f, 105.f, 145.f, 180.f);
+		}
+		else if (Framing == 2)
+		{
+			// Choosing a man or a woman: close, three-quarters on, from just under the eyes.
+			Frame(185.f, -62.f, 122.f, 132.f, 155.f);
+		}
 	}
 	else if (!bWant && bStudio)
 	{
@@ -660,7 +793,27 @@ bool AWWWizardCharacter::IsAnyPanelOpen() const
 
 bool AWWWizardCharacter::IsScreenOpen() const
 {
-	return Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen || bBuildMenuOpen || EnchantTarget.IsValid() || WordTarget.IsValid() || bPuzzleMapOpen;
+	return bTitleOpen || bPauseOpen || Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen || bBuildMenuOpen || EnchantTarget.IsValid() || WordTarget.IsValid() || bPuzzleMapOpen;
+}
+
+void AWWWizardCharacter::OpenTitle(bool bHasSave)
+{
+	bTitleOpen = true;
+	bTitleHasSave = bHasSave;
+}
+
+void AWWWizardCharacter::LeaveGame(bool bSave)
+{
+	AWWGameMode* GameMode = AWWGameMode::Get(this);
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (bSave && GameMode && !GameMode->SaveWorld())
+	{
+		if (MenuScreen && MenuScreen->IsInViewport()) { MenuScreen->SetStatus(TEXT("Saving failed, so the game stays open: see the log.")); }
+		else if (GameMode) { GameMode->ShowMessage(TEXT("Saving failed, so the game stays open. See the log."), 6.f); }
+		return;
+	}
+	UE_LOG(LogArcane, Log, TEXT("Quit requested by the player (%s)."), bSave ? TEXT("saved first") : TEXT("not saved"));
+	UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
 }
 
 void AWWWizardCharacter::OpenEnchantScreen(AWWBuildPiece* Piece)
@@ -729,7 +882,8 @@ void AWWWizardCharacter::BeginAnew(const TArray<FName>& Known)
 	LastNewWizardKnowledge = Known;
 	Knowledge->BeginAnew(Known);
 	Satchel->NewSatchel();
-	Wardrobe->NewWardrobe();
+	// A new wizard of the same kind: a woman stays a woman.
+	Wardrobe->NewWardrobe(UWWWardrobeComponent::IsWomanLook(Wardrobe->GetLook()));
 	UE_LOG(LogArcane, Log, TEXT("A new wizard begins, knowing %d ideas."), Known.Num());
 }
 
@@ -746,7 +900,17 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 		WordTarget.Reset();
 	}
 	int32 Want = 0;
-	if (bNewWorldMenuOpen) { Want = 1; }
+	if (bTitleOpen || bPauseOpen)
+	{
+		// The menus come before everything: whatever else was open is closed.
+		Want = bTitleOpen ? 8 : 7;
+		bPauseOpen = bPauseOpen && !bTitleOpen;
+		bNewWorldMenuOpen = false;
+		if (Knowledge->IsGrimoireOpen()) { Knowledge->SetGrimoireOpen(false); }
+		if (Satchel->IsOpen()) { Satchel->Close(); }
+		if (Wardrobe->IsPanelOpen()) { Wardrobe->ClosePanel(); }
+	}
+	else if (bNewWorldMenuOpen) { Want = 1; }
 	else if (Knowledge->IsGrimoireOpen()) { Want = 2; }
 	else if (EnchantTarget.IsValid()) { Want = 3; }
 	else if (WordTarget.IsValid()) { Want = 4; }
@@ -770,9 +934,15 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 		case 4: return WordScreen;
 		case 5: return BuildMenuScreen;
 		case 6: return PuzzleMapScreen;
+		case 7: case 8: return MenuScreen;
 		default: return nullptr;
 		}
 	};
+	// The pause menu stops the world (the title does not: the world lives behind it).
+	if (UGameplayStatics::IsGamePaused(this) != (Want == 7))
+	{
+		UGameplayStatics::SetGamePaused(this, Want == 7);
+	}
 	UUserWidget* Shown = WidgetOf(ShownScreen);
 	const bool bShownUp = Shown && Shown->IsInViewport();
 	// The enchantment screen follows the piece aimed at: R on another piece while it is open shows that one.
@@ -930,6 +1100,90 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 		PuzzleMapScreen->Open(MapCentre, bMapKeepView);
 		bMapKeepView = false;
 		Focus = PuzzleMapScreen;
+		break;
+	case 7:
+	case 8:
+		if (!MenuScreen)
+		{
+			MenuScreen = CreateWidget<UWWMenuWidget>(PC, UWWMenuWidget::StaticClass());
+			MenuScreen->OnResume = [WeakThis, Resync]()
+			{
+				if (!WeakThis.IsValid()) { return; }
+				if (WeakThis->bTitleOpen)
+				{
+					if (AWWGameMode* Mode = AWWGameMode::Get(WeakThis.Get()))
+					{
+						Mode->ShowMessage(WeakThis->bTitleHasSave ? TEXT("World restored. Welcome back, Worldweaver.") : TEXT("A new world awaits. Shape it as you will."), 6.f);
+					}
+				}
+				WeakThis->bTitleOpen = false;
+				WeakThis->bPauseOpen = false;
+				Resync();
+			};
+			MenuScreen->OnSave = [WeakThis]()
+			{
+				AWWGameMode* Mode = WeakThis.IsValid() ? AWWGameMode::Get(WeakThis.Get()) : nullptr;
+				if (Mode && WeakThis->MenuScreen)
+				{
+					WeakThis->MenuScreen->SetStatus(Mode->SaveWorld() ? TEXT("The world is saved.") : TEXT("Saving failed: see the log."));
+				}
+			};
+			MenuScreen->OnToTitle = [WeakThis, Resync]()
+			{
+				AWWGameMode* Mode = WeakThis.IsValid() ? AWWGameMode::Get(WeakThis.Get()) : nullptr;
+				if (!Mode) { return; }
+				if (!Mode->SaveWorld())
+				{
+					WeakThis->MenuScreen->SetStatus(TEXT("Saving failed, so you stay here: see the log."));
+					return;
+				}
+				WeakThis->bPauseOpen = false;
+				WeakThis->OpenTitle(true);
+				Resync();
+			};
+			MenuScreen->OnQuit = [WeakThis](bool bSave)
+			{
+				if (WeakThis.IsValid()) { WeakThis->LeaveGame(bSave); }
+			};
+			MenuScreen->OnPreviewLook = [WeakThis](bool bWoman)
+			{
+				if (!WeakThis.IsValid()) { return; }
+				if (!WeakThis->LookBackup)
+				{
+					WeakThis->LookBackup = NewObject<UWWSaveGame>(WeakThis.Get());
+					WeakThis->Wardrobe->Capture(WeakThis->LookBackup);
+					WeakThis->LookBackup->bHasTextiles = true;
+				}
+				WeakThis->Wardrobe->NewWardrobe(bWoman);
+			};
+			MenuScreen->OnCancelLook = [WeakThis]()
+			{
+				if (WeakThis.IsValid() && WeakThis->LookBackup)
+				{
+					WeakThis->Wardrobe->Restore(WeakThis->LookBackup);
+					WeakThis->LookBackup = nullptr;
+				}
+			};
+			MenuScreen->OnWeave = [WeakThis, Resync](int32 Seed, bool bWoman)
+			{
+				AWWGameMode* Mode = WeakThis.IsValid() ? AWWGameMode::Get(WeakThis.Get()) : nullptr;
+				if (!Mode) { return; }
+				// A new wizard with the usual first ideas, a man or a woman as chosen.
+				TArray<FName> Known;
+				for (int32 I = 0; I < WWKnowledge::GNumTopics; ++I)
+				{
+					if (WWKnowledge::GTopics[I].bStarting) { Known.Add(FName(ANSI_TO_TCHAR(WWKnowledge::GTopics[I].Id))); }
+				}
+				WeakThis->LookBackup = nullptr;
+				WeakThis->bTitleOpen = false;
+				Mode->NewWorld(Seed, &Known);
+				WeakThis->Wardrobe->NewWardrobe(bWoman);
+				Resync();
+			};
+		}
+		MenuScreen->AddToViewport(80);
+		MenuScreen->Open(Want == 8 ? UWWMenuWidget::EKind::Title : UWWMenuWidget::EKind::Pause, bTitleHasSave);
+		Focus = MenuScreen;
 		break;
 	default:
 		break;

@@ -95,6 +95,8 @@ public:
 private:
 	USkeletalMeshComponent* MakePart(const TCHAR* Name);
 	void UpdateHairVisibility();
+	/** Sets a hat on the head as the body's shape left it (hats are rigid on the head bone and carry no body morphs). */
+	void FitHeadwear();
 	void ApplyCloth(UMaterialInstanceDynamic* MID, const WWTextiles::FGarment& G, const std::vector<WWTextiles::FMotif>* CustomMotifs);
 
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Body;
@@ -114,4 +116,12 @@ private:
 	bool bHoodUp = false;
 	bool bWantsHair = true;
 	FString HairName, BeardName;
+	/** How the body's shape moved and sized the top of the head (cm, ratio): a hat follows. */
+	float HeadDrop = 0.f;
+	float HeadScale = 1.f;
+
+public:
+	/** For the playtests: where a hat sits against the model's own head (cm lower) and how big (ratio). */
+	float GetHeadDrop() const { return HeadDrop; }
+	float GetHeadScale() const { return HeadScale; }
 };

@@ -74,7 +74,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "World")
 	bool bAutoLoadOnStart = true;
 
+	/** How many doorways had the ground at their doorstep levelled when this world was made or loaded. */
+	int32 GetDoorwaysSettled() const { return DoorwaysSettled; }
+
+	/**
+	 * Levels a small patch of ground outside any doorway whose doorstep is too high to step up (more than 32 cm below
+	 * the sill) or buried (the ground up at the sill), as later levelling can leave it; props standing on the patch
+	 * move with the ground. Runs when a world is made or loaded (so worlds saved before it are mended) and after a
+	 * structure is summoned. Returns how many doorways it levelled.
+	 */
+	int32 SettleDoorways();
+
 private:
+	int32 DoorwaysSettled = 0;
+	/** A world is being made or loaded: SummonStructure leaves the doorsteps to the pass at the end. */
+	bool bBuildingWorld = false;
 	void GenerateFreshWorld(int32 Seed);
 	void ApplySaveToWorld(const UWWSaveGame* Save);
 	void ApplySaveToPlayer(const UWWSaveGame* Save);

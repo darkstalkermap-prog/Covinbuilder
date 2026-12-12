@@ -97,6 +97,8 @@ private:
 	// Sculpted blocks (WWPlaytestSculpt.cpp): raise, carve, add, smooth; the load set checks the block came back exactly.
 	void TickSculpt(float DeltaSeconds);
 	void TickSculptLoad(float DeltaSeconds);
+	void TickDoors(float DeltaSeconds);
+	void TickMenus(float DeltaSeconds);
 	/** Levels a dry yard of this radius away from anything built (flattest of three rings of spots round the wizard)
 	 *  and clears its plants; OutCentre is its middle at the levelled height, OutSpread how much the ground varied.
 	 *  With MinAbove, only ground at least that high above the water will do (looked for further out). */
@@ -145,6 +147,8 @@ private:
 	FString Log;
 
 	TMap<FKey, int32> TapFrames;   // keys pressed by Tap, released a few frames later
+	TSet<FKey> HeldKeys;           // keys pressed by Hold and not yet let go
+	bool bWasForeground = true;    // the game window had the focus last frame
 
 	// Walk.
 	TArray<FVector> Waypoints;

@@ -163,7 +163,9 @@ bool AWWPlaytest::UiClick(UWidget* Widget, const FVector2D& At)
 	const TSet<FKey> NoButtons;
 	const TSet<FKey> Left = { EKeys::LeftMouseButton };
 	// Move first (so the button under the pointer is hovered), then press and let go; all at once, so the real
-	// pointer, wherever it is, cannot slip in between.
+	// pointer, wherever it is, cannot slip in between. A widget still holding the mouse (the game view takes it
+	// when the window's focus changes) would get the click instead of the one under the pointer: let it go first.
+	App.ReleaseAllPointerCapture();
 	App.ProcessMouseMoveEvent(FPointerEvent(0, P, P - FVector2D(1.0, 1.0), NoButtons, EKeys::Invalid, 0.f, FModifierKeysState()));
 	App.ProcessMouseButtonDownEvent(NativeWindow(), FPointerEvent(0, P, P, Left, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
 	App.ProcessMouseButtonUpEvent(FPointerEvent(0, P, P, NoButtons, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
@@ -190,6 +192,7 @@ bool AWWPlaytest::UiDrag(UWidget* Widget, const TArray<FVector2D>& Points)
 	FSlateApplication& App = FSlateApplication::Get();
 	const TSet<FKey> NoButtons;
 	const TSet<FKey> Left = { EKeys::LeftMouseButton };
+	App.ReleaseAllPointerCapture();
 	App.ProcessMouseMoveEvent(FPointerEvent(0, Screen[0], Screen[0] - FVector2D(1.0, 1.0), NoButtons, EKeys::Invalid, 0.f, FModifierKeysState()));
 	App.ProcessMouseButtonDownEvent(NativeWindow(), FPointerEvent(0, Screen[0], Screen[0], Left, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
 	for (int32 I = 1; I < Screen.Num(); ++I)

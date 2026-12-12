@@ -22,6 +22,8 @@ class UWWBuildMenuWidget;
 class UWWEnchantWidget;
 class UWWPuzzleMapScreen;
 class UWWWordWidget;
+class UWWMenuWidget;
+class UWWSaveGame;
 class AWWBuildPiece;
 
 /**
@@ -74,6 +76,15 @@ public:
 	/** A new wizard walks into a new world: knows exactly these ideas, blank grimoire, new satchel, plain clothes. */
 	void BeginAnew(const TArray<FName>& Known);
 
+	/** The title screen (at start) and the pause menu (Esc in the world); null until first opened. */
+	UWWMenuWidget* GetMenuScreen() const { return MenuScreen; }
+	/** Shows the title over the world: Continue (a saved world was loaded) or Begin, New world, Settings, Credits, Quit. */
+	void OpenTitle(bool bHasSave);
+	bool IsTitleOpen() const { return bTitleOpen; }
+	bool IsPauseMenuOpen() const { return bPauseOpen; }
+	/** Saves first if asked (and stays if saving fails), then quits the game. */
+	void LeaveGame(bool bSave);
+
 	/** What the interact key would do to whatever is being looked at; empty if nothing. */
 	const FString& GetAimPrompt() const { return AimPrompt; }
 	bool IsFirstPerson() const { return bFirstPerson; }
@@ -104,6 +115,8 @@ public:
 private:
 	void HandleLook(APlayerController* PC);
 	void HandleMovement(APlayerController* PC);
+	/** Eases the wizard sideways into a doorway he is walking at a little off its middle; pushes ordinary closed doors open. */
+	void EaseThroughDoorways(const FVector& Want, float DeltaSeconds);
 	void HandleSystemKeys(APlayerController* PC);
 	void BuildSpellContext(APlayerController* PC, FWWSpellContext& OutContext) const;
 	void SetFirstPerson(bool bInFirstPerson);
@@ -157,8 +170,19 @@ private:
 	bool bMapUnderEnchant = false;
 	bool bMapKeepView = false;
 	FVector MapCentre = FVector::ZeroVector;
-	/** Which screen is on show: 0 none, 1 new world, 2 grimoire, 3 enchantment, 4 word, 5 build menu, 6 puzzle map. */
+	/** Which screen is on show: 0 none, 1 new world, 2 grimoire, 3 enchantment, 4 word, 5 build menu, 6 puzzle map,
+	 *  7 pause menu, 8 title. */
 	int32 ShownScreen = 0;
+	UPROPERTY() TObjectPtr<UWWMenuWidget> MenuScreen;
+	bool bTitleOpen = false;
+	bool bPauseOpen = false;
+	bool bTitleHasSave = false;
+	/** The wardrobe as it was before the title's new-world page tried a look on (Back puts it back). */
+	UPROPERTY() TObjectPtr<UWWSaveGame> LookBackup;
+	/** Takes the mouse speed, inverted mouse and field of view from the settings. */
+	void ApplyControls();
+	FDelegateHandle ControlsChangedHandle;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Robe;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Head;
@@ -178,7 +202,17 @@ private:
 	bool bHuman = false;
 	bool bStudio = false;
 	bool bStudioWasFirstPerson = false;
+	/** Which framing the studio view has: 0 the wardrobe's, 1 the title's, 2 the new-world page's. */
+	int32 StudioFraming = 0;
 	int32 StudioOpenCount = -1;
-	/** Real time until which Enter / N answer the "leave the world?" question. */
-	double QuitPromptUntil = -1.0;
+	/** How long the wizard has walked into one closed door. */
+	float DoorPush = 0.f;
+	TWeakObjectPtr<AActor> DoorPushed;
+public:
+	/** Door assist (on unless -WWNoDoorAssist): for the doors playtest's before/after numbers. */
+	static bool DoorAssistOn();
+	/** How many frames the door assist eased the wizard sideways (the doors playtest reads it). */
+	int32 GetDoorAssists() const { return DoorAssists; }
+private:
+	int32 DoorAssists = 0;
 };

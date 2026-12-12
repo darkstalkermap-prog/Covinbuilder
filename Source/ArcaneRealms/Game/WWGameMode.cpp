@@ -14,6 +14,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Game/WWSettings.h"
 #include "Knowledge/WWKnowledgeComponent.h"
 #include "Magic/WWSpellbookComponent.h"
 #include "Player/WWWizardCharacter.h"
@@ -63,6 +64,7 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Super::InitGame(MapName, Options, ErrorMessage);
 
 	WWGraphics::ApplyStartup();
+	WWSettings::ApplyStartup();
 
 	// The world is built here, before any player logs in, so the wizard spawns onto solid ground.
 	UWorld* World = GetWorld();
@@ -122,18 +124,28 @@ void AWWGameMode::StartPlay()
 {
 	Super::StartPlay();
 
+	const bool bRestored = PendingSave != nullptr;
 	if (PendingSave)
 	{
 		ApplySaveToPlayer(PendingSave);
 		PendingSave = nullptr;
-		ShowMessage(TEXT("World restored. Welcome back, Worldweaver."), 5.f);
-	}
-	else
-	{
-		ShowMessage(TEXT("A new world awaits. Shape it as you will."), 6.f);
 	}
 
 	const FString CaptureFolder = AWWCaptureDirector::RequestedFolder();
+	// A player starts at the title screen (the world already lives behind it); benchmark captures and playtests start
+	// in the world, as does -WWNoTitle.
+	AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	const bool bTitle = Wizard && CaptureFolder.IsEmpty() && AWWPlaytest::RequestedSet().IsEmpty()
+		&& !FParse::Param(FCommandLine::Get(), TEXT("WWNoTitle"));
+	if (bTitle)
+	{
+		Wizard->OpenTitle(bRestored);
+	}
+	else
+	{
+		ShowMessage(bRestored ? TEXT("World restored. Welcome back, Worldweaver.") : TEXT("A new world awaits. Shape it as you will."), bRestored ? 5.f : 6.f);
+	}
+
 	if (!CaptureFolder.IsEmpty())
 	{
 		if (AWWCaptureDirector* Capture = GetWorld()->SpawnActor<AWWCaptureDirector>())
@@ -181,19 +193,24 @@ void AWWGameMode::GenerateFreshWorld(int32 Seed)
 	}
 	Environment->SetTimeOfDay(9.5f);
 
+	bBuildingWorld = true;
+	// The clothier first: its levelled plot (a 16 m circle) reaches the cottage's doorstep, and the cottage, levelled
+	// after it, keeps its own ground.
+	Textiles->Reset(static_cast<uint32>(Seed));
+	SummonClothier();
 	const TArray<FWWStructureDef>& Structures = FWWBuildCatalog::Structures();
 	if (Structures.Num() > 0)
 	{
 		SummonStructure(Structures[0], FVector(0.f, 1500.f, 0.f), 0.f);
 	}
-	Textiles->Reset(static_cast<uint32>(Seed));
-	SummonClothier();
 	SummonVillage();
 	GenerateKarst(Seed);
 	SummonStiltVillage();
 	Glow->Initialize(Terrain, Vegetation, Environment, Seed);
 	Puzzles->GenerateInitial(Seed);
-	UE_LOG(LogArcane, Log, TEXT("Generated world from seed %d: %d plants."), Seed, Vegetation->GetPlantCount());
+	DoorwaysSettled = SettleDoorways();
+	bBuildingWorld = false;
+	UE_LOG(LogArcane, Log, TEXT("Generated world from seed %d: %d plants, %d doorsteps levelled."), Seed, Vegetation->GetPlantCount(), DoorwaysSettled);
 }
 
 TArray<AWWBuildPiece*> AWWGameMode::SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw)
@@ -214,7 +231,135 @@ TArray<AWWBuildPiece*> AWWGameMode::SummonStructure(const FWWStructureDef& Struc
 	{
 		Vegetation->RemovePlants(Base, Structure.FootprintRadius);
 	}
-	return FWWBuildCatalog::SpawnStructure(GetWorld(), Structure, FTransform(FRotator(0.f, Yaw, 0.f), Base));
+	TArray<AWWBuildPiece*> Spawned = FWWBuildCatalog::SpawnStructure(GetWorld(), Structure, FTransform(FRotator(0.f, Yaw, 0.f), Base));
+	if (!bBuildingWorld)
+	{
+		// A summons levels a wide plot: it may have left a neighbour's doorstep too high, or this one's.
+		SettleDoorways();
+	}
+	return Spawned;
+}
+
+int32 AWWGameMode::SettleDoorways()
+{
+	if (!Terrain)
+	{
+		return 0;
+	}
+	// Doorways: where the middle of the sill is (piece space), and whether the outside is plainly local -Y (round walls).
+	struct FDoorKind { const TCHAR* Id; FVector Local; bool bRing; };
+	static const FDoorKind Kinds[] = {
+		{ TEXT("WallDoor"), FVector::ZeroVector, false }, { TEXT("LaneDoor"), FVector::ZeroVector, false },
+		{ TEXT("LaneShopFront"), FVector(-51.5f, 0.f, 0.f), false }, { TEXT("TowerBase"), FVector(0.f, -250.f, 20.f), true },
+		{ TEXT("MushroomStem"), FVector(0.f, -230.f, 20.f), true }, { TEXT("TreeHouse"), FVector(0.f, -240.f, 20.f), true } };
+	// Small things that stand on the ground and should go down or up with it.
+	static const TSet<FName> Props = { TEXT("Planter"), TEXT("Lantern"), TEXT("Barrel"), TEXT("Crate"), TEXT("DryingLine"), TEXT("NetRack"),
+		TEXT("Bench"), TEXT("Signpost"), TEXT("Well"), TEXT("Cart") };
+	TArray<AWWBuildPiece*> All;
+	for (TActorIterator<AWWBuildPiece> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsGhost() && !It->IsActorBeingDestroyed())
+		{
+			All.Add(*It);
+		}
+	}
+	const float Water = Terrain->GetWaterLevel();
+	int32 Settled = 0;
+	for (AWWBuildPiece* Door : All)
+	{
+		const FDoorKind* Kind = nullptr;
+		for (const FDoorKind& K : Kinds)
+		{
+			if (Door->GetDefId() == FName(K.Id)) { Kind = &K; }
+		}
+		if (!Kind)
+		{
+			continue;
+		}
+		const FTransform X = Door->GetActorTransform();
+		const FVector Sill = X.TransformPosition(Kind->Local);
+		FVector Out = -X.GetUnitAxis(EAxis::Y);
+		FVector Along = X.GetUnitAxis(EAxis::X);
+		Out.Z = 0.f;
+		Along.Z = 0.f;
+		Out = Out.GetSafeNormal();
+		Along = Along.GetSafeNormal();
+		if (!Kind->bRing)
+		{
+			// The building stands on the side with more of its pieces.
+			FVector Sum = FVector::ZeroVector;
+			int32 Near = 0;
+			for (const AWWBuildPiece* Other : All)
+			{
+				if (Other != Door && FVector::Dist2D(Other->GetActorLocation(), Sill) < 600.f)
+				{
+					Sum += Other->GetActorLocation();
+					++Near;
+				}
+			}
+			if (Near > 0 && FVector::DotProduct(Sum / Near - Sill, Out) > 0.f)
+			{
+				Out = -Out;
+			}
+		}
+		const float Sill_Z = Sill.Z;
+		const float Target = Sill_Z - 14.f;
+		if (Target < Water + 10.f)
+		{
+			continue;   // a door at the water (a jetty, a stilt hut) is not on the land
+		}
+		bool bNeed = false, bRaised = false;
+		float Lowest = TNumericLimits<float>::Max(), Highest = -TNumericLimits<float>::Max();
+		for (float D : { 45.f, 105.f, 165.f })
+		{
+			for (float A : { -45.f, 0.f, 45.f })
+			{
+				const FVector P = Sill + Out * D + Along * A;
+				const float H = Terrain->GetHeightAt(P.X, P.Y);
+				Lowest = FMath::Min(Lowest, H);
+				Highest = FMath::Max(Highest, H);
+			}
+		}
+		bNeed = Lowest < Sill_Z - 32.f || Highest > Sill_Z - 4.f;
+		bRaised = Sill_Z - Lowest > 160.f;   // a raised floor reached by its own stair or ramp: leave it
+		if (!bNeed || bRaised)
+		{
+			continue;
+		}
+		const FVector Centre = Sill + Out * 110.f;
+		// Props on the patch keep their height above the ground.
+		TArray<TPair<AWWBuildPiece*, float>> Standing;
+		for (AWWBuildPiece* Other : All)
+		{
+			const FVector L = Other->GetActorLocation();
+			if (Props.Contains(Other->GetDefId()) && FVector::Dist2D(L, Centre) < 260.f)
+			{
+				const float Under = Terrain->GetHeightAt(L.X, L.Y);
+				if (FMath::Abs(L.Z - Under) < 25.f)
+				{
+					Standing.Add({ Other, L.Z - Under });
+				}
+			}
+		}
+		for (int32 Pass = 0; Pass < 4; ++Pass)
+		{
+			Terrain->ApplyBrush(EWWTerrainBrush::Flatten, FVector(Centre.X, Centre.Y, Target), 230.f, 1.f, Target);
+		}
+		for (const TPair<AWWBuildPiece*, float>& S : Standing)
+		{
+			FVector L = S.Key->GetActorLocation();
+			L.Z = Terrain->GetHeightAt(L.X, L.Y) + S.Value;
+			S.Key->SetActorLocation(L);
+		}
+		if (Vegetation)
+		{
+			Vegetation->RemovePlants(FVector(Centre.X, Centre.Y, Target), 160.f);
+		}
+		++Settled;
+		UE_LOG(LogArcane, Log, TEXT("Doorstep levelled at %s (%s): the ground there ran %.0f to %.0f cm against the sill."),
+			*Sill.ToCompactString(), *Door->GetDefId().ToString(), Lowest - Sill_Z, Highest - Sill_Z);
+	}
+	return Settled;
 }
 
 void AWWGameMode::SummonClothier()
@@ -243,7 +388,9 @@ void AWWGameMode::SummonVillage(const TArray<FName>& Only)
 	// Ground to keep clear: the wizard's first spot, and everything already built (the cottage,
 	// the clothier, mysteries, the player's own work). A summons levels a circle of 2.2 x its
 	// footprint, so the gap is measured from that circle.
-	struct FKeepOut { FVector2D At; float Radius; bool bVillage; };
+	// Plot: for a village structure already placed, how far its own ground reaches (its footprint, doorsteps and the
+	// things outside them); a later plot's levelling must stay off it.
+	struct FKeepOut { FVector2D At; float Radius; bool bVillage; float Plot = 0.f; };
 	TArray<FKeepOut> Keep;
 	Keep.Add({ FVector2D(0.f, -350.f), 600.f, false });
 	for (TActorIterator<AWWBuildPiece> It(GetWorld()); It; ++It)
@@ -286,8 +433,10 @@ void AWWGameMode::SummonVillage(const TArray<FName>& Only)
 				bool bClear = true;
 				for (const FKeepOut& K : Keep)
 				{
-					// Village plots may share the soft outer rim of their levelling: their ground is alike.
-					if (FVector2D::Distance(K.At, At) < K.Radius + (K.bVillage ? 0.6f : 1.f) * Levelled)
+					// Village plots may share the soft outer rim of their levelling (their ground is alike), but a new
+					// plot's levelling must not reach a placed one's own ground: it re-levelled its doorsteps before.
+					const float Need = K.bVillage ? FMath::Max(K.Radius + 0.6f * Levelled, K.Plot + Levelled) : K.Radius + Levelled;
+					if (FVector2D::Distance(K.At, At) < Need)
 					{
 						bClear = false;
 						break;
@@ -330,7 +479,7 @@ void AWWGameMode::SummonVillage(const TArray<FName>& Only)
 		SummonStructure(*Def, FVector(Best.X, Best.Y, 0.f), Yaw);
 		const float Ground = FMath::Max(Terrain->GetHeightAt(Best.X, Best.Y), Water + 30.f);
 		VillageSites.Add({ Id, FVector(Best.X, Best.Y, Ground), Yaw });
-		Keep.Add({ Best, 0.6f * Levelled + 200.f, true });
+		Keep.Add({ Best, 0.6f * Levelled + 200.f, true, Def->FootprintRadius + 300.f });
 		UE_LOG(LogArcane, Log, TEXT("Village: %s at %s, yaw %.0f."), *Id.ToString(), *Best.ToString(), Yaw);
 	}
 }
@@ -614,6 +763,7 @@ void AWWGameMode::NewWorld(int32 Seed, const TArray<FName>* NewWizard)
 
 void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 {
+	bBuildingWorld = true;
 	Puzzles->ClearAll();
 	DestroyAllPieces();
 
@@ -700,6 +850,9 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 		SummonStiltVillage();
 	}
 	Glow->Initialize(Terrain, Vegetation, Environment, Save->Seed);
+	// Worlds saved before the doorsteps were looked after are mended here (and saved so at the next save).
+	DoorwaysSettled = SettleDoorways();
+	bBuildingWorld = false;
 }
 
 void AWWGameMode::ApplySaveToPlayer(const UWWSaveGame* Save)

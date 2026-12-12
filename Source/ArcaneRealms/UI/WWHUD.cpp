@@ -91,7 +91,7 @@ void AWWHUD::DrawHUD()
 		TEXT("R interact   B study   J grimoire   K learning mode"),
 		TEXT("H hint   Shift+H hints on / off"),
 		TEXT("T +1 hour   [ ] time speed   M game mode"),
-		TEXT("O sound mixer   F5 save   F6 load   F7 new world   Esc quit"),
+		TEXT("O sound mixer   F5 save   F6 load   F7 new world   Esc menu"),
 		TEXT("I wardrobe   P mirror   R at a loom, wheel, vat, table or counter"),
 		TEXT("U satchel   R gather, or work at a bench, hearth or cauldron"),
 	};

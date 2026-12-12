@@ -251,15 +251,35 @@ void UWWDresserComponent::ApplyLook(const FWWLook& Look)
 	// Body and face: the leader's morphs are taken by every garment and hair piece that has the same target.
 	Body->ClearMorphTargets();
 	const TArray<FWWLook::FSlider>& Sliders = FWWLook::Sliders();
+	// How far each body morph moves the top of the head (cm down) and how much it sizes the head, measured on the
+	// model in Blender (the scalp ring's mean: Feminine 14.0 cm and 0.913, Younger 15.0 and 0.964, Older 3.5 and
+	// 0.997; the others leave the head alone).
+	struct FHeadMove { const TCHAR* Morph; float Drop; float Scale; };
+	static const FHeadMove HeadMoves[] = { { TEXT("Feminine"), 14.03f, 0.913f }, { TEXT("Younger"), 14.96f, 0.964f }, { TEXT("Older"), 3.46f, 0.997f } };
+	HeadDrop = 0.f;
+	HeadScale = 1.f;
+	auto Morph = [&](const TCHAR* Name, float Weight)
+	{
+		Body->SetMorphTarget(Name, Weight);
+		for (const FHeadMove& M : HeadMoves)
+		{
+			if (FCString::Strcmp(M.Morph, Name) == 0)
+			{
+				HeadDrop += M.Drop * Weight;
+				HeadScale += (M.Scale - 1.f) * Weight;
+			}
+		}
+	};
 	for (int32 I = 0; I < Sliders.Num(); ++I)
 	{
 		const float V = Look.Get(I);
-		Body->SetMorphTarget(Sliders[I].Plus, FMath::Max(V, 0.f));
+		Morph(Sliders[I].Plus, FMath::Max(V, 0.f));
 		if (Sliders[I].Minus[0])
 		{
-			Body->SetMorphTarget(Sliders[I].Minus, FMath::Max(-V, 0.f));
+			Morph(Sliders[I].Minus, FMath::Max(-V, 0.f));
 		}
 	}
+	FitHeadwear();
 	if (bDressFormBody)
 	{
 		return;
@@ -503,6 +523,10 @@ void UWWDresserComponent::Wear(int32 Slot, const WWTextiles::FGarment* Garment, 
 	}
 	Comp->SetVisibility(true);
 	Comp->ClearMorphTargets();
+	if (Slot == WWTextiles::SlotHead)
+	{
+		FitHeadwear();
+	}
 	const WWTextiles::FPatternDef& P = WWTextiles::GPatterns[Garment->Pattern];
 	for (int32 I = 0; I < WWTextiles::NumParams(Garment->Pattern); ++I)
 	{
@@ -521,6 +545,19 @@ void UWWDresserComponent::Wear(int32 Slot, const WWTextiles::FGarment* Garment, 
 		ApplyCloth(MID, *Garment, CustomMotifs);
 	}
 	UpdateHairVisibility();
+}
+
+void UWWDresserComponent::FitHeadwear()
+{
+	if (!Garments.IsValidIndex(WWTextiles::SlotHead) || !Garments[WWTextiles::SlotHead])
+	{
+		return;
+	}
+	// The hat is sized about the model's feet (its component's origin), so it is set back up to the head's new top.
+	const float Top = 178.f;   // the model's head top, cm above its feet
+	USkeletalMeshComponent* Hat = Garments[WWTextiles::SlotHead];
+	Hat->SetRelativeScale3D(FVector(HeadScale));
+	Hat->SetRelativeLocation(FVector(0.f, 0.f, (Top - HeadDrop) - Top * HeadScale));
 }
 
 void UWWDresserComponent::TakeOffAll()
