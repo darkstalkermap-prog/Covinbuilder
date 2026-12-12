@@ -177,14 +177,57 @@ def build_worn_cloth_material(normal, height, rag, patch, replace=False):
     return mat
 
 
+# ------------------------------------------------------------------ painted pieces (fitted from a reference sheet)
+def build_painted_material(albedo, detail, fibre, replace=False):
+    """M_WW_Painted: a piece painted from the reference sheet (Tools/Character/fit_outfit.py): its own colour picture,
+    a detail normal made from that picture's light and dark (folds, seams, patch edges, stitches), and a fine wool-fibre
+    normal tiled over it for close views. Cloth shading with fuzz, like the wardrobe's cloth."""
+    mat = wc._new_material("M_WW_Painted", replace)
+    if mat is None:
+        return _eal.load_asset(wc.MATS + "/M_WW_Painted")
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLOTH)
+    mat.set_editor_property("two_sided", True)
+    g = base._Graph(mat)
+    S = lambda n, v: wc._scalar(g, n, v)
+    V = lambda n, c: wc._vector(g, n, c)
+    uv = g.node(unreal.MaterialExpressionTextureCoordinate)
+    a = wc._tex_param(g, "Albedo", albedo, base._COLOR, uv)
+    col = g.mul(g.mul(a, 1.0, "RGB"), V("Tint", (1.0, 1.0, 1.0)))
+    lum = g.node(unreal.MaterialExpressionDesaturation)
+    g.link(col, "", lum, "")
+    col = g.lerp(lum, col, S("Saturation", 1.0))
+    col = g.mul(col, S("Brightness", 1.0))
+    _mel.connect_material_property(col, "", _MP.MP_BASE_COLOR)
+    _mel.connect_material_property(S("Roughness", 0.92), "", _MP.MP_ROUGHNESS)
+    _mel.connect_material_property(S("Specular", 0.35), "", _MP.MP_SPECULAR)
+    # normals: the picture's own relief, then the wool fibre over it (whiteout blend)
+    dn = wc._tex_param(g, "DetailNormal", detail, base._NORMAL, uv)
+    fn = wc._tex_param(g, "FibreNormal", fibre, base._NORMAL, g.mul(uv, S("FibreTile", 48.0)))
+    flat = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0, 0, 1, 1))
+    d = g.lerp(flat, dn, S("DetailStrength", 0.8), "", "RGB")
+    f = g.lerp(flat, fn, S("FibreStrength", 0.45), "", "RGB")
+    xy = g.add(g.mask(d, "rg"), g.mask(f, "rg"))
+    z = g.mul(g.mask(d, "b"), g.mask(f, "b"))
+    nrm = g.node(unreal.MaterialExpressionNormalize)
+    g.link(g.append(xy, z), "", nrm, "")
+    _mel.connect_material_property(nrm, "", _MP.MP_NORMAL)
+    _mel.connect_material_property(g.mul(col, S("FuzzTint", 1.4)), "", _MP.MP_SUBSURFACE_COLOR)
+    c0 = _custom(0)
+    if c0 is not None:
+        _mel.connect_material_property(S("Fuzz", 0.55), "", c0)
+    wc._finish(mat)
+    return mat
+
+
 # ------------------------------------------------------------------ Ashroad
 ASHROAD_SLOTS = {
     # mesh part: {slot prefix: (instance name, parent kind, settings)}
     "Hair": {"M_Hair": ("MI_Ashroad_Hair", "hair", {"v": {"HairColor": (0.47, 0.43, 0.39)}})},
     "Beard": {"M_Beard": ("MI_Ashroad_Beard", "hair", {"v": {"HairColor": (0.66, 0.61, 0.55)}, "s": {"RootDark": 0.7}}),
-              "M_Braid": ("MI_Ashroad_Braid", "braid", {"v": {"HairColor": (0.64, 0.59, 0.53)}, "s": {"RootDark": 1.0, "RootOcclusion": 1.0}}),
+              "M_Braid": ("MI_Ashroad_Braid", "braid", {"v": {"HairColor": (0.46, 0.42, 0.38)}, "s": {"RootDark": 1.0, "RootOcclusion": 1.0}}),
               "M_Wood": ("MI_Ashroad_Wood", "cloth", {"weave": "Leather", "v": {"MainColor": (0.16, 0.075, 0.03), "LiningColor": (0.16, 0.075, 0.03)},
                                                      "s": {"Roughness": 0.45, "Fuzz": 0.0, "WeaveScale": 8.0}})},
+    "Braid": None,     # the beard's braid and bead alone (filled in below from "Beard")
     "Hat": {"M_Felt": ("MI_Ashroad_Felt", "cloth", {"weave": "Felt", "v": {"MainColor": (0.105, 0.100, 0.094), "LiningColor": (0.07, 0.068, 0.064)},
                                                     "s": {"PatchAmount": 0.35, "Seed": 5.0, "PatchTile": 1.0, "Fuzz": 0.7, "Roughness": 0.92, "Dirt": 0.2,
                                                           "Ragged": 0.016, "RagTile": 0.45, "DirtHeight": 0.05,
@@ -204,6 +247,8 @@ ASHROAD_SLOTS = {
              "M_Scarf": ("MI_Ashroad_Scarf", "cloth", {"weave": "Plain", "v": {"MainColor": (0.36, 0.35, 0.33), "LiningColor": (0.33, 0.32, 0.30)},
                                                        "s": {"Ragged": 0.06, "Fuzz": 0.5, "Dirt": 0.35, "DirtHeight": 0.2}})},
 }
+
+ASHROAD_SLOTS["Braid"] = {k: v for k, v in ASHROAD_SLOTS["Beard"].items() if k != "M_Beard"}
 
 
 def _weave(name):
@@ -244,7 +289,171 @@ def import_wizard(wizard, slots, parents, replace=False):
     return made > 0
 
 
+def build_hair_strands_material(replace=False):
+    """M_WW_HairStrands: strand hair (grooms). HairColor, lighter and greyer at random per strand (the groom's seed),
+    a little darker at the root."""
+    mat = wc._new_material("M_WW_HairStrands", replace)
+    if mat is None:
+        return _eal.load_asset(wc.MATS + "/M_WW_HairStrands")
+    hair_model = getattr(unreal.MaterialShadingModel, "MSM_HAIR", None)
+    if hair_model is not None:
+        mat.set_editor_property("shading_model", hair_model)
+    base._try_set(mat, "used_with_hair_strands", True)
+    g = base._Graph(mat)
+    S = lambda n, v: wc._scalar(g, n, v)
+    col = wc._vector(g, "HairColor", (0.42, 0.40, 0.37))
+    attr_cls = getattr(unreal, "MaterialExpressionHairAttributes", None)
+    if attr_cls is not None:
+        ha = g.node(attr_cls)
+        # per-strand seed: some strands lighter (silver), some darker; the root a touch darker
+        try:
+            vary = g.lerp(S("Darker", 0.72), S("Lighter", 1.35), ha, "", "", "Seed")
+            root = g.lerp(S("RootDark", 0.8), 1.0, ha, "", "", "U")
+            col = g.mul(g.mul(col, vary), root)
+        except Exception as e:
+            _note("hair attributes not linked: " + str(e))
+    _mel.connect_material_property(col, "", _MP.MP_BASE_COLOR)
+    _mel.connect_material_property(S("Roughness", 0.45), "", _MP.MP_ROUGHNESS)
+    _mel.connect_material_property(S("Specular", 0.5), "", _MP.MP_SPECULAR)
+    _mel.connect_material_property(S("Scatter", 0.65), "", _MP.MP_METALLIC)   # the hair model reads Metallic as scatter
+    _mel.recompile_material(mat)
+    _eal.save_loaded_asset(mat)
+    return mat
+
+
+def import_groom(abc, destination, replace=True):
+    """A strand groom written by Tools/Character/groom_export.py (Alembic, centimetres)."""
+    name = os.path.splitext(os.path.basename(abc))[0]
+    target = "{}/{}".format(destination, name)
+    if _eal.does_asset_exist(target) and not replace:
+        return _eal.load_asset(target)
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", abc)
+    task.set_editor_property("destination_path", destination)
+    task.set_editor_property("destination_name", name)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("save", True)
+    opt_cls = getattr(unreal, "GroomImportOptions", None)
+    if opt_cls is not None:
+        opts = opt_cls()
+        conv = opts.get_editor_property("conversion_settings")
+        # Blender writes Alembic Y-up and right-handed: turned upright and mirrored like the FBX importer does
+        rot = os.environ.get("WW_GROOM_ROT", "90,0,0")
+        if rot:
+            r = [float(x) for x in rot.split(",")]
+            conv.set_editor_property("rotation", unreal.Vector(r[0], r[1], r[2]))
+        sc = os.environ.get("WW_GROOM_SCALE", "1,-1,1")
+        if sc:
+            r = [float(x) for x in sc.split(",")]
+            conv.set_editor_property("scale", unreal.Vector(r[0], r[1], r[2]))
+        opts.set_editor_property("conversion_settings", conv)
+        _note("groom conversion rotation {} scale {}".format(conv.get_editor_property("rotation"), conv.get_editor_property("scale")))
+        task.set_editor_property("options", opts)
+    wc._tools.import_asset_tasks([task])
+    g = _eal.load_asset(target)
+    _note(("imported groom " + name) if g else ("FAILED to import groom " + abc))
+    return g
+
+
+OUTFIT_PIECES = ("OHat", "Robes", "Mantle", "Robe", "OGear", "OBoots")
+
+
+def import_outfit(wizard, fibre, settings=None, replace=True):
+    """The outfit generated from the wizard's sheet and fitted by Tools/Character/fit_outfit.py: pieces SKM_<W>_<piece>
+    sharing one painted picture (Textures/T_<W>_Outfit_D.png, sRGB) and its detail normal (T_<W>_Outfit_N.png)."""
+    folder = wc._source("Character", "Wizards", wizard)
+    tdir = os.path.join(folder, "Textures")
+    dest = "{}/{}".format(ROOT, wizard)
+    dpng = os.path.join(tdir, "T_{}_Outfit_D.png".format(wizard))
+    npng = os.path.join(tdir, "T_{}_Outfit_N.png".format(wizard))
+    if not os.path.exists(dpng):
+        _note("no outfit picture for " + wizard)
+        return 0
+    tex_d = wc._import_texture(dpng, dest, srgb=True, replace=replace)
+    tex_n = wc._import_texture(npng, dest, normal=True, replace=replace) if os.path.exists(npng) else None
+    mat = build_painted_material(tex_d, tex_n, fibre, replace)
+    st = settings or {}
+    tex = {"Albedo": tex_d}
+    if tex_n:
+        tex["DetailNormal"] = tex_n
+    if fibre:
+        tex["FibreNormal"] = fibre
+    mi = wc._instance("MI_{}_Outfit".format(wizard), mat, tex, st.get("v"), st.get("s"), replace=replace)
+    made = 0
+    for piece in OUTFIT_PIECES:
+        fbx = os.path.join(folder, "SKM_{}_{}.fbx".format(wizard, piece))
+        if not os.path.exists(fbx):
+            continue
+        mesh = wc._import_skeletal(fbx, dest, replace)
+        if mesh:
+            # a piece may have its own look ("pieces": {"OHat": {"s": {...}}}): the same picture, other settings
+            own = (st.get("pieces") or {}).get(piece)
+            pmi = mi
+            if own:
+                pmi = wc._instance("MI_{}_Outfit_{}".format(wizard, piece), mat, tex, dict(st.get("v") or {}, **(own.get("v") or {})),
+                                   dict(st.get("s") or {}, **(own.get("s") or {})), replace=replace)
+            wc._assign(mesh, {"M_Painted": pmi})
+            made += 1
+    _note("{} outfit: {} pieces".format(wizard, made))
+    return made
+
+
+def import_grooms(wizard, replace=True):
+    folder = wc._source("Character", "Wizards", wizard)
+    dest = "{}/{}".format(ROOT, wizard)
+    if not os.path.isdir(folder):
+        return
+    for f in sorted(os.listdir(folder)):
+        if f.lower().endswith(".abc") and f.startswith("GR_"):
+            import_groom(os.path.join(folder, f), dest, replace)
+
+
+POSES = ROOT + "/Poses"
+
+
+def import_pose(fbx, replace=False):
+    """A still pose written by Tools/Character/build_poses.py, as an animation on SK_Mannequin."""
+    name = os.path.splitext(os.path.basename(fbx))[0]
+    target = "{}/{}".format(POSES, name)
+    if _eal.does_asset_exist(target) and not replace:
+        return _eal.load_asset(target)
+    ui = unreal.FbxImportUI()
+    ui.set_editor_property("import_mesh", False)
+    ui.set_editor_property("import_animations", True)
+    ui.set_editor_property("import_materials", False)
+    ui.set_editor_property("import_textures", False)
+    ui.set_editor_property("create_physics_asset", False)
+    ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_ANIMATION)
+    ui.set_editor_property("skeleton", _eal.load_asset(wc.SKELETON))
+    an = ui.get_editor_property("anim_sequence_import_data")
+    base._try_set(an, "animation_length", unreal.FBXAnimationLengthImportType.FBXALIT_EXPORTED_TIME)
+    base._try_set(an, "import_bone_tracks", True)
+    base._try_set(an, "remove_redundant_keys", False)
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", fbx)
+    task.set_editor_property("destination_path", POSES)
+    task.set_editor_property("destination_name", name)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("save", True)
+    task.set_editor_property("options", ui)
+    wc._tools.import_asset_tasks([task])
+    seq = _eal.load_asset(target)
+    _note(("imported pose " + name) if seq else ("FAILED to import pose " + fbx))
+    return seq
+
+
+def import_poses(replace=True):
+    pdir = wc._source("Character", "Poses")
+    if os.path.isdir(pdir):
+        for f in sorted(os.listdir(pdir)):
+            if f.lower().endswith(".fbx"):
+                import_pose(os.path.join(pdir, f), replace)
+
+
 def run(replace=False):
+    import_poses(replace)
     tdir = wc._source("Character", "Wizards", "Textures")
     tex = {}
     for f in sorted(os.listdir(tdir)):
@@ -257,6 +466,15 @@ def run(replace=False):
     cloth = build_worn_cloth_material(n, h, tex["T_Rag"], tex["T_Patch"], replace)
     parents = {"hair": hair, "cloth": cloth, "braid_tex": tex["T_HairBraid"]}
     import_wizard("Ashroad", ASHROAD_SLOTS, parents, replace)
+    build_hair_strands_material(replace)
+    import_grooms("Ashroad", replace)
+    # the picture is the sheet's paint with its shading in it: lifted and cooled to the sheet's charcoal and light grey
+    # under the lookdev light (its key turning with the camera, as the sheet's panels were lit); measured against the
+    # backdrop, the sheet's hat is 0.78 of it and its cloak 0.27
+    import_outfit("Ashroad", n, {"s": {"FibreTile": 40.0, "DetailStrength": 1.0, "FibreStrength": 0.25,
+                                       "Brightness": 1.6, "Saturation": 0.75},
+                                 "v": {"Tint": (0.93, 1.0, 1.06)},
+                                 "pieces": {"OHat": {"s": {"Brightness": 1.15, "Saturation": 0.6, "Fuzz": 0.6, "Specular": 0.2, "Roughness": 1.0}}}}, replace)
 
 
 if __name__ == "__main__":

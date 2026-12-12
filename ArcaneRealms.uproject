@@ -13,6 +13,8 @@
 	"Plugins": [
 		{ "Name": "ProceduralMeshComponent", "Enabled": true },
 		{ "Name": "PythonScriptPlugin", "Enabled": true },
-		{ "Name": "EditorScriptingUtilities", "Enabled": true }
+		{ "Name": "EditorScriptingUtilities", "Enabled": true },
+		{ "Name": "HairStrands", "Enabled": true },
+		{ "Name": "AlembicHairImporter", "Enabled": true }
 	]
 }

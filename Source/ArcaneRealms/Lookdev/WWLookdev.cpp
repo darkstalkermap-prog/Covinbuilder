@@ -15,6 +15,8 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Game/WWAssets.h"
+#include "GroomAsset.h"
+#include "GroomComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HighResScreenshot.h"
 #include "Kismet/GameplayStatics.h"
@@ -107,6 +109,46 @@ void AWWLookdevFigure::Hold(UAnimSequence* Anim, float Time)
 	Body->SetPosition(FMath::Fmod(Time, FMath::Max(Anim->GetPlayLength(), 0.01f)), false);
 	Body->TickAnimation(0.f, false);
 	Body->RefreshBoneTransforms();
+	// once per held pose: where the hand's bones are (component space), to check the palm against the fitting tool
+	static TSet<FString> Logged;
+	if (!Logged.Contains(Anim->GetName()))
+	{
+		Logged.Add(Anim->GetName());
+		FString Line;
+		for (const TCHAR* B : { TEXT("upperarm_l"), TEXT("upperarm_r"), TEXT("lowerarm_l"), TEXT("hand_l"), TEXT("index_01_l"), TEXT("middle_01_l"), TEXT("pinky_01_l"), TEXT("middle_02_l") })
+		{
+			const FVector L = Body->GetBoneLocation(FName(B), EBoneSpaces::ComponentSpace);
+			Line += FString::Printf(TEXT(" %s(%.1f,%.1f,%.1f)"), B, L.X, L.Y, L.Z);
+		}
+		UE_LOG(LogArcane, Log, TEXT("Lookdev bones %s:%s"), *Anim->GetName(), *Line);
+		// where the SKIN puts a child's joint (the parent's skinning transform applied to the mesh's own rest joint) against
+		// where the bone is: equal when the pose and the mesh agree on the bones' rest frames
+		if (const USkinnedAsset* Asset = Body->GetSkinnedAsset())
+		{
+			const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
+			auto RefCS = [&Ref](int32 I)
+			{
+				FTransform T = FTransform::Identity;
+				for (int32 J = I; J != INDEX_NONE; J = Ref.GetParentIndex(J)) { T = T * Ref.GetRefBonePose()[J]; }
+				return T;
+			};
+			FString Skin;
+			for (const TPair<const TCHAR*, const TCHAR*>& PC : { TPair<const TCHAR*, const TCHAR*>(TEXT("lowerarm_l"), TEXT("hand_l")),
+				TPair<const TCHAR*, const TCHAR*>(TEXT("hand_l"), TEXT("middle_01_l")), TPair<const TCHAR*, const TCHAR*>(TEXT("middle_01_l"), TEXT("middle_02_l")),
+				TPair<const TCHAR*, const TCHAR*>(TEXT("hand_l"), TEXT("thumb_01_l")) })
+			{
+				const int32 P = Ref.FindBoneIndex(FName(PC.Key)), C = Ref.FindBoneIndex(FName(PC.Value));
+				if (P == INDEX_NONE || C == INDEX_NONE) { continue; }
+				const FTransform Deform = RefCS(P).Inverse() * Body->GetBoneTransform(P, FTransform::Identity);
+				const FVector ViaSkin = Deform.TransformPosition(RefCS(C).GetLocation());
+				const FVector Bone = Body->GetBoneLocation(FName(PC.Value), EBoneSpaces::ComponentSpace);
+				const FVector X = Deform.TransformVector(FVector(0, 0, 1));
+				Skin += FString::Printf(TEXT(" %s>%s skin(%.1f,%.1f,%.1f) bone(%.1f,%.1f,%.1f) up->(%.2f,%.2f,%.2f)"), PC.Key, PC.Value,
+					ViaSkin.X, ViaSkin.Y, ViaSkin.Z, Bone.X, Bone.Y, Bone.Z, X.X, X.Y, X.Z);
+			}
+			UE_LOG(LogArcane, Log, TEXT("Lookdev skin %s:%s"), *Anim->GetName(), *Skin);
+		}
+	}
 }
 
 USkeletalMeshComponent* AWWLookdevFigure::WearNew(const FString& Folder, const FString& Mesh, const FString& Note)
@@ -127,6 +169,49 @@ USkeletalMeshComponent* AWWLookdevFigure::WearNew(const FString& Folder, const F
 	Extras.Add(Part);
 	Parts.Add(FString::Printf(TEXT("new: %s (%s)"), *Mesh, *Note));
 	return Part;
+}
+
+UGroomComponent* AWWLookdevFigure::WearGroom(const FString& Folder, const FString& Name, const FLinearColor& Colour, const FString& Note)
+{
+	UGroomAsset* Asset = LoadQuiet<UGroomAsset>(FString::Printf(TEXT("%s/%s/%s"), GWizardsDir, *Folder, *Name));
+	if (!Asset || !Body->GetSkeletalMeshAsset())
+	{
+		return nullptr;
+	}
+	UGroomComponent* G = NewObject<UGroomComponent>(this, *Name);
+	G->SetupAttachment(Body, TEXT("head"));
+	// The strands were written where his head is in the bind pose (the body's own space): undo the head bone's place so
+	// they sit there in the bind pose and turn with the head from it. -WWGroomFix=pitch,yaw,roll fixes the importer's axes.
+	const FReferenceSkeleton& Ref = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	FTransform HeadCS = FTransform::Identity;
+	for (int32 B = Ref.FindBoneIndex(TEXT("head")); B != INDEX_NONE; B = Ref.GetParentIndex(B))
+	{
+		HeadCS = HeadCS * Ref.GetRefBonePose()[B];
+	}
+	FString FixText;
+	FRotator Fix = FRotator::ZeroRotator;
+	if (FParse::Value(FCommandLine::Get(), TEXT("WWGroomFix="), FixText))
+	{
+		TArray<FString> V;
+		FixText.ParseIntoArray(V, TEXT(","));
+		if (V.Num() >= 3) { Fix = FRotator(FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2])); }
+	}
+	G->SetRelativeTransform(FTransform(Fix) * HeadCS.Inverse());
+	G->SetGroomAsset(Asset);
+	if (UMaterialInterface* M = LoadQuiet<UMaterialInterface>(FString::Printf(TEXT("%s/M_WW_HairStrands"), GMatDir)))
+	{
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(M, G);
+		MID->SetVectorParameterValue(TEXT("HairColor"), Colour);
+		G->SetMaterial(0, MID);
+	}
+	G->RegisterComponent();
+	AddInstanceComponent(G);
+	Grooms.Add(G);
+	G->UpdateBounds();
+	UE_LOG(LogArcane, Log, TEXT("Lookdev groom %s: bounds centre %s extent %s; head at %s"), *Name, *G->Bounds.Origin.ToString(),
+		*G->Bounds.BoxExtent.ToString(), *Body->GetSocketLocation(TEXT("head")).ToString());
+	Parts.Add(FString::Printf(TEXT("new: %s (%s, strands)"), *Name, *Note));
+	return G;
 }
 
 void AWWLookdevFigure::Weather(int32 Slot, float Ragged, float Patches, const FLinearColor& PatchColour, float Dirt, float Seed)
@@ -190,10 +275,15 @@ void AWWLookdevFigure::DressAshroad()
 	L.Values[18] = -0.45f;   // lips thin
 	L.Values[20] = 0.15f;    // ears
 
-	USkeletalMeshComponent* OwnHair = WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Hair"), TEXT("long wavy grey hair"));
-	USkeletalMeshComponent* OwnBeard = WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Beard"), TEXT("silver beard with one braid and a wooden bead"));
-	if (OwnHair) { L.Hair = -1; }
-	if (OwnBeard) { L.Beard = -1; }
+	// Strand hair and beard when the grooms are installed (-WWNoGroom: the cards instead); the braid, bead and tassel stay meshes.
+	const bool bGroom = !FParse::Param(FCommandLine::Get(), TEXT("WWNoGroom"));
+	UGroomComponent* HairStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Hair"), FLinearColor(0.25f, 0.23f, 0.21f), TEXT("long wavy grey hair")) : nullptr;
+	UGroomComponent* BeardStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Beard"), FLinearColor(0.46f, 0.40f, 0.355f), TEXT("full silver beard")) : nullptr;
+	USkeletalMeshComponent* OwnHair = HairStrands ? nullptr : WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Hair"), TEXT("long wavy grey hair"));
+	USkeletalMeshComponent* OwnBeard = BeardStrands ? WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Braid"), TEXT("one braid, a wooden bead and the loose ends"))
+		: WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Beard"), TEXT("silver beard with one braid and a wooden bead"));
+	if (OwnHair || HairStrands) { L.Hair = -1; }
+	if (OwnBeard || BeardStrands) { L.Beard = -1; }
 	Dresser->ApplyLook(L);
 	// His skin: paler and less ruddy than the stock old skin (the sheet's weathered, pale, slightly pink face).
 	for (int32 I = 0; I < Body->GetNumMaterials(); ++I)
@@ -201,8 +291,9 @@ void AWWLookdevFigure::DressAshroad()
 		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Body->GetMaterial(I));
 		if (MID && MID->GetMaterial() && MID->GetMaterial()->GetName().Contains(TEXT("Skin")))
 		{
-			// pale, weathered, a little ruddy (measured off the portrait: linear G/R 0.45, B/R 0.36)
-			MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(0.80f, 0.88f, 1.10f));
+			// weathered and a little ruddy (measured off the portrait: linear G/R 0.48, B/R 0.35, the face 0.36 of the
+			// beard's brightness; at 0.80 / 0.88 / 1.10 it read orange, twice as bright against the beard)
+			MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(0.42f, 0.56f, 0.84f));
 			MID->SetVectorParameterValue(TEXT("SubsurfaceTint"), FLinearColor(0.62f, 0.40f, 0.36f));
 		}
 	}
@@ -224,6 +315,61 @@ void AWWLookdevFigure::DressAshroad()
 		return G;
 	};
 	const FLinearColor Ochre(0.22f, 0.145f, 0.075f);  // dull ochre, as sampled off the sheet's cuff patches
+	// The outfit generated from his sheet (Tools/Character/fit_outfit.py): mantle, robe, hat, gear and boots painted with the
+	// sheet itself. -WWOldOutfit: the game's patterns instead.
+	const bool bSheetOutfit = !FParse::Param(FCommandLine::Get(), TEXT("WWOldOutfit"))
+		&& LoadQuiet<USkeletalMesh>(FString::Printf(TEXT("%s/Ashroad/SKM_Ashroad_Robes"), GWizardsDir)) != nullptr;
+	if (bSheetOutfit)
+	{
+		WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Robes"), TEXT("charcoal mantle with long front drapes and hood fold, light grey robe and sleeves, layered ragged skirts, "
+			"ochre patches and stitching, belt, pouch and drawstring bag; generated from the sheet, painted with it"));
+		WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_OBoots"), TEXT("worn brown leather boots; from the sheet"));
+		// Under the robe: dark wool trousers (a long stride shows legs, not bare skin); Width, Gathered.
+		Put(Trousers, Wool(Col(0.075f, 0.070f, 0.062f)), { 0.45f, 1.f }, 0.7f, TEXT("dark wool trousers gathered into the boots"));
+		if (USkeletalMeshComponent* Hat = WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_OHat"), TEXT("crooked charcoal felt hat with braided cord; from the sheet")))
+		{
+			const float Top = 178.f;
+			Hat->SetRelativeScale3D(FVector(Dresser->GetHeadScale()));
+			Hat->SetRelativeLocation(FVector(0.f, 0.f, (Top - Dresser->GetHeadDrop()) - Top * Dresser->GetHeadScale()));
+		}
+		// Trying the painted pieces' look without importing again: -WWOutfitBright=, -WWOutfitSat=, -WWOutfitTint=r,g,b,
+		// -WWOutfitFuzz= set those parameters on each worn sheet piece.
+		{
+			float Bright = -1.f, Sat = -1.f, Fuzz = -1.f;
+			FString TintText;
+			FParse::Value(FCommandLine::Get(), TEXT("WWOutfitBright="), Bright);
+			FParse::Value(FCommandLine::Get(), TEXT("WWOutfitSat="), Sat);
+			FParse::Value(FCommandLine::Get(), TEXT("WWOutfitFuzz="), Fuzz);
+			FParse::Value(FCommandLine::Get(), TEXT("WWOutfitTint="), TintText);
+			TArray<FString> TV;
+			TintText.ParseIntoArray(TV, TEXT(","));
+			if (Bright >= 0.f || Sat >= 0.f || Fuzz >= 0.f || TV.Num() >= 3)
+			{
+				for (USkeletalMeshComponent* C : Extras)
+				{
+					if (!C || !C->GetName().Contains(TEXT("SKM_Ashroad_O")) && !C->GetName().Contains(TEXT("SKM_Ashroad_Robes")))
+					{
+						continue;
+					}
+					for (int32 I = 0; I < C->GetNumMaterials(); ++I)
+					{
+						UMaterialInstanceDynamic* MID = C->CreateDynamicMaterialInstance(I);
+						if (!MID) { continue; }
+						if (Bright >= 0.f) { MID->SetScalarParameterValue(TEXT("Brightness"), Bright); }
+						if (Sat >= 0.f) { MID->SetScalarParameterValue(TEXT("Saturation"), Sat); }
+						if (Fuzz >= 0.f) { MID->SetScalarParameterValue(TEXT("Fuzz"), Fuzz); }
+						if (TV.Num() >= 3) { MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(FCString::Atof(*TV[0]), FCString::Atof(*TV[1]), FCString::Atof(*TV[2]))); }
+					}
+				}
+				UE_LOG(LogArcane, Log, TEXT("Lookdev Ashroad: outfit look tried: bright %.2f sat %.2f fuzz %.2f tint %s"), Bright, Sat, Fuzz, *TintText);
+			}
+		}
+		for (const FString& P : Parts)
+		{
+			UE_LOG(LogArcane, Log, TEXT("Lookdev Ashroad: %s"), *P);
+		}
+		return;
+	}
 	// Light grey under-robe showing below the robe; Length, SleeveLength, SleeveWidth, Waistline, Fullness, Neckline.
 	Put(WWTextiles::Dress, Wool(Col(0.30f, 0.29f, 0.26f)), { 0.92f, 0.35f, 0.05f, 0.5f, 0.55f, 0.15f }, 0.5f, TEXT("light grey wool under-robe, ragged hem"));
 	Weather(SlotBody, 0.05f, 0.f, Ochre, 0.6f, 3.f);
@@ -380,6 +526,7 @@ void AWWLookdevDirector::BuildStudio()
 		L->SetLightSourceAngle(T(TEXT("keyangle"), 12.f));
 		L->SetLightColor(FLinearColor(1.f, 0.985f, 0.965f));
 		StudioActors.Add(Key);
+		KeyLight = Key;
 	}
 	if (ADirectionalLight* F = GetWorld()->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform::Identity, Params))
 	{
@@ -391,6 +538,19 @@ void AWWLookdevDirector::BuildStudio()
 		L->SetSpecularScale(0.3f);
 		StudioActors.Add(F);
 		Fill = F;
+	}
+	if (ADirectionalLight* B = GetWorld()->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform::Identity, Params))
+	{
+		// The studio floor's bounce: a weak light from below, without shadows, so undersides (the hat's brim, the chin, the
+		// sleeves) read as dark cloth rather than black, as in the sheet's photographs (the captured sky gave them nothing)
+		UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(B->GetLightComponent());
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetIntensity(T(TEXT("bounce"), 10.f));
+		L->SetCastShadows(false);
+		L->SetLightColor(FLinearColor(0.95f, 0.93f, 0.9f));
+		L->SetSpecularScale(0.f);
+		StudioActors.Add(B);
+		Bounce = B;
 	}
 	if (ASkyLight* Sky = GetWorld()->SpawnActor<ASkyLight>(ASkyLight::StaticClass(), FTransform(FVector(0, 0, 200)), Params))
 	{
@@ -413,6 +573,8 @@ void AWWLookdevDirector::BuildOutdoor()
 	}
 	StudioActors.Reset();
 	Fill = nullptr;
+	KeyLight = nullptr;
+	Bounce = nullptr;
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Outdoors = GetWorld()->SpawnActor<AWWEnvironment>(AWWEnvironment::StaticClass(), FTransform::Identity, Params);
@@ -447,6 +609,10 @@ void AWWLookdevDirector::BuildShots()
 		const float HalfV = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f)) * Aspect);
 		S.Distance = FrameHeight * 0.5f / FMath::Tan(HalfV);
 		S.Settle = 2.0f;
+		// Model-sheet stance: the pose his sheet outfit was fitted in (Tools/Character/fit_outfit.py) when there is one,
+		// else the general one (Tools/Character/build_poses.py): straight, arms hanging relaxed, like the reference sheets.
+		const FString Own = FString::Printf(TEXT("/Game/ArcaneRealms/Characters/Wizards/Poses/A_WW_%sPose"), *Who);
+		S.Anim = LoadQuiet<UAnimSequence>(Own) ? Own : FString(TEXT("/Game/ArcaneRealms/Characters/Wizards/Poses/A_WW_SheetPose"));
 		Shots.Add(S);
 		return &Shots.Last();
 	};
@@ -512,6 +678,18 @@ void AWWLookdevDirector::PlaceCamera(const FShot& Shot)
 	Eye.Z = Shot.CameraAt;
 	Camera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
 	Camera->GetCameraComponent()->SetFieldOfView(Shot.FOV);
+	if (KeyLight && T(TEXT("keyfixed"), 0.f) < 0.5f)
+	{
+		// The key turns with the camera, as in a studio where the figure turns in front of fixed lights (the way the
+		// sheet's four panels were lit): fixed in the world, every back view was lit by the fill alone.
+		KeyLight->SetActorRotation(FRotator(-T(TEXT("keypitch"), 35.f), T(TEXT("keyyaw"), 215.f) - Shot.Yaw, 0.f));
+	}
+	if (Bounce)
+	{
+		FRotator R = (Target - Eye).Rotation();
+		R.Pitch = T(TEXT("bouncepitch"), 55.f);
+		Bounce->SetActorRotation(R);
+	}
 	if (Fill)
 	{
 		// From just above the lens, the way the camera looks.
@@ -532,11 +710,11 @@ void AWWLookdevDirector::StartShot()
 	Clip = Shot.Anim.IsEmpty() ? nullptr : LoadQuiet<UAnimSequence>(Shot.Anim);
 	if (!Shot.Anim.IsEmpty() && !Clip)
 	{
-		UE_LOG(LogArcane, Error, TEXT("Lookdev: animation %s not found; shot %s is in the bind pose."), *Shot.Anim, *Shot.Name);
+		UE_LOG(LogArcane, Error, TEXT("Lookdev: animation %s not found; shot %s stands in the idle's first pose."), *Shot.Anim, *Shot.Name);
 	}
 	if (Figure)
 	{
-		// Stills stand in the idle's first pose (relaxed arms), not the bind pose.
+		// Without a clip: the idle's first pose (relaxed arms), not the bind pose.
 		Figure->Hold(Clip ? Clip.Get() : LoadQuiet<UAnimSequence>(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle")), Shot.AnimStart);
 	}
 	PlaceCamera(Shot);

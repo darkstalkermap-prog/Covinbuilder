@@ -24,7 +24,8 @@ public class ArcaneRealms : ModuleRules
 			"RenderCore",
 			"UMG",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"HairStrandsCore"
 		});
 
 		// Lets headers be included as "World/WWTerrain.h" etc.

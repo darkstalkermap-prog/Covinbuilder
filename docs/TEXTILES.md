@@ -21,6 +21,27 @@
 - Below the knee and behind the legs the over-gown carries a share of each calf, so the trailing leg lifts it in the walk instead of passing through.
 - Test scene: `UnrealEditor <uproject> "/Engine/Maps/Entry?game=/Script/ArcaneRealms.WWLookdevGameMode" -game -windowed -ResX=1600 -ResY=900 -WWLookdev=<out dir> -WWLookdevSet=stills|motion|outdoor|face|all`
   (studio stills, idle / walk clips, the gameplay camera outdoors; `Tools/Character/lookdev_crop.py` crops the stills and makes the clips).
+- **His outfit from the sheet** (second pass, replaces the game's patterns for him; `-WWOldOutfit` brings them back): Hunyuan3D-2mv made one
+  outfit from the four panels of `ashroad_turnaround.png` (MACHINE-GENERATED, painted from the user's sheet; licence notes in `G:/GameDev/CLAUDE.md`),
+  in `G:/GameDev/assets/generated/characters/ashroad_outfit_v01` with `albedo_from_reference.png` (the sheet's paint laid back onto it).
+  `blender -b SourceAssets/Character/human_build.blend -P Tools/Character/fit_outfit.py -- --outfit <glb> --albedo <albedo png> --out <dir> --pose-out <dir> --albedo-out <dir>/T_Ashroad_Outfit_D.png`
+  (about 5 minutes) cuts it into SKM_Ashroad_OHat (rigid on the head), SKM_Ashroad_Robes, SKM_Ashroad_OBoots and writes his standing pose
+  `A_WW_AshroadPose.fbx`; copy them to `SourceAssets/Character/Wizards/Ashroad` (pose to `SourceAssets/Character/Poses`), the picture to its `Textures`,
+  then `python Tools/Character/detail_normal.py <D.png> <N.png>`. Every choice is logged with `FIT` and counted in `ashroad_outfit_fit.json`.
+- His sliders move the SKIN, not the joints: the hand skin sat 4-8 cm off the hand bones and the fingers tore in the pose. The pose moves the joints to
+  where his skin is (`--young-joints` turns that off; `--curl-scale` 0.5 = finger curl). Manny's idle and walk are NOT compensated.
+- The hat: its bottom edge and the mantle's top edge behind the neck were long slivers (dark spikes under the brim): slivers are clipped and the edge evened
+  (`hat_rim_slivers_clipped`). `--albedo-out` writes a copy of the picture with the hat's paint levelled round it (the sheet's back panel is darker), its
+  light-and-dark drawn towards the middle (`--hat-contrast 0.6`; the photo light painted in read as crumpled foil) and the brim's underside raised to 0.8 of the
+  felt (`--hat-inside-level`; it was 1 % albedo, black in any light).
+- Hair and beard are strand grooms (`Tools/Character/groom_export.py <Ashroad>/ashroad_strands.npz <Ashroad>` after `build_ashroad.py --only Hair,Beard --sheet-outfit`,
+  which reads the outfit's hat and robes from its out folder). Beard: a thick moustache (`--moustache`), the chin covered from just under the lower lip
+  (`--beard-chin`, `--lip-low`), the edge on the cheeks thinned (`--beard-feather`), every strand 8 mm off the skin (`--beard-lift`: at 3 mm the chin
+  strands vanished into his chin in Unreal). Hair: wavy (`--hair-straight` for the old), one mass down his back (`--hair-gather`).
+- Lookdev light: the key turns with the camera (`-WWLookdevTune=keyfixed=1` for the old fixed key), and a weak shadowless floor bounce lights undersides
+  (`bounce=10`). Before, back views got only the fill and the hat read black from behind.
+- Known: the robe's sleeves are fused to his flanks by the generator (the figure's arms hung against its sides), so a swinging arm stretches a web of cloth in the
+  walk; the real fix is an outfit generated from the sheet with the arms held off the body. The hair still spreads over the mantle's shoulders.
 
 ## The profession (no XP, no levels: you learn by knowing)
 - **Knowledge:** 80 textile topics, with fibres, weaves, dyes, mordants and cuts among them. A topic is learned by study, lessons bought in the shop, or doing the work. A recipe that works is written into the grimoire.
