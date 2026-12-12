@@ -88,6 +88,10 @@ public:
 	void SetOwnerNoSee(bool bNoSee);
 
 	static USkeletalMesh* GarmentMesh(int32 Pattern);
+	/** The component wearing the garment in a slot (null when nothing was ever worn there). */
+	USkeletalMeshComponent* GetGarment(int32 Slot) const { return Garments.IsValidIndex(Slot) ? Garments[Slot].Get() : nullptr; }
+	/** Sets a cloth material instance from a garment design (also used for pieces made for one character). */
+	void ApplyCloth(UMaterialInstanceDynamic* MID, const WWTextiles::FGarment& G, const std::vector<WWTextiles::FMotif>* CustomMotifs);
 	static FLinearColor ToLinear(const WWTextiles::FColour& C) { return FLinearColor(C.R, C.G, C.B); }
 	/** Black and white picture of a motif (16 x 16, nearest filtering), made once per motif. */
 	UTexture2D* MotifTexture(const WWTextiles::FMotif& Motif);
@@ -97,7 +101,6 @@ private:
 	void UpdateHairVisibility();
 	/** Sets a hat on the head as the body's shape left it (hats are rigid on the head bone and carry no body morphs). */
 	void FitHeadwear();
-	void ApplyCloth(UMaterialInstanceDynamic* MID, const WWTextiles::FGarment& G, const std::vector<WWTextiles::FMotif>* CustomMotifs);
 
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Body;
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Hair;

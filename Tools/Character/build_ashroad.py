@@ -1,0 +1,1355 @@
+"""Arcane Realms: Ashroad's own pieces, on the game's human (Tools/Character/build_human.py).
+
+    blender -b SourceAssets/Character/human_build.blend -P Tools/Character/build_ashroad.py -- --out SourceAssets/Character/Wizards/Ashroad [--only Hair,Beard,Hat,Cowl,Gear]
+
+Writes skeletal meshes on the mannequin skeleton (FBX in centimetres, like the wardrobe):
+  SKM_Ashroad_Hair   long wavy hair as strand cards (slot M_Hair)
+  SKM_Ashroad_Beard  long beard, moustache, one three-strand braid, a wooden bead and its tassel
+                     (slots M_Beard, M_Braid, M_Wood)
+  SKM_Ashroad_Hat    crooked felt hat: wide floppy brim, cone bent back, two turns of braided cord with a knot and
+                     hanging ends (slots M_Felt, M_Leather); rigid on the head, made for the base head and set on the
+                     wearer's head the way the game sets its hats (UWWDresserComponent::FitHeadwear)
+  SKM_Ashroad_Cowl   the lowered hood bunched round neck and shoulders, open at the front, pointed down the back
+                     (slot M_Cloth; vertex colour edge distances like every garment)
+  SKM_Ashroad_Gear   leather pouch at the left hip, drawstring bag at the right front, a grey strip hanging from the
+                     belt (slots M_Leather, M_Cloth, M_Scarf)
+
+Hair and beard are shaped on the face Ashroad wears in the game (his slider values, ASH below) and carry every body
+and face morph of the human, taken from the skin at each strand's root: on Ashroad they land where they were made,
+on another face they follow it. The others follow the body morphs like the wardrobe does.
+
+The garment helpers (body sections, weights, push-out, writer) are build_garments.py's own, read from that file.
+No outside meshes or images: everything is generated here or by Tools/Character/wizard_textures.py.
+"""
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Vector, kdtree
+from mathutils.bvhtree import BVHTree
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+_src = open(os.path.join(HERE, "build_garments.py"), encoding="utf-8").read()
+exec(compile(_src.split("# ------------------------------------------------------------------ main")[0], "build_garments.py", "exec"))
+sys.path.insert(0, HERE)
+import fbx_cm  # noqa: E402
+
+rng = np.random.default_rng(int(arg("--seed", "7")))
+WANT = set(arg("--only", "Hair,Beard,Hat,Cloak,Cowl,Gear").split(","))
+
+# ------------------------------------------------------------------ every morph of the body, and Ashroad's face
+ALLK = [k.name for k in me.shape_keys.key_blocks if k.name != "Basis"]
+DALL = {}
+for k in ALLK:
+    a = np.empty(NV * 3, np.float32)
+    me.shape_keys.key_blocks[k].data.foreach_get("co", a)
+    DALL[k] = a.reshape(-1, 3) - CO
+# His sliders (Source/ArcaneRealms/Lookdev/WWLookdev.cpp, DressAshroad) as morph weights.
+ASH = {"Older": 1.0, "Slim": 0.45, "Soft": 0.15, "LongLimbed": 0.25, "FaceAged": 1.0, "HeadSquare": 0.15, "HeadOval": 0.5,
+       "NoseNarrow": 0.1, "NoseLong": 0.35, "NoseHump": 0.3, "ChinProminent": 0.15, "JawNarrow": 0.1, "CheekBones": 0.5,
+       "CheeksHollow": 0.55, "EyesSmall": 0.1, "BrowsLow": 0.1, "LipsThin": 0.45, "EarsLarge": 0.15}
+MA = CO.copy()
+for k, wgt in ASH.items():
+    MA += wgt * DALL[k]
+SKIN_POLYS = [list(p.vertices) for p in me.polygons if p.material_index == 0]
+BVH_SKIN = BVHTree.FromPolygons([Vector(c) for c in MA], SKIN_POLYS)
+HEADONLY = W[:, BI["head"]]
+
+
+def kd_of(coords, mask):
+    idx = np.nonzero(mask)[0]
+    t = kdtree.KDTree(len(idx))
+    for i in idx:
+        t.insert(coords[i], int(i))
+    t.balance()
+    return t
+
+
+KDA_SKIN = kd_of(MA, SKIN)
+KDA_TRUNK = kd_of(MA, SKIN & (HEADW < 0.5) & (HANDW < 0.2))
+
+
+def nearest_idx(tree, p):
+    return tree.find(Vector(p))[1]
+
+
+def ash_delta_sum(D):
+    """Where Ashroad's morph weights move a point carrying the deltas D (dict morph -> n x 3)."""
+    s = 0.0
+    for k, wgt in ASH.items():
+        if k in D:
+            s = s + wgt * D[k]
+    return s
+
+
+# ------------------------------------------------------------------ landmarks of his face
+EYEV = sorted(set(i for p in me.polygons if p.material_index == 1 for i in p.vertices))
+EYE_Z = float(MA[EYEV, 2].mean())
+EYE_X = float(np.abs(MA[EYEV, 0]).mean())
+mid = SKIN & (np.abs(MA[:, 0]) < 0.012)
+cand = np.nonzero(mid & (MA[:, 2] < EYE_Z - 0.01) & (MA[:, 2] > EYE_Z - 0.09))[0]
+NOSE = MA[cand[np.argmin(MA[cand, 1])]]
+NOSE_Z = float(NOSE[2])
+
+
+def front_y(z, x=0.0, halfw=0.007):
+    m = SKIN & (np.abs(MA[:, 0] - x) < halfw) & (np.abs(MA[:, 2] - z) < 0.004)
+    return float(MA[m, 1].min()) if m.any() else 0.0
+
+
+CHIN_Z = NOSE_Z - 0.03
+z = NOSE_Z - 0.03
+while z > NOSE_Z - 0.14:
+    if front_y(z) > -0.105:
+        break
+    CHIN_Z = z
+    z -= 0.002
+NOSE_BASE = NOSE_Z - 0.012
+MOUTH_Z = NOSE_BASE - (NOSE_BASE - CHIN_Z) / 3.0
+MOUTH_Y = front_y(MOUTH_Z)
+TOP_Z = float(MA[SKIN, 2].max())
+HAT_Z = 1.716 * 0.997 - 0.0293            # the hat band on his head (FitHeadwear: drop 3.46 cm, scale 0.997)
+HAT_TILT = math.radians(7.0)              # pushed back on his head: the brim's front clears the eyes
+print("ASHROAD landmarks: eyes z %.3f x %.3f, nose tip %s, chin %.3f, mouth %.3f y %.3f, top %.3f, hat band %.3f"
+      % (EYE_Z, EYE_X, np.round(NOSE, 3), CHIN_Z, MOUTH_Z, MOUTH_Y, TOP_Z, HAT_Z))
+HEAD_C = np.array([0.0, (front_y(EYE_Z) + float(MA[SKIN & (np.abs(MA[:, 2] - EYE_Z) < 0.01), 1].max())) / 2, EYE_Z + 0.01])
+
+
+def band_z(y):
+    """Height of the hat band on his head at depth y (the tilted hat: higher over the brow, lower at the nape)."""
+    return HAT_Z - math.tan(HAT_TILT) * (y - HEAD_C[1])
+
+
+# ------------------------------------------------------------------ collision (Ashroad space)
+class Surface(object):
+    """A collision surface: closed (skin, pushes from anywhere inside) or open (cloth, pushes only over its faces)."""
+
+    def __init__(self, co, faces, open_surface):
+        self.bvh = BVHTree.FromPolygons([Vector(c) for c in co], faces)
+        self.open = open_surface
+
+    def push(self, p, clr, maxd=0.3):
+        loc, nrm, fi, d = self.bvh.find_nearest(Vector(p), maxd)
+        if loc is None:
+            return p
+        loc, nrm = np.array(loc), np.array(nrm)
+        v = p - loc
+        side = float(np.dot(v, nrm))
+        if side >= clr:
+            return p
+        if self.open:
+            if d > 1e-5 and abs(np.dot(v, nrm)) / d < 0.55:
+                return p                       # beside the cloth's edge, not over it
+            if side < -0.06:
+                return p                       # well behind: under the cloth, not ours to move
+        return loc + nrm * clr
+
+
+SKIN_S = Surface(MA, SKIN_POLYS, False)
+COWL_S = None
+
+
+def orient_out_base(co, faces):
+    """Faces turned away from the base body (build_garments' push-out tree)."""
+    if _bvh is None:
+        push_out(np.zeros((1, 3)), 0.0)
+    out = []
+    for f in faces:
+        c = co[f].mean(0)
+        nrm = np.cross(co[f[1]] - co[f[0]], co[f[2]] - co[f[0]])
+        loc, n2, fi, dist = _bvh.find_nearest(Vector(c))
+        o = c - np.array(loc) if loc is not None else c - np.array([0, 0, c[2]])
+        out.append(f if np.dot(nrm, o) >= 0 else f[::-1])
+    return out
+
+
+def push_surface(points, surf, clr):
+    return np.array([surf.push(np.asarray(p, float), clr) for p in points])
+
+
+def worn_garment(g, params):
+    """A wardrobe garment (made again by build_garments.py's own builder) as Ashroad wears it: its morphs at his
+    design's values and his body morphs, in Ashroad space, faces turned away from the body."""
+    co, w, d, gm = g.arrays()
+    total = np.zeros_like(co)
+    for k, wgt in params.items():
+        if k in gm:
+            total += wgt * gm[k]
+    for k in BODY_MORPHS:
+        if k in ASH:
+            total += ASH[k] * d[k]
+    co = co + total
+    return co, orient_out(co, [list(map(int, f)) for f in g.faces])
+
+
+def orient_out(co, faces):
+    out = []
+    for f in faces:
+        c = co[f].mean(0)
+        nrm = np.cross(co[f[1]] - co[f[0]], co[f[2]] - co[f[0]])
+        loc, n2, fi, dist = BVH_SKIN.find_nearest(Vector(c))
+        o = c - np.array(loc) if loc is not None else c - np.array([0, 0, c[2]])
+        out.append(f if np.dot(nrm, o) >= 0 else f[::-1])
+    return out
+
+
+ROBE_PARAMS = {"Length": 0.34, "SleeveWidth": 0.12, "SleeveLength": 0.62, "Fullness": 0.6, "Collar": 0.08}
+_robe_g = robe_like("Robe", "Outer", 0.026, 1.0, (0.50, 0.05), (0.15, 0.9), (0.5, 1.15), (0.06, 0.30), collar_h=(0.008, 0.07))
+_rco, _rf = worn_garment(_robe_g, ROBE_PARAMS)
+ROBE_S = Surface(_rco, _rf, True)
+_bco, _bw, _bd, _bgm = _robe_g.arrays()
+_bco = _bco + sum(v * _bgm[k] for k, v in ROBE_PARAMS.items() if k in _bgm)
+_robe_faces = orient_out_base(_bco, [list(map(int, f)) for f in _robe_g.faces])
+ROBE_BASE = Surface(_bco, _robe_faces, True)
+print("robe for collision:", len(_rco), "vertices, chest front y at z 1.35: %.3f" % float(_rco[(np.abs(_rco[:, 0]) < 0.03) & (np.abs(_rco[:, 2] - 1.35) < 0.02), 1].min()))
+
+
+def face_clear(p, sx):
+    """Keeps hair out of the face: in front of the temples and between brow and jaw, it goes to the face's side."""
+    z0, z1 = CHIN_Z - 0.03, HAT_Z + 0.01
+    if z0 < p[2] < z1 and p[1] < HEAD_C[1] - 0.025:
+        half = 0.083 + 0.01 * smooth(EYE_Z, CHIN_Z, p[2])
+        if abs(p[0]) < half:
+            s = sx if abs(p[0]) < 0.01 else (1.0 if p[0] > 0 else -1.0)
+            p = p.copy()
+            p[0] = s * half
+    return p
+
+
+def collide(p, clr_skin, clr_cowl):
+    p = SKIN_S.push(p, clr_skin)
+    p = ROBE_S.push(p, clr_cowl * 0.8)
+    if COWL_S is not None:
+        p = COWL_S.push(p, clr_cowl)
+    return p
+
+
+def raycast_front(x, z, surf_list):
+    """Front-most y of the given surfaces at (x, z), looking along +Y from the front."""
+    best = 0.2
+    for s in surf_list:
+        loc, nrm, fi, d = s.bvh.ray_cast(Vector((x, -0.6, z)), Vector((0, 1, 0)), 1.2)
+        if loc is not None:
+            best = min(best, loc[1])
+    return best
+
+
+# ------------------------------------------------------------------ meshes
+class Part(object):
+    """Vertices, faces with a material each, per-vertex UVs, weights, morph deltas and vertex colours."""
+
+    def __init__(self, name, mats):
+        self.name, self.mats = name, list(mats)
+        self.V, self.UV, self.W, self.C = [], [], [], []
+        self.D = {k: [] for k in ALLK}
+        self.F, self.FM = [], []
+        self.n = 0
+
+    def add(self, co, uv, w, d=None, col=None):
+        co = np.asarray(co, float).reshape(-1, 3)
+        n = len(co)
+        self.V.append(co)
+        self.UV.append(np.asarray(uv, float).reshape(n, 2))
+        self.W.append(np.asarray(w, float).reshape(n, NB))
+        self.C.append(np.ones((n, 4)) if col is None else np.asarray(col, float).reshape(n, 4))
+        for k in ALLK:
+            self.D[k].append(np.zeros((n, 3)) if d is None or k not in d else np.asarray(d[k], float).reshape(n, 3))
+        base = self.n
+        self.n += n
+        return np.arange(base, base + n)
+
+    def face(self, f, mat):
+        self.F.append([int(i) for i in f])
+        self.FM.append(self.mats.index(mat))
+
+    def write(self, ash_shaped):
+        V = np.concatenate(self.V)
+        UV = np.concatenate(self.UV)
+        Wt = np.concatenate(self.W)
+        Wt = Wt / np.maximum(Wt.sum(1, keepdims=True), 1e-9)
+        Cc = np.concatenate(self.C)
+        D = {k: np.concatenate(v) for k, v in self.D.items()}
+        if ash_shaped:
+            V = V - ash_delta_sum(D)          # made on his face: the base mesh is where his morphs start from
+        mesh = bpy.data.meshes.new(self.name)
+        mesh.from_pydata([tuple(v) for v in V], [], self.F)
+        uvl = mesh.uv_layers.new(name="UVMap")
+        for p in mesh.polygons:
+            p.use_smooth = True
+            p.material_index = self.FM[p.index]
+            for l in p.loop_indices:
+                vi = mesh.loops[l].vertex_index
+                uvl.data[l].uv = (float(UV[vi, 0]), float(UV[vi, 1]))
+        attr = mesh.color_attributes.new("Col", "BYTE_COLOR", "POINT")
+        for i in range(len(V)):
+            attr.data[i].color = tuple(float(x) for x in np.clip(Cc[i], 0, 1))
+        for mn in self.mats:
+            mesh.materials.append(bpy.data.materials.get(mn) or bpy.data.materials.new(mn))
+        ob = bpy.data.objects.new(self.name, mesh)
+        bpy.context.scene.collection.objects.link(ob)
+        for bi, bn in enumerate(BONES):
+            idx = np.nonzero(Wt[:, bi] > 1e-4)[0]
+            if len(idx):
+                vg = ob.vertex_groups.new(name=bn)
+                for i in idx:
+                    vg.add([int(i)], float(Wt[i, bi]), "REPLACE")
+        ob.shape_key_add(name="Basis")
+        names = []
+        for k in ALLK:
+            if np.abs(D[k]).max() < 1e-5:
+                continue
+            kb = ob.shape_key_add(name=k)
+            kb.value = 0.0
+            kb.data.foreach_set("co", (V + D[k]).astype(np.float32).ravel())
+            names.append(k)
+        ob.parent = ARM
+        mod = ob.modifiers.new("Armature", "ARMATURE")
+        mod.object = ARM
+        print("PART", self.name, "vertices", len(V), "faces", len(self.F), "morphs", len(names))
+        return ob
+
+
+def bone_w(**kv):
+    w = np.zeros(NB)
+    for k, v in kv.items():
+        w[BI[k]] = v
+    return w
+
+
+# ------------------------------------------------------------------ strand cards
+CARD_COLS = 4
+
+
+def card(part, mat, pts, out, widths, kind, wts, dels, twist=0.0):
+    """One card along a strand: pts (n,3), out (n,3) the way the card faces, widths (n,), weights (n,NB), deltas."""
+    n = len(pts)
+    tan = np.gradient(pts, axis=0)
+    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
+    side = np.cross(tan, out)
+    side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+    if twist:
+        c, s = math.cos(twist), math.sin(twist)
+        fwd = np.cross(side, tan)
+        side = side * c + fwd * s
+    t = np.linspace(0.0, 1.0, n)
+    u0 = (kind + 0.04) / CARD_COLS
+    u1 = (kind + 0.96) / CARD_COLS
+    co = np.concatenate([pts - side * widths[:, None] / 2, pts + side * widths[:, None] / 2])
+    uv = np.concatenate([np.stack([np.full(n, u0), 1 - t], 1), np.stack([np.full(n, u1), 1 - t], 1)])
+    w = np.concatenate([wts, wts])
+    d = {k: np.concatenate([v, v]) for k, v in dels.items()}
+    idx = part.add(co, uv, w, d)
+    L, R = idx[:n], idx[n:]
+    for i in range(n - 1):
+        f = [L[i], R[i], R[i + 1], L[i + 1]]
+        nrm = np.cross(co[n + i] - co[i], co[i + 1] - co[i])
+        if np.dot(nrm, out[i]) < 0:
+            f = f[::-1]
+        part.face(f, mat)
+
+
+def resample(pts, step):
+    seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    s = np.concatenate([[0], np.cumsum(seg)])
+    m = max(3, int(round(s[-1] / step)) + 1)
+    ss = np.linspace(0, s[-1], m)
+    return np.stack([np.interp(ss, s, pts[:, k]) for k in range(3)], 1), s[-1]
+
+
+def relax(pts, it=2, k=0.35):
+    p = pts.copy()
+    for _ in range(it):
+        p[1:-1] = p[1:-1] * (1 - k) + (p[:-2] + p[2:]) * (k / 2)
+        p[-1] = p[-1] * (1 - k / 2) + p[-2] * (k / 2)
+    return p
+
+
+def sample_skin(test, count):
+    """Random points on the skin (Ashroad space) where test(centre, normal) holds: (points, normals, vertex ids)."""
+    tris = []
+    for f in SKIN_POLYS:
+        for j in range(1, len(f) - 1):
+            tris.append((f[0], f[j], f[j + 1]))
+    tris = np.array(tris)
+    a, b, c = MA[tris[:, 0]], MA[tris[:, 1]], MA[tris[:, 2]]
+    cen = (a + b + c) / 3
+    nrm = np.cross(b - a, c - a)
+    area = np.linalg.norm(nrm, axis=1) / 2
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
+    keep = np.array([test(cen[i], nrm[i]) for i in range(len(tris))])
+    ti = np.nonzero(keep)[0]
+    pr = area[ti] / area[ti].sum()
+    pick = rng.choice(ti, size=count, p=pr)
+    r1, r2 = rng.random(count), rng.random(count)
+    sq = np.sqrt(r1)
+    bary = np.stack([1 - sq, sq * (1 - r2), sq * r2], 1)
+    pts = bary[:, :1] * a[pick] + bary[:, 1:2] * b[pick] + bary[:, 2:] * c[pick]
+    vid = tris[pick, np.argmax(bary, 1)]
+    return pts, nrm[pick], vid
+
+
+def lock_phase(p, cell=0.025):
+    """Neighbouring strands wave together: a phase from the root's cell."""
+    q = np.floor(np.asarray(p) / cell).astype(int)
+    h = (q[0] * 73856093) ^ (q[1] * 19349663) ^ (q[2] * 83492791)
+    return (h % 1000) / 1000.0 * 2 * math.pi
+
+
+def weights_hanging(p, root_vid, b):
+    """Head at the root, the trunk's skin weights where the strand lies on the body (b 0..1)."""
+    near = nearest_idx(KDA_TRUNK, p)
+    w = bone_w(head=1.0) * (1 - b) + W[near] * b
+    d = {k: DALL[k][root_vid] * (1 - b) + DALL[k][near] * b for k in ALLK}
+    return w, d
+
+
+# ------------------------------------------------------------------ cloak and cowl (base body space)
+# The wardrobe's cloak is cut round the arms as they are in the bind pose (out at 35 degrees); hanging from the spine,
+# its shoulders then stand out like boards once the arms drop in the idle and walk. Ashroad's cloak and cowl are cut
+# round the body with the arms hanging (about 10 degrees out), and hang from spine and collarbones only.
+ARM_DROP = math.radians(7.0)
+
+
+def rot_between(a, b):
+    a, b = unit(a), unit(b)
+    v = np.cross(a, b)
+    sn, c = float(np.linalg.norm(v)), float(np.dot(a, b))
+    if sn < 1e-9:
+        return np.eye(3)
+    k = v / sn
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    return np.eye(3) + K * sn + K @ K * (1 - c)
+
+
+def pose_arms(co, w, drop=None):
+    """co posed with both arms hanging (drop from the vertical), by the weights w (linear blend, arm bones only)."""
+    drop = ARM_DROP if drop is None else drop
+    out = np.array(co, float).copy()
+    for sd, sx in (("l", 1.0), ("r", -1.0)):
+        S, E = J["upperarm_" + sd], J["lowerarm_" + sd]
+        cur = unit(E - S)
+        want = unit(np.array([sx * math.sin(drop), cur[1], -math.cos(drop)]))
+        R = rot_between(cur, want)
+        ws = bsum(w, lambda n, sd=sd: is_arm(n) and n.endswith("_" + sd))
+        out += ws[:, None] * (((co - S) @ R.T + S) - co)
+    return out
+
+
+IDLE = pose_arms(CO, W)
+_skin_polys = [list(p.vertices) for p in me.polygons if p.material_index == 0]
+IDLE_BVH = BVHTree.FromPolygons([Vector(c) for c in IDLE], _skin_polys)
+
+
+_trunk_polys = [f for f in _skin_polys if ARMW[f].max() < 0.35]
+IDLE_TRUNK_BVH = BVHTree.FromPolygons([Vector(c) for c in IDLE], _trunk_polys)
+
+
+def push_idle(points, gap, bvh=None):
+    """push_out against the body with its arms hanging (the cloth is cut for the idle, not the bind pose)."""
+    bvh = IDLE_BVH if bvh is None else bvh
+    out = np.array(points, float)
+    for i, p in enumerate(out):
+        loc, nrm, fi, dist = bvh.find_nearest(Vector(p))
+        if loc is None:
+            continue
+        if np.dot(p - np.array(loc), np.array(nrm)) < gap:
+            out[i] = np.array(loc) + np.array(nrm) * gap
+    return out
+
+
+_idle_cache = {}
+_trunk_cache = {}
+
+
+def trunk_radius_idle(z, a):
+    """Radius of the trunk alone (no arms: they hang outside his cloak), legs below the hips taken as the hips."""
+    key = round(max(z, 0.92), 2)
+    if key not in _trunk_cache:
+        m = SKIN & (np.abs(IDLE[:, 2] - key) < 0.012) & (HEADW < 0.5) & (ARMW < 0.35)
+        pts = IDLE[m][:, :2]
+        _trunk_cache[key] = hull2d(pts) if len(pts) >= 3 else None
+    poly = _trunk_cache[key]
+    if poly is None or len(poly) < 3:
+        return 0.15
+    return ray_radius(poly, CENTER, a)
+
+
+def idle_radius(z, a):
+    """Radius from the body's middle at height z, angle a (0 front, + left), of the body with its arms hanging."""
+    key = round(z, 2)
+    if key not in _idle_cache:
+        m = SKIN & (np.abs(IDLE[:, 2] - key) < 0.012) & (HEADW < 0.5) & (HANDW < 0.5)
+        pts = IDLE[m][:, :2]
+        _idle_cache[key] = hull2d(pts) if len(pts) >= 3 else None
+    poly = _idle_cache[key]
+    if poly is None or len(poly) < 3:
+        return 0.08
+    return ray_radius(poly, CENTER, a)
+
+
+def drape_weights(points):
+    """Spine and collarbones by height, the legs' skirt weights below the hips: no arm bones."""
+    w = np.zeros((len(points), NB))
+    spine = [("spine_05", 1.42), ("spine_04", 1.22), ("spine_03", 1.13), ("spine_01", 1.0), ("pelvis", 0.9)]
+    for i, p in enumerate(points):
+        zz = p[2]
+        side = smooth(-0.10, 0.10, p[0])
+        if zz > 1.36:
+            top = smooth(1.46, 1.53, zz)
+            sh = smooth(0.06, 0.22, abs(p[0]))
+            w[i, BI["neck_01"]] = 0.35 * top
+            w[i, BI["spine_05"]] = (1 - top * 0.35) * (1 - 0.45 * sh)
+            w[i, BI["clavicle_l"]] = (1 - top * 0.35) * 0.45 * sh * side
+            w[i, BI["clavicle_r"]] = (1 - top * 0.35) * 0.45 * sh * (1 - side)
+            continue
+        tot = 0.0
+        for n_, z0 in spine:
+            k = max(0.0, 1 - abs(zz - z0) / 0.18)
+            w[i, BI[n_]] += k
+            tot += k
+        if tot == 0:
+            w[i] = weights_trunk_skirt(p, 0.22)
+        else:
+            w[i] /= tot
+            low = smooth(0.95, 0.6, zz)
+            w[i] = w[i] * (1 - low) + weights_trunk_skirt(p, 0.22) * low
+        # behind the legs and below the knee the trailing calf carries the cloth up with it (else it passes through)
+        behind = smooth(CENTER[1] - 0.02, CENTER[1] + 0.10, p[1])
+        kc = 0.42 * smooth(0.72, 0.38, zz) * behind
+        if kc > 0:
+            sd = smooth(-0.12, 0.12, p[0])
+            w[i] *= 1 - kc
+            w[i, BI["calf_l"]] += kc * sd
+            w[i, BI["calf_r"]] += kc * (1 - sd)
+        if zz > 1.30:   # blend into the collarbone share above
+            k = smooth(1.30, 1.36, zz)
+            sh = smooth(0.06, 0.22, abs(p[0]))
+            up = np.zeros(NB)
+            up[BI["spine_05"]] = 1 - 0.45 * sh
+            up[BI["clavicle_l"]] = 0.45 * sh * side
+            up[BI["clavicle_r"]] = 0.45 * sh * (1 - side)
+            w[i] = w[i] * (1 - k) + up * k
+    return w
+
+
+def smooth_ring(vals, k=2):
+    """Even out a closed ring of radii (circular box filter, k each side)."""
+    out = vals.copy()
+    n = len(vals)
+    for _ in range(2):
+        acc = np.zeros(n)
+        for d in range(-k, k + 1):
+            acc += np.roll(out, d)
+        out = acc / (2 * k + 1)
+    return out
+
+
+_robe_idle = {}
+
+
+def robe_idle(trunk_only=False):
+    """The robe with its sleeves hanging, as a collision surface (trunk_only: without the sleeves)."""
+    if trunk_only not in _robe_idle:
+        bw = _bw / np.maximum(_bw.sum(1, keepdims=True), 1e-9)
+        pco = pose_arms(_bco, bw)
+        faces = _robe_faces
+        if trunk_only:
+            aw = bsum(bw, is_arm)
+            faces = [f for f in _robe_faces if aw[f].max() < 0.3]
+        _robe_idle[trunk_only] = Surface(pco, faces, True)
+    return _robe_idle[trunk_only]
+
+
+def build_cloak():
+    """His cloak: a sleeveless over-gown from the shoulders to mid-shin, the arms outside it (as on the sheet), open in
+    front, close at the sides where the hands hang, full behind."""
+    g = Garment("Cloak", "Cloak")
+    rings, nu = 30, 72
+    z_top, z_sh, hem = 1.505, 1.40, 0.24
+    rngc = np.random.default_rng(23)
+    ph = rngc.uniform(0, 2 * math.pi, 4)
+    P = np.zeros((rings, nu, 3))
+    for r in range(rings):
+        t = r / (rings - 1)
+        z = z_top + (z_sh - z_top) * (t / 0.16) if t < 0.16 else z_sh + (hem - z_sh) * ((t - 0.16) / 0.84)
+        span = math.radians(152) - math.radians(14) * smooth(0.1, 0.55, t)
+        aa = np.array([math.pi + (u * 2 - 1) * span for u in np.linspace(0, 1, nu)])
+        aa = (aa + math.pi) % (2 * math.pi) - math.pi
+        body = smooth_ring(np.array([trunk_radius_idle(z, x) for x in aa]), 2)
+        back = smooth(0.35 * math.pi, 0.9 * math.pi, np.abs(aa))
+        front = smooth(0.42 * math.pi, 0.2 * math.pi, np.abs(aa))
+        flare = smooth(0.2, 1.0, t) ** 1.3 * (0.13 * back + 0.06 * front + 0.012)
+        foldk = 0.35 + 0.65 * np.maximum(back, front)
+        fold = (0.028 * smooth(0.25, 0.8, t) * (0.5 + 0.5 * np.sin(9 * aa + ph[0] + 0.6 * t)) + 0.010 * smooth(0.3, 1, t) * np.sin(17 * aa + ph[1])) * foldk
+        rad = body + 0.030 + 0.012 * smooth(0.0, 0.2, t) + flare + fold
+        P[r] = np.stack([CENTER[0] + np.sin(aa) * rad, CENTER[1] - np.cos(aa) * rad, np.full(nu, z)], 1)
+    flat = P.reshape(-1, 3)
+    flat = push_idle(flat, 0.03, IDLE_TRUNK_BVH)
+    flat = push_surface(flat, robe_idle(True), 0.018)
+    near, dd = morph_of_nearest(flat, KD_TRUNK)
+    w = drape_weights(flat)
+    idx = g.add(flat, w, dd, "trunk")
+    grid = [list(idx[r * nu:(r + 1) * nu]) for r in range(rings)]
+    g.faces += grid_faces(rings, nu, grid, False)
+    g.tags["hem"] |= set(int(i) for i in grid[-1])
+    g.tags["collar"] |= set(int(i) for i in grid[0])
+    g.tags["front"] |= set(int(grid[r][0]) for r in range(rings)) | set(int(grid[r][-1]) for r in range(rings))
+    return g
+
+
+def build_cowl():
+    """The lowered hood bunched round the neck, over the shoulders to the upper arm, open in front, pointed behind."""
+    g = Garment("Cowl", "Neck")
+    rings, nu = 46, 72
+    rngc = np.random.default_rng(11)
+    ph = rngc.uniform(0, 2 * math.pi, 6)
+
+    def edge(v):
+        return 0.05 + 0.20 * smooth(0.05, 0.6, v)          # half-gap at the front (rad): the drapes nearly meet
+
+    def z_top(a):
+        return 1.462 + 0.078 * smooth(0.08 * math.pi, 0.55 * math.pi, abs(a))    # low on the chest in front, up the nape behind
+
+    def z_hem(a):
+        aa = abs(a)
+        side = math.exp(-((aa - 0.5 * math.pi) / 0.32) ** 2)                 # over the upper arm
+        z = 1.235 + 0.055 * side                                           # chest 1.235, mid upper arm 1.29
+        z -= 0.20 * smooth(0.66 * math.pi, math.pi, aa) ** 1.6             # the hood's point down the back
+        z += 0.012 * math.sin(7 * a + 0.8) + 0.008 * math.sin(13 * a + 2.1)
+        return z
+
+    P = np.zeros((rings, nu, 3))
+    for r in range(rings):
+        v = r / (rings - 1)
+        e = edge(v)
+        aa = np.array([e + (2 * math.pi - 2 * e) * u for u in np.linspace(0, 1, nu)])
+        aa = (aa + math.pi) % (2 * math.pi) - math.pi
+        zt = np.array([z_top(x) for x in aa])
+        zh = np.array([z_hem(x) for x in aa])
+        f = v ** 1.35
+        zz = zt + (zh - zt) * f
+        body = np.array([idle_radius(max(z_, 0.9), x) for z_, x in zip(zz, aa)])
+        # the neck: from the neck's own radius up top to the shoulders' below, no step
+        body = smooth_ring(body, 3)
+        clr = 0.040 + 0.018 * smooth(0.05, 0.5, v)
+        frontk = 0.35 + 0.65 * smooth(0.12 * math.pi, 0.5 * math.pi, np.abs(aa))
+        roll = 0.05 * (1 - smooth(0.0, 0.16, v)) * (0.8 + 0.2 * np.sin(5 * aa + ph[0])) * frontk
+        amp = (0.008 + 0.022 * smooth(0.08, 1.0, v)) * (0.7 + 0.3 * np.sin(3 * aa + ph[4]))
+        folds = amp * (0.5 + 0.5 * np.sin(11 * aa + ph[1] + 3.0 * v * np.sign(aa)))
+        folds += 0.5 * amp * (0.5 + 0.5 * np.sin(19 * aa + ph[2] - 2.5 * v))
+        bunch = 0.012 * (1 - smooth(0.0, 0.25, v)) * math.sin(40 * v + ph[3]) * (0.5 + 0.5 * np.sin(3 * aa))
+        rad = body + clr + roll + folds + bunch
+        P[r] = np.stack([CENTER[0] + np.sin(aa) * rad, CENTER[1] - np.cos(aa) * rad, zz], 1)
+    flat = P.reshape(-1, 3)
+    flat = push_idle(flat, 0.05)
+    flat = push_surface(flat, robe_idle(), 0.03)
+    if CLOAK_BASE is not None:
+        flat = push_surface(flat, CLOAK_BASE, 0.018)
+    near, dd = morph_of_nearest(flat, KD_TRUNK)
+    w = drape_weights(flat)
+    idx = g.add(flat, w, dd, "trunk")
+    gidx = [list(idx[r * nu:(r + 1) * nu]) for r in range(rings)]
+    g.faces += grid_faces(rings, nu, gidx, False)
+    g.tags["hem"] |= set(int(i) for i in gidx[-1])
+    g.tags["collar"] |= set(int(i) for i in gidx[0])
+    g.tags["front"] |= set(int(gidx[r][0]) for r in range(rings)) | set(int(gidx[r][-1]) for r in range(rings))
+    return g, dd
+
+
+def cowl_in_ash(g, dd):
+    co, w, d, gm = g.arrays()
+    for k in BODY_MORPHS:
+        if k in ASH:
+            co = co + ASH[k] * d[k]
+    return co, orient_out(co, [list(map(int, f)) for f in g.faces])
+
+
+# ------------------------------------------------------------------ hair
+def build_hair():
+    part = Part("SKM_Ashroad_Hair", ["M_Hair"])
+
+    def region(c, n):
+        if HEADONLY[nearest_idx(KDA_SKIN, c)] < 0.6:
+            return False
+        d = c - HEAD_C
+        el = math.degrees(math.asin(np.clip(d[2] / max(np.linalg.norm(d), 1e-9), -1, 1)))
+        az = abs(math.degrees(math.atan2(d[0], -d[1])))
+        el_min = np.interp(az, [0, 40, 62, 85, 110, 140, 180], [34, 26, 14, 18, -8, -22, -30])
+        if el < el_min:
+            return False
+        if abs(c[0]) > 0.079 and c[2] < EYE_Z + 0.05 and abs(c[1] - HEAD_C[1] - 0.03) < 0.045:
+            return False                                   # the ear
+        return True
+
+    N = int(arg("--hair", "760"))
+    roots, normals, vids = sample_skin(region, N)
+    step = 0.013
+    made = 0
+    for i in range(N):
+        p0, n0, vid = roots[i], normals[i], vids[i]
+        d = p0 - HEAD_C
+        az = math.degrees(math.atan2(d[0], -d[1]))
+        side_sign = 1.0 if p0[0] >= 0 else -1.0
+        front_group = abs(az) < 72 and rng.random() < 0.35      # some front locks fall onto the chest
+        layer = rng.random() ** 0.75
+        L = (np.interp(abs(az), [0, 60, 100, 180], [0.40, 0.44, 0.50, 0.55]) + rng.normal(0, 0.035)) * (0.92 + 0.12 * layer)
+        r = rng.random()
+        dense = 0.85 - 0.55 * layer                    # the outer layer is wisps and strays
+        kind = (1 if r < dense * 0.6 else 0) if r < dense else (2 if r < dense + (1 - dense) * 0.75 else 3)
+        width = {0: rng.uniform(0.028, 0.042), 1: rng.uniform(0.028, 0.044), 2: rng.uniform(0.016, 0.026), 3: rng.uniform(0.012, 0.018)}[kind]
+        crown = np.array([0.0, HEAD_C[1] + 0.02, TOP_Z + 0.01])
+        away = p0 - crown
+        away[2] = 0
+        comb = unit(away) * 0.6 + np.array([0, 0, -1.0])
+        if abs(az) < 70:      # the front: parted and swept back over the temples, never down over the face
+            comb = np.array([side_sign * 1.0, 0.9 * smooth(70, 20, abs(az)), -0.35])
+        comb = comb - n0 * np.dot(comb, n0)
+        dirn = unit(n0 * 0.25 + unit(comb))
+        pts = [p0 + n0 * 0.002]
+        trav = 0.0
+        while trav < L:
+            q0 = pts[-1]
+            g_ = 0.3 + 0.7 * smooth(0.0, 0.10, trav)
+            steer = np.zeros(3)
+            if q0[2] < EYE_Z - 0.01:
+                hug = smooth(EYE_Z - 0.10, EYE_Z - 0.26, q0[2])
+                if front_group:
+                    steer = np.array([side_sign * (0.25 - 0.45 * hug), -0.45, 0.0])
+                else:
+                    # down his back in one mass, not fanned over the shoulders
+                    tx = side_sign * (0.035 + 0.06 * layer + 0.03 * abs(math.sin(math.radians(az))))
+                    steer = np.array([0.05 * side_sign * (1 - hug) + (tx - q0[0]) * 6.0 * hug, 0.60, 0.0])
+            dirn = unit(dirn * 0.72 + np.array([0, 0, -1.0]) * g_ * 0.45 + steer * 0.22)
+            q = q0 + dirn * step
+            hz = band_z(q[1])
+            under_hat = smooth(hz - 0.035, hz + 0.005, q[2])
+            off = (0.003 + 0.012 * layer) * under_hat + (0.006 + 0.034 * layer * smooth(hz, hz - 0.12, q[2])) * (1 - under_hat)
+            q = collide(face_clear(q, side_sign), off, 0.008 + 0.022 * layer)
+            dirn = unit(q - q0) if np.linalg.norm(q - q0) > 1e-6 else dirn
+            pts.append(q)
+            trav += step
+        pts = np.array(pts)
+        pts = relax(pts, 3)
+        pts, length = resample(pts, step)
+        n = len(pts)
+        s = np.linspace(0, length, n)
+        # waves: locks wave together
+        phi = lock_phase(p0) + rng.normal(0, 0.35)
+        lam = rng.uniform(0.11, 0.16)
+        amp = rng.uniform(0.004, 0.009) * smooth(0.06, 0.22, s)
+        tan = np.gradient(pts, axis=0)
+        tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
+        out = np.zeros_like(pts)
+        for k in range(n):
+            ax = np.array([0.0, HEAD_C[1] + 0.02, pts[k, 2]]) if pts[k, 2] < EYE_Z else HEAD_C
+            out[k] = unit(pts[k] - ax)
+        side = np.cross(tan, out)
+        side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+        pts = pts + side * (amp * np.sin(2 * math.pi * s / lam + phi))[:, None] + out * (0.5 * amp * np.cos(2 * math.pi * s / lam + phi))[:, None]
+        for k in range(2, n):
+            hz = band_z(pts[k, 1])
+            under_hat = smooth(hz - 0.035, hz + 0.005, pts[k, 2])
+            off = (0.003 + 0.012 * layer) * under_hat + (0.005 + 0.03 * layer * smooth(hz, hz - 0.12, pts[k, 2])) * (1 - under_hat)
+            pts[k] = collide(face_clear(pts[k], side_sign), off, 0.006 + 0.02 * layer)
+        widths = width * (0.55 + 0.45 * smooth(0.0, 0.12, s))
+        # under the hat nothing shows: the card starts where the strand comes out below the band
+        below = np.array([q[2] < band_z(q[1]) - 0.006 for q in pts])
+        if below.sum() < 4:
+            continue
+        k0 = int(np.argmax(below))
+        if k0 > 0:
+            pts, widths, s = pts[k0 - 1:], np.maximum(widths[k0 - 1:], width * 0.9), s[k0 - 1:]
+            n = len(pts)
+            out = out[k0 - 1:]
+        wts = np.zeros((n, NB))
+        dels = {k: np.zeros((n, 3)) for k in ALLK}
+        for k in range(n):
+            b = smooth(EYE_Z - 0.06, EYE_Z - 0.22, pts[k, 2])
+            wts[k], dk = weights_hanging(pts[k], vid, b)
+            for m in ALLK:
+                dels[m][k] = dk[m]
+        card(part, "M_Hair", pts, out, widths, kind, wts, dels, twist=rng.normal(0, 0.35))
+        made += 1
+    print("hair strands", made)
+    return part
+
+
+# ------------------------------------------------------------------ beard, braid, bead
+def build_beard():
+    part = Part("SKM_Ashroad_Beard", ["M_Beard", "M_Braid", "M_Wood"])
+    axis_y = HEAD_C[1] - 0.01
+
+    def region(c, n):
+        if c[2] > NOSE_BASE - 0.002 or c[2] < CHIN_Z - 0.045:
+            return False
+        h = HEADW[nearest_idx(KDA_SKIN, c)]
+        if h < 0.5:
+            return False
+        az = abs(math.degrees(math.atan2(c[0], -(c[1] - axis_y))))
+        if az > 98:
+            return False
+        z_hi = np.interp(az, [0, 12, 25, 50, 75, 98], [NOSE_BASE - 0.003, NOSE_BASE - 0.004, MOUTH_Z + 0.012, MOUTH_Z + 0.03,
+                                                      EYE_Z - 0.035, EYE_Z - 0.02])
+        if c[2] > z_hi:
+            return False
+        if az > 70 and c[1] > HEAD_C[1] + 0.012:
+            return False                                        # behind the sideburn: the ear
+        lip = ((c[0] / 0.027) ** 2 + ((c[2] - MOUTH_Z) / 0.0105) ** 2) < 1 and c[1] < MOUTH_Y + 0.03
+        if lip:
+            return False
+        if c[2] < CHIN_Z - 0.01 and c[1] > -0.02:
+            return False                                        # the throat behind the jaw
+        return True
+
+    N = int(arg("--beard", "620"))
+    roots, normals, vids = sample_skin(region, N)
+    chin_vid = int(np.argmin(np.where(SKIN & (np.abs(MA[:, 0]) < 0.01) & (np.abs(MA[:, 2] - CHIN_Z) < 0.012), MA[:, 1], 9)))
+    surfs = [SKIN_S, ROBE_S] + ([COWL_S] if COWL_S else [])
+    BOTTOM = CHIN_Z - 0.19
+    TOPJ = CHIN_Z + 0.004
+
+    # The beard's hanging part is a shaped volume: a back surface on chin, throat, cowl and robe (it may not fall back
+    # faster than it drops), a width and a depth by height. Each strand is a lane in it: across (u) and in depth (d).
+    def halfw(zq):
+        return float(np.interp(zq, [BOTTOM, BOTTOM + 0.05, CHIN_Z - 0.10, CHIN_Z - 0.03, CHIN_Z + 0.02], [0.010, 0.034, 0.056, 0.068, 0.073]))
+
+    def thick(zq):
+        return float(np.interp(zq, [BOTTOM, CHIN_Z - 0.13, CHIN_Z - 0.03, CHIN_Z + 0.02], [0.010, 0.030, 0.044, 0.030]))
+
+    zs = np.arange(CHIN_Z + 0.03, BOTTOM - 0.04, -0.004)
+    xs = np.linspace(-0.09, 0.09, 19)
+    yb = np.array([[raycast_front(x_, z_, surfs) - 0.006 for x_ in xs] for z_ in zs])
+    for i in range(1, len(zs)):
+        yb[i] = np.minimum(yb[i], yb[i - 1] + 0.55 * 0.004)
+    for _ in range(2):
+        yb[:, 1:-1] = (yb[:, :-2] + yb[:, 2:] + yb[:, 1:-1] * 2) / 4
+
+    def back_y(x_, z_):
+        zi = np.clip((zs[0] - z_) / 0.004, 0, len(zs) - 1.001)
+        i0 = int(zi)
+        f = zi - i0
+        row = yb[i0] * (1 - f) + yb[i0 + 1] * f
+        return float(np.interp(x_, xs, row))
+
+    def env(u, d, z_):
+        x_ = u * halfw(z_)
+        return np.array([x_, back_y(x_, z_) - d * thick(z_) - 0.002, z_])
+
+    def face_walk(p0, n0, d, stop_z, max_len=0.12):
+        """From the root down the skin (combed by gravity) until under the jaw or below stop_z."""
+        pts = [p0 + n0 * 0.0015]
+        dirn = np.array([0, 0, -1.0]) - n0 * np.dot([0, 0, -1.0], n0)
+        dirn = unit(dirn + n0 * 0.3)
+        trav = 0.0
+        while trav < max_len:
+            q0 = pts[-1]
+            q = q0 + dirn * 0.006
+            loc, nrm, fi, dist = BVH_SKIN.find_nearest(Vector(q), 0.2)
+            off = 0.003 + 0.010 * d
+            if loc is not None:
+                nrm = np.array(nrm)
+                if np.dot(q - np.array(loc), nrm) < off:
+                    q = np.array(loc) + nrm * off
+                if nrm[2] < -0.45 and q[2] < CHIN_Z + 0.02:
+                    pts.append(q)
+                    break                               # under the jaw: the strand leaves the face here
+            g_ = np.array([0, 0, -1.0])
+            dirn = unit(unit(q - q0) * 0.7 + g_ * 0.3)
+            pts.append(q)
+            trav += 0.006
+            if q[2] < stop_z:
+                break
+        return np.array(pts)
+
+    beard_pts = []
+    made = 0
+    for i in range(N):
+        p0, n0, vid = roots[i], normals[i], vids[i]
+        d = rng.random() ** 0.8
+        sx = 1.0 if p0[0] >= 0 else -1.0
+        mous = p0[2] > MOUTH_Z + 0.005 and abs(p0[0]) < 0.036 and p0[1] < MOUTH_Y + 0.02
+        if mous:
+            c1 = np.array([sx * (0.027 + 0.006 * rng.random()), MOUTH_Y - 0.010 - 0.006 * d, MOUTH_Z + 0.001])
+            tt = np.linspace(0, 1, 10)[:, None]
+            ctrl = p0 + n0 * 0.008 + np.array([sx * 0.008, 0, -0.004])
+            head_part = (1 - tt) ** 2 * (p0 + n0 * 0.0015) + 2 * (1 - tt) * tt * ctrl + tt ** 2 * c1
+            u = sx * rng.uniform(0.32, 0.55)
+            d = 0.85 + 0.15 * rng.random()
+            z_end = CHIN_Z - rng.uniform(0.02, 0.08)
+            kind = 2 if rng.random() < 0.55 else 1
+            width = rng.uniform(0.010, 0.016)
+        else:
+            head_part = face_walk(p0, n0, d, TOPJ)
+            u = float(np.clip(p0[0] / 0.074, -1, 1)) * 0.96 + rng.normal(0, 0.04)
+            z_end = BOTTOM + 0.11 * abs(u) ** 1.6 + rng.uniform(0, 0.03) + (1 - d) * rng.uniform(0, 0.04)
+            r = rng.random()
+            dense = 0.88 - 0.5 * d                     # the front of the beard is wispy
+            kind = (0 if r < dense * 0.5 else 1) if r < dense else (2 if r < dense + (1 - dense) * 0.8 else 3)
+            width = rng.uniform(0.018, 0.030) if kind < 2 else rng.uniform(0.012, 0.02)
+        qe = head_part[-1]
+        ze = float(qe[2])
+        hang = []
+        z_ = ze - 0.008
+        while z_ > z_end:
+            k = smooth(ze, ze - 0.045, z_)
+            straight = qe + np.array([0, 0, z_ - ze])
+            hang.append(straight * (1 - k) + env(u, d, z_) * k)
+            z_ -= 0.008
+        if len(hang) < 2:
+            continue
+        pts = np.concatenate([head_part, np.array(hang)])
+        pts = relax(pts, 2, 0.3)
+        pts, length = resample(pts, 0.009)
+        n = len(pts)
+        s_ = np.linspace(0, length, n)
+        phi = lock_phase(np.array([u * 0.1, d * 0.05, 0.0]), 0.012) + rng.normal(0, 0.6)
+        lam = rng.uniform(0.07, 0.10)
+        amp = rng.uniform(0.002, 0.005) * smooth(0.03, 0.10, s_)
+        out = np.array([unit(np.array([q[0] * 1.6, -1.0, 0.0])) for q in pts])
+        tan = np.gradient(pts, axis=0)
+        tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
+        side = np.cross(tan, out)
+        side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+        pts = pts + side * (amp * np.sin(2 * math.pi * s_ / lam + phi))[:, None]
+        for k in range(1, n):
+            pts[k] = SKIN_S.push(pts[k], 0.0025 + 0.004 * d)
+        widths = width * (0.45 + 0.55 * smooth(0.0, 0.04, s_)) * (1 - 0.35 * smooth(0.6, 1.0, s_ / max(length, 1e-6)))
+        wts = np.zeros((n, NB))
+        dels = {k: np.zeros((n, 3)) for k in ALLK}
+        for k in range(n):
+            b = 0.5 * smooth(CHIN_Z - 0.04, CHIN_Z - 0.20, pts[k, 2])
+            wts[k] = bone_w(head=1.0 - b, spine_05=b)
+            near = nearest_idx(KDA_TRUNK, pts[k])
+            b2 = 0.7 * smooth(CHIN_Z - 0.03, CHIN_Z - 0.17, pts[k, 2])
+            for m in ALLK:
+                dels[m][k] = DALL[m][vid] * (1 - b2) + DALL[m][near] * b2
+        card(part, "M_Beard", pts, out, widths, kind, wts, dels, twist=rng.normal(0, 0.25))
+        beard_pts.append(pts)
+        made += 1
+    print("beard strands made", made)
+    allp = np.concatenate(beard_pts)
+
+    # the braid: from the middle of the beard's front, three strands plaited down to the bead
+    def beard_front(zq):
+        m = (np.abs(allp[:, 0]) < 0.02) & (np.abs(allp[:, 2] - zq) < 0.012)
+        return float(allp[m, 1].min()) if m.any() else raycast_front(0, zq, surfs) - 0.03
+    ztop, zend = CHIN_Z - 0.105, CHIN_Z - 0.305
+    nb = 120
+    tt = np.linspace(0, 1, nb)
+    zs = ztop + (zend - ztop) * tt
+    ys = np.array([min(beard_front(z_) + 0.006, raycast_front(0, z_, surfs) - 0.012) for z_ in zs])
+    ys = np.convolve(np.pad(ys, 6, mode="edge"), np.ones(13) / 13, "valid")
+    axis = np.stack([np.zeros(nb) - 0.004, ys, zs], 1)
+    length = float(np.sum(np.linalg.norm(np.diff(axis, axis=0), axis=1)))
+    tube_r = 0.0052
+    sides = 8
+    period = 0.046
+    for strand in range(3):
+        ph0 = 2 * math.pi * strand / 3
+        cen = np.zeros((nb, 3))
+        for k in range(nb):
+            th = 2 * math.pi * (tt[k] * length / period) + ph0
+            taper = 1.0 - 0.28 * tt[k]
+            cen[k] = axis[k] + np.array([0.0095 * taper * math.sin(th), -0.0042 * taper * math.sin(2 * th), 0.0])
+        tan = np.gradient(cen, axis=0)
+        tan /= np.linalg.norm(tan, axis=1, keepdims=True)
+        ref = np.array([0.0, -1.0, 0.0])
+        rows = []
+        for k in range(nb):
+            e1 = unit(np.cross(tan[k], ref))
+            e2 = np.cross(tan[k], e1)
+            rr = tube_r * (1.0 - 0.25 * tt[k])
+            ring = [cen[k] + (e1 * math.cos(2 * math.pi * j / sides) + e2 * math.sin(2 * math.pi * j / sides)) * rr for j in range(sides + 1)]
+            rows.append(ring)
+        rows = np.array(rows)
+        co = rows.reshape(-1, 3)
+        uv = np.array([[j / sides, 1 - (k * length / (nb - 1)) / 0.08] for k in range(nb) for j in range(sides + 1)])
+        b = 0.5
+        wts = np.tile(bone_w(head=1 - b, spine_05=b), (len(co), 1))
+        near = [nearest_idx(KDA_TRUNK, p) for p in co]
+        dl = {m: DALL[m][chin_vid][None] * 0.3 + DALL[m][near] * 0.7 for m in ALLK}
+        idx = part.add(co, uv, wts, dl).reshape(nb, sides + 1)
+        for k in range(nb - 1):
+            for j in range(sides):
+                part.face([idx[k, j], idx[k, j + 1], idx[k + 1, j + 1], idx[k + 1, j]], "M_Braid")
+    # a leather thong under the braid's end and the wooden bead below it
+    bead_top = axis[-1] + np.array([0, 0, -0.002])
+    bh, br = 0.024, 0.0108
+    prof = []
+    for k in range(13):
+        t = k / 12
+        rr = br * (0.62 + 0.38 * math.sin(math.pi * t) ** 0.6)
+        prof.append((rr, -bh * t))
+    prof = [(0.003, 0.0)] + prof + [(0.003, -bh)]
+    segs = 20
+    co, uv = [], []
+    for k, (rr, dz) in enumerate(prof):
+        for j in range(segs + 1):
+            a = 2 * math.pi * j / segs
+            co.append(bead_top + np.array([math.cos(a) * rr, math.sin(a) * rr, dz]))
+            uv.append((j / segs * 0.08, 1 - k / (len(prof) - 1) * 0.03))
+    co = np.array(co)
+    wts = np.tile(bone_w(head=0.5, spine_05=0.5), (len(co), 1))
+    near = [nearest_idx(KDA_TRUNK, p) for p in co]
+    dl = {m: DALL[m][chin_vid][None] * 0.3 + DALL[m][near] * 0.7 for m in ALLK}
+    idx = part.add(co, uv, wts, dl).reshape(len(prof), segs + 1)
+    for k in range(len(prof) - 1):
+        for j in range(segs):
+            part.face([idx[k, j], idx[k + 1, j], idx[k + 1, j + 1], idx[k, j + 1]], "M_Wood")
+    # the tassel: the braid's ends loose under the bead
+    tbase = bead_top + np.array([0, 0, -bh + 0.002])
+    for i in range(36):
+        a = rng.uniform(0, 2 * math.pi)
+        rr = rng.uniform(0.0, 0.004)
+        p0 = tbase + np.array([math.cos(a) * rr, math.sin(a) * rr, 0])
+        L = rng.uniform(0.045, 0.08)
+        spread = rng.uniform(0.008, 0.02)
+        tip = p0 + np.array([math.cos(a) * spread, math.sin(a) * spread - 0.003, -L])
+        tt2 = np.linspace(0, 1, 9)[:, None]
+        pts = p0 * (1 - tt2) + tip * tt2 + np.array([0, 0, 0.004]) * np.sin(np.pi * tt2)
+        out = np.tile(unit(np.array([math.cos(a), math.sin(a) - 0.8, 0])), (len(pts), 1))
+        widths = np.full(len(pts), rng.uniform(0.007, 0.011))
+        wts = np.tile(bone_w(head=0.5, spine_05=0.5), (len(pts), 1))
+        near = [nearest_idx(KDA_TRUNK, p) for p in pts]
+        dl = {m: DALL[m][chin_vid][None] * 0.3 + DALL[m][near] * 0.7 for m in ALLK}
+        card(part, "M_Beard", pts, out, widths, 2 if i % 3 else 1, wts, dl)
+    print("beard strands", N, "braid length %.3f, bead at z %.3f" % (length, bead_top[2]))
+    return part
+
+
+# ------------------------------------------------------------------ hat (base head, rigid on the head)
+def build_hat():
+    part = Part("SKM_Ashroad_Hat", ["M_Felt", "M_Leather"])
+    zb = 1.716
+    nu = 72
+    m = SKIN & (HEADW > 0.5) & (np.abs(CO[:, 2] - zb) < 0.012)
+    poly = hull2d(CO[m][:, :2])
+    cxy = np.array([0.0, poly[:, 1].mean()])
+    rb = np.array([ray_radius(poly, cxy, 2 * math.pi * j / nu) + 0.026 for j in range(nu)])
+    rmean = float(rb.mean())
+    A = np.array([2 * math.pi * j / nu for j in range(nu)])
+    head = bone_w(head=1.0)
+    hr = np.random.default_rng(5)
+    ph = hr.uniform(0, 2 * math.pi, 8)
+
+    def ring_xy(a, r):
+        return np.stack([cxy[0] + np.sin(a) * r, cxy[1] - np.cos(a) * r], 1)
+
+    # --- brim: top from the band out, a rolled edge, underside back in
+    Wb = 0.170 + 0.014 * np.sin(2 * A + ph[0]) + 0.008 * np.sin(5 * A + ph[1])
+    Wb -= 0.016 * np.cos(A) ** 2 * (np.cos(A) > 0)               # a little shorter over the face
+    front = np.clip(np.cos(A), 0, 1) ** 2
+    droop = 0.078 - 0.045 * front + 0.008 * np.cos(2 * A)          # the sides and back sag; over the eyes it stays up
+    wave = (0.026 * np.sin(3 * A + ph[2]) + 0.015 * np.sin(5 * A + ph[3]) + 0.007 * np.sin(9 * A + ph[4])) * (1 - 0.6 * front)
+    nbr = 12
+    top_rows = []
+    for k in range(nbr):
+        t = k / (nbr - 1)
+        r = rb + Wb * t
+        zz = zb + 0.004 - droop * t ** 1.5 + wave * t ** 2.2 - 0.004 * t
+        xy = ring_xy(A, r)
+        top_rows.append(np.column_stack([xy, zz]))
+    edge_t = top_rows[-1]
+    thick = 0.0075
+    under_rows = []
+    for k in range(nbr - 1, -1, -1):
+        rw = top_rows[k].copy()
+        rw[:, 2] -= thick
+        # pulled in a hair at the edge so the rolled edge has a round
+        under_rows.append(rw)
+    brim_rows = top_rows + under_rows
+    brim = np.array(brim_rows)
+    nrows = len(brim_rows)
+    co = brim.reshape(-1, 3)
+    uv = []
+    col = []
+    for k in range(nrows):
+        kk = k if k < nbr else (nrows - 1 - k)
+        t = kk / (nbr - 1)
+        for j in range(nu):
+            r = rb[j] + Wb[j] * t
+            uv.append((A[j] * r * (1.0 if j < nu else 1.0), r * (1 if k < nbr else -1)))
+            col.append((np.clip((1 - t) * Wb[j] / 0.25, 0, 1), 1, 1, 1))
+    idx = part.add(co, np.array(uv), np.tile(head, (len(co), 1)), None, np.array(col)).reshape(nrows, nu)
+    for k in range(nrows - 1):
+        for j in range(nu):
+            j2 = (j + 1) % nu
+            part.face([idx[k, j], idx[k, j2], idx[k + 1, j2], idx[k + 1, j]], "M_Felt")
+
+    # --- crown: rings round a spine that rises, then bends back and a little to his right, the tip sagging
+    Ls = 0.37
+    K = 48
+    bend_dir = unit(np.array([-0.32, 1.0, 0.0]))
+    spine = [np.array([cxy[0], cxy[1], zb + 0.004])]
+    tans = [np.array([0, 0, 1.0])]
+    ds = Ls / (K - 1)
+    for k in range(1, K):
+        s = k / (K - 1)
+        th = math.radians(108) * smooth(0.22, 1.0, s) ** 1.3 + math.radians(8) * s
+        tdir = np.array([0, 0, 1.0]) * math.cos(th) + bend_dir * math.sin(th)
+        spine.append(spine[-1] + tdir * ds)
+        tans.append(tdir)
+    spine, tans = np.array(spine), np.array(tans)
+    rows = []
+    for k in range(K):
+        s = k / (K - 1)
+        T = tans[k]
+        # rotate the horizontal ring so it is square to the spine (bend in one plane: Rodrigues from +Z)
+        axis = np.cross([0, 0, 1.0], T)
+        sa = np.linalg.norm(axis)
+        ca = float(np.dot([0, 0, 1.0], T))
+        if sa < 1e-8:
+            R = np.eye(3)
+        else:
+            ax = axis / sa
+            Kx = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+            R = np.eye(3) + Kx * sa + Kx @ Kx * (1 - ca)
+        base_r = rb * (1 - smooth(0.0, 0.35, s)) + rmean * smooth(0.0, 0.35, s)
+        taper = (1 - s) ** 0.85 * (1 + 0.16 * math.sin(math.pi * min(1, s * 1.6)) * (1 - s))
+        crumple = (0.015 * np.sin(4 * A + ph[5] + 7 * s) + 0.011 * np.sin(7 * A + ph[6] - 11 * s) + 0.006 * np.sin(11 * A + 3 * s)) * (1 - s) * smooth(0.02, 0.15, s)
+        dent = -0.012 * smooth(0.25, 0.0, abs(s - 0.42) * 4) * (0.5 + 0.5 * np.cos(A - math.pi * 0.2))
+        r = np.maximum(base_r * taper + crumple + dent * (1 - s), 0.0035)
+        local = np.stack([np.sin(A) * r, -np.cos(A) * r, np.zeros(nu)], 1)
+        rows.append(spine[k] + local @ R.T)
+    rows = np.array(rows)
+    co = rows.reshape(-1, 3)
+    uv = [(A[j] * rmean, k * ds) for k in range(K) for j in range(nu)]
+    idx = part.add(co, np.array(uv), np.tile(head, (len(co), 1))).reshape(K, nu)
+    for k in range(K - 1):
+        for j in range(nu):
+            j2 = (j + 1) % nu
+            part.face([idx[k, j], idx[k, j2], idx[k + 1, j2], idx[k + 1, j]], "M_Felt")
+    tip = part.add((spine[-1] + tans[-1] * 0.004)[None], [(0, Ls)], head[None])[0]
+    for j in range(nu):
+        part.face([idx[-1, j], idx[-1, (j + 1) % nu], tip], "M_Felt")
+    # the crown's foot joins the brim's band ring
+    for j in range(nu):
+        pass
+
+    # --- cord: two turns of three-ply cord just above the brim, a knot behind on his left, two loose ends
+    def crown_r(zq, a):
+        k = int(np.clip((zq - zb) / ds, 0, K - 1))
+        rr = np.linalg.norm(rows[k][:, :2] - spine[k][:2], axis=1)
+        return float(np.interp(a % (2 * math.pi), np.append(A, 2 * math.pi), np.append(rr, rr[0])))
+
+    rope_r = 0.0052
+    nseg = 300
+    knot_a = math.radians(150)
+    path = []
+    for i in range(nseg):
+        t = i / (nseg - 1)
+        a = knot_a + t * 4 * math.pi
+        zc = zb + 0.010 + 0.014 * t
+        rr = crown_r(zc, a) + rope_r * 0.8
+        path.append([cxy[0] + math.sin(a) * rr, cxy[1] - math.cos(a) * rr, zc])
+    path = np.array(path)
+
+    def rope(path, radius, plies=3, twist=0.022, sides=10):
+        tan = np.gradient(path, axis=0)
+        tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
+        s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+        ring_rows = []
+        uvr = []
+        ref = np.array([0, 0, 1.0])
+        for k in range(len(path)):
+            e1 = np.cross(tan[k], ref)
+            if np.linalg.norm(e1) < 1e-6:
+                e1 = np.cross(tan[k], [1.0, 0, 0])
+            e1 = unit(e1)
+            e2 = np.cross(tan[k], e1)
+            row = []
+            for j in range(sides + 1):
+                phi = 2 * math.pi * j / sides
+                rr = radius * (1 + 0.20 * math.cos(plies * phi - 2 * math.pi * s[k] / twist))
+                row.append(path[k] + (e1 * math.cos(phi) + e2 * math.sin(phi)) * rr)
+                uvr.append((j / sides * 0.03, s[k]))
+            ring_rows.append(row)
+        rr_ = np.array(ring_rows)
+        ii = part.add(rr_.reshape(-1, 3), np.array(uvr), np.tile(head, (rr_.shape[0] * rr_.shape[1], 1))).reshape(rr_.shape[0], sides + 1)
+        for k in range(rr_.shape[0] - 1):
+            for j in range(sides):
+                part.face([ii[k, j], ii[k + 1, j], ii[k + 1, j + 1], ii[k, j + 1]], "M_Leather")
+        return ii
+    rope(path, rope_r)
+    # knot: a short tight loop over both turns
+    kc = np.array([cxy[0] + math.sin(knot_a) * (crown_r(zb + 0.017, knot_a) + 0.008), cxy[1] - math.cos(knot_a) * (crown_r(zb + 0.017, knot_a) + 0.008), zb + 0.017])
+    out_k = unit(np.array([math.sin(knot_a), -math.cos(knot_a), 0]))
+    tang_k = unit(np.array([math.cos(knot_a), math.sin(knot_a), 0]))
+    loop = np.array([kc + out_k * 0.004 * math.cos(2 * math.pi * t) + np.array([0, 0, 1.0]) * 0.016 * math.sin(2 * math.pi * t) + tang_k * 0.006 * (t - 0.5)
+                     for t in np.linspace(0, 1, 40)])
+    rope(loop, rope_r * 1.15)
+    # two loose ends: over the brim and hanging past its edge
+    for e, off in enumerate((-0.012, 0.012)):
+        a = knot_a + off * 3
+        jx = int(round(a / (2 * math.pi) * nu)) % nu
+        pts = []
+        for t in np.linspace(0, 1, 40):
+            reach = t * (Wb[jx] + 0.02)
+            kk = min(nbr - 1, reach / Wb[jx] * (nbr - 1))
+            k0 = int(kk)
+            k1 = min(nbr - 1, k0 + 1)
+            f = kk - k0
+            onb = top_rows[k0][jx] * (1 - f) + top_rows[k1][jx] * f
+            if reach > Wb[jx]:
+                over = reach - Wb[jx]
+                onb = top_rows[-1][jx] + np.array([math.sin(a), -math.cos(a), 0]) * over * 0.3 + np.array([0, 0, -over * 3.2])
+            if t < 0.08:
+                onb = kc * (1 - t / 0.08) + onb * (t / 0.08)
+            pts.append(onb + np.array([0, 0, rope_r * 1.1]) + tang_k * off * 0.4)
+        pts = relax(np.array(pts), 3)
+        rope(pts, rope_r * 0.85)
+    # pushed back on his head, about the band's middle
+    ct, st = math.cos(HAT_TILT), math.sin(HAT_TILT)
+    yc, zc = float(cxy[1]), zb
+    for i, V in enumerate(part.V):
+        y, z = V[:, 1] - yc, V[:, 2] - zc
+        V2 = V.copy()
+        V2[:, 1] = yc + y * ct + z * st
+        V2[:, 2] = zc + z * ct - y * st
+        part.V[i] = V2
+    return part
+
+
+# ------------------------------------------------------------------ gear (base body space)
+def build_gear():
+    part = Part("SKM_Ashroad_Gear", ["M_Leather", "M_Cloth", "M_Scarf"])
+
+    def morph_and_weights(points, hip_side):
+        near, dd = morph_of_nearest(points, KD_TRUNK)
+        w = np.array([weights_trunk_skirt(p, 0.22) for p in points])
+        d = {k: dd[k] for k in BODY_MORPHS}
+        return w, d
+
+    def box(c, ex, ey, ez, frame, round_r=0.012, nu_=24, nv_=10, uvs=1.0):
+        """A soft rounded box (a superellipsoid) centred at c in frame (x side, y out, z up)."""
+        pts, uv = [], []
+        for i in range(nv_ + 1):
+            th = -math.pi / 2 + math.pi * i / nv_
+            for j in range(nu_ + 1):
+                ph_ = 2 * math.pi * j / nu_
+                ct, st = math.cos(th), math.sin(th)
+                cp, sp = math.cos(ph_), math.sin(ph_)
+                e = 0.28
+                fx = np.sign(ct * cp) * abs(ct * cp) ** e
+                fy = np.sign(ct * sp) * abs(ct * sp) ** e
+                fz = np.sign(st) * abs(st) ** e
+                pts.append(c + frame[0] * fx * ex + frame[1] * fy * ey + frame[2] * fz * ez)
+                uv.append((j / nu_ * (2 * (ex + ey)) * uvs, i / nv_ * 2 * ez * uvs))
+        return np.array(pts), np.array(uv), nu_, nv_
+
+    def grid_part(pts, uv, nu_, nv_, mat, w, d, col=None):
+        pts = push_surface(pts, ROBE_BASE, 0.012)
+        idx = part.add(pts, uv, w, d, col).reshape(nv_ + 1, nu_ + 1)
+        for i in range(nv_):
+            for j in range(nu_):
+                part.face([idx[i, j], idx[i, j + 1], idx[i + 1, j + 1], idx[i + 1, j]], mat)
+
+    # pouch at his left hip (+X), a little forward
+    a = math.radians(42)
+    zc = 0.90
+    rad = trunk_radius(zc, a) + 0.075
+    out = np.array([math.sin(a), -math.cos(a), 0.0])
+    sidev = np.array([math.cos(a), math.sin(a), 0.0])
+    c = np.array([CENTER[0], CENTER[1], 0]) + out * (rad + 0.028) + np.array([0, 0, zc])
+    frame = (sidev, out, np.array([0, 0, 1.0]))
+    pts, uv, nu_, nv_ = box(c, 0.072, 0.03, 0.068, frame)
+    w, d = morph_and_weights(pts, 1)
+    grid_part(pts, uv, nu_, nv_, "M_Leather", w, d)
+    # its flap over the front and a strap up to the belt
+    fl, fuv, fu, fv = box(c + out * 0.026 + np.array([0, 0, 0.032]), 0.075, 0.008, 0.042, frame)
+    w, d = morph_and_weights(fl, 1)
+    grid_part(fl, fuv, fu, fv, "M_Leather", w, d)
+    st, suv, su, sv = box(c + out * 0.012 + np.array([0, 0, 0.11]), 0.016, 0.006, 0.05, frame)
+    w, d = morph_and_weights(st, 1)
+    grid_part(st, suv, su, sv, "M_Leather", w, d)
+
+    # drawstring bag at his right front, hanging from a ring at the belt
+    a = math.radians(-34)
+    out = np.array([math.sin(a), -math.cos(a), 0.0])
+    top = np.array([CENTER[0], CENTER[1], 0]) + out * (trunk_radius(0.97, a) + 0.085) + np.array([0, 0, 0.965])
+    prof = [(0.008, 0.0), (0.012, -0.012), (0.02, -0.03), (0.040, -0.07), (0.048, -0.10), (0.050, -0.125), (0.044, -0.15), (0.028, -0.168), (0.006, -0.175)]
+    segs = 22
+    pts, uv = [], []
+    for k, (rr, dz) in enumerate(prof):
+        for j in range(segs + 1):
+            ang = 2 * math.pi * j / segs
+            wob = 1 + 0.08 * math.sin(5 * ang + k) * smooth(0.0, 0.05, -dz)
+            pts.append(top + np.array([math.cos(ang) * rr * wob, math.sin(ang) * rr * wob * 0.8, dz]))
+            uv.append((ang * 0.05, -dz))
+    pts = np.array(pts)
+    w, d = morph_and_weights(pts, -1)
+    grid_part(pts, np.array(uv), segs, len(prof) - 1, "M_Cloth", w, d)
+    # the cinched neck: a small leather tie
+    tie_pts, tie_uv = [], []
+    for k in range(3):
+        for j in range(segs + 1):
+            ang = 2 * math.pi * j / segs
+            tie_pts.append(top + np.array([math.cos(ang) * 0.0135, math.sin(ang) * 0.011, -0.010 - 0.004 * k]))
+            tie_uv.append((ang * 0.02, k * 0.004))
+    w, d = morph_and_weights(np.array(tie_pts), -1)
+    grid_part(np.array(tie_pts), np.array(tie_uv), segs, 2, "M_Leather", w, d)
+
+    # a long strip of light grey cloth from the belt, left of the front, to the knee
+    a0 = math.radians(14)
+    n = 30
+    pts, uv, col = [], [], []
+    for k in range(n):
+        t = k / (n - 1)
+        zz = 1.0 - t * 0.47
+        ang = a0 + 0.04 * math.sin(t * 3)
+        rr = max(trunk_radius(max(zz, 0.6), ang), trunk_radius(0.9, ang)) + 0.075 + 0.04 * t
+        cc = np.array([CENTER[0] + math.sin(ang) * rr, CENTER[1] - math.cos(ang) * rr, zz])
+        sv = np.array([math.cos(ang), math.sin(ang), 0.0])
+        tw = 0.25 * math.sin(t * 2.5)
+        wdt = 0.085 * (1 - 0.2 * t)
+        for s_ in (-0.5, 0.5):
+            pts.append(cc + sv * s_ * wdt * math.cos(tw) + np.array([math.sin(ang), -math.cos(ang), 0]) * s_ * wdt * math.sin(tw))
+            uv.append(((s_ + 0.5) * wdt, -t * 0.47))
+            col.append((np.clip((1 - t) * 0.47 / 0.25, 0, 1), 1, 1, 1))
+    pts = push_surface(np.array(pts), ROBE_BASE, 0.012)
+    w, d = morph_and_weights(pts, 1)
+    idx = part.add(pts, np.array(uv), w, d, np.array(col)).reshape(n, 2)
+    for k in range(n - 1):
+        part.face([idx[k, 0], idx[k, 1], idx[k + 1, 1], idx[k + 1, 0]], "M_Scarf")
+    return part
+
+
+# ------------------------------------------------------------------ build and write
+written = []
+CLOAK_BASE = None
+cloak_g = build_cloak()
+_cco, _cw, _cd, _cgm = cloak_g.arrays()
+CLOAK_BASE = Surface(_cco, orient_out_base(_cco, [list(map(int, f)) for f in cloak_g.faces]), True)
+if "Cloak" in WANT:
+    ob, names = write(cloak_g)
+    ob.name = "SKM_Ashroad_Cloak"
+    ob.data.name = "SKM_Ashroad_Cloak"
+    written.append(ob)
+    print("PART SKM_Ashroad_Cloak vertices", len(ob.data.vertices), "morphs", names)
+cowl_g, cowl_dd = build_cowl()
+cco, cfaces = cowl_in_ash(cowl_g, cowl_dd)
+COWL_S = Surface(cco, cfaces, True)
+if "Cowl" in WANT:
+    ob, names = write(cowl_g)
+    ob.name = "SKM_Ashroad_Cowl"
+    ob.data.name = "SKM_Ashroad_Cowl"
+    written.append(ob)
+    print("PART SKM_Ashroad_Cowl vertices", len(ob.data.vertices), "morphs", names)
+if "Hair" in WANT:
+    written.append(build_hair().write(True))
+if "Beard" in WANT:
+    written.append(build_beard().write(True))
+if "Hat" in WANT:
+    written.append(build_hat().write(False))
+if "Gear" in WANT:
+    written.append(build_gear().write(False))
+
+os.makedirs(OUT, exist_ok=True)
+fbx_cm.to_centimetres(ARM, written)
+for ob in written:
+    fbx_cm.export(ARM, ob, OUT, colors_type="LINEAR")
+    print("EXPORTED", ob.name)
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "ashroad_build.blend"))
+print("ASHROAD_DONE", len(written))
