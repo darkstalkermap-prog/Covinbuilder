@@ -87,7 +87,7 @@ void AWWHUD::DrawHUD()
 	static const TCHAR* Controls[] = {
 		TEXT("WASD move   Shift sprint   Space jump"),
 		TEXT("F fly (Space / Ctrl up, down)   X blink"),
-		TEXT("V first / third person   1-6 spells"),
+		TEXT("V first / third person   1-7 spells"),
 		TEXT("R interact   B study   J grimoire   K learning mode"),
 		TEXT("H hint   Shift+H hints on / off"),
 		TEXT("T +1 hour   [ ] time speed   M game mode"),

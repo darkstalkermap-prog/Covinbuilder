@@ -15,6 +15,7 @@ class AWWPuzzleManager;
 class AWWTextileWorld;
 class UWWSaveGame;
 struct FWWStructureDef;
+class AWWBuildPiece;
 
 /**
  * Builds the world at startup (from the save if there is one, otherwise from a
@@ -38,6 +39,7 @@ public:
 	AWWVegetationManager* GetVegetation() const { return Vegetation; }
 	AWWEnvironment* GetEnvironment() const { return Environment; }
 	class AWWKarst* GetKarst() const { return Karst; }
+	class AWWUnderground* GetUnderground() const { return Underground; }
 	class AWWGlowGrove* GetGlow() const { return Glow; }
 	AWWAudioDirector* GetAudio() const { return Audio; }
 	AWWPuzzleManager* GetPuzzles() const { return Puzzles; }
@@ -55,7 +57,7 @@ public:
 	void NewWorld(int32 Seed, const TArray<FName>* NewWizard);
 
 	/** Levels the ground, clears vegetation and places every piece of a structure. */
-	void SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw);
+	TArray<AWWBuildPiece*> SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw);
 
 	/** Where the village plan put each of its structures (empty in a world loaded from a save). */
 	struct FVillageSite { FName Id; FVector Location; float Yaw; };
@@ -95,6 +97,7 @@ private:
 	UPROPERTY() TObjectPtr<AWWMist> Mist;
 	UPROPERTY() TObjectPtr<class AWWGlowGrove> Glow;
 	UPROPERTY() TObjectPtr<class AWWKarst> Karst;
+	UPROPERTY() TObjectPtr<class AWWUnderground> Underground;
 	UPROPERTY() TObjectPtr<AWWEnvironment> Environment;
 	UPROPERTY() TObjectPtr<AWWAudioDirector> Audio;
 	UPROPERTY() TObjectPtr<AWWPuzzleManager> Puzzles;

@@ -3,6 +3,7 @@
 
 #include "Building/WWBuildColors.h"
 #include "Building/WWBuildPiece.h"
+#include "Building/WWPuzzleStructures.h"
 #include "Building/WWTownPieces.h"
 #include "Core/WWMechanisms.h"
 #include "Engine/World.h"
@@ -248,6 +249,74 @@ namespace
 			D.Roughness[WWBuildSlot::Accent] = 0.4f;
 			Out.Add(D);
 		}
+
+		// ---- Traps that do no harm: a gate that drops, a vent that throws, a rune that holds.
+		{
+			// An iron grille between two stone posts, 3 m wide. Open, it is drawn up into the lintel; shut, it bars the way.
+			// Tied "the other way round" to a pressure plate, it stands open and drops behind whoever steps on the plate.
+			FWWPieceDef D = Make(TEXT("Portcullis"), TEXT("Portcullis"), Cat, Stone, Iron, Glass);
+			D.Opens = Wall;
+			D.Box(FVector(-162.f, 0.f, 170.f), FVector(34.f, 56.f, 340.f));
+			D.Box(FVector(162.f, 0.f, 170.f), FVector(34.f, 56.f, 340.f));
+			D.Box(FVector(0.f, 0.f, 320.f), FVector(358.f, 56.f, 40.f));
+			D.Box(FVector(0.f, 0.f, 341.f), FVector(370.f, 62.f, 6.f), WWBuildSlot::Secondary);
+			D.Moving(FVector::ZeroVector, FRotator::ZeroRotator, FVector(0.f, 0.f, 262.f), 0.9f);
+			for (int32 I = 0; I < 10; ++I)
+			{
+				D.Box(FVector(-130.f + I * 28.9f, 0.f, 150.f), FVector(7.f, 7.f, 296.f), WWBuildSlot::Secondary);
+			}
+			for (const float Z : { 40.f, 120.f, 200.f, 280.f })
+			{
+				D.Box(FVector(0.f, -1.f, Z), FVector(276.f, 6.f, 8.f), WWBuildSlot::Secondary);
+			}
+			D.Roughness[WWBuildSlot::Secondary] = 0.5f;
+			Out.Add(D);
+		}
+		{
+			// An iron grate over a glowing well of wind. Awake, it throws whoever steps on it up and away toward its
+			// front (local -Y), the way the arrow on the grate points.
+			FWWPieceDef D = Make(TEXT("GustVent"), TEXT("Gust Vent"), Cat, Stone, Iron, FLinearColor(0.55f, 0.95f, 1.f));
+			D.Opens = Vent;
+			D.Box(FVector(0.f, 0.f, 2.f), FVector(116.f, 116.f, 2.f), WWBuildSlot::Accent);
+			for (int32 S = -1; S <= 1; S += 2)
+			{
+				D.Box(FVector(64.f * S, 0.f, 4.f), FVector(12.f, 140.f, 8.f));
+				D.Box(FVector(0.f, 64.f * S, 4.f), FVector(116.f, 12.f, 8.f));
+			}
+			for (int32 I = 0; I < 6; ++I)
+			{
+				D.Box(FVector(-48.f + I * 19.2f, 0.f, 6.5f), FVector(5.f, 116.f, 3.f), WWBuildSlot::Secondary);
+			}
+			// The arrow: a chevron on the front edge.
+			D.TurnedBox(FVector(-10.f, -54.f, 9.f), FVector(26.f, 5.f, 2.f), FRotator(0.f, -38.7f, 0.f), WWBuildSlot::Accent);
+			D.TurnedBox(FVector(10.f, -54.f, 9.f), FVector(26.f, 5.f, 2.f), FRotator(0.f, 38.7f, 0.f), WWBuildSlot::Accent);
+			D.Emissive[WWBuildSlot::Accent] = 0.3f;
+			D.Roughness[WWBuildSlot::Secondary] = 0.5f;
+			Out.Add(D);
+		}
+		{
+			// A ring of runes cut in a dark stone. Awake, it holds whoever steps on it where they stand for a few seconds.
+			FWWPieceDef D = Make(TEXT("SnareRune"), TEXT("Snare Rune"), Cat, FLinearColor(0.10f, 0.09f, 0.11f), Cobble, FLinearColor(1.f, 0.3f, 0.55f));
+			D.Opens = Snare;
+			D.Column(FVector::ZeroVector, 68.f, 2.f, 16, WWBuildSlot::Primary);
+			D.Column(FVector(0.f, 0.f, 0.f), 72.f, 1.f, 16, WWBuildSlot::Secondary);
+			for (int32 I = 0; I < 8; ++I)
+			{
+				const float A = 2.f * PI * I / 8.f;
+				const float Deg = FMath::RadiansToDegrees(A);
+				D.TurnedBox(FVector(52.f * FMath::Cos(A), 52.f * FMath::Sin(A), 2.6f), FVector(20.f, 4.f, 1.4f), FRotator(0.f, Deg, 0.f), WWBuildSlot::Accent);
+				D.TurnedBox(FVector(46.f * FMath::Cos(A + 0.2f), 46.f * FMath::Sin(A + 0.2f), 2.6f), FVector(4.f, 12.f, 1.4f),
+					FRotator(0.f, Deg + 20.f, 0.f), WWBuildSlot::Accent);
+			}
+			for (int32 I = 0; I < 3; ++I)
+			{
+				const float A = 2.f * PI * I / 3.f + PI * 0.5f;
+				D.TurnedBox(FVector(12.f * FMath::Cos(A + PI / 3.f), 12.f * FMath::Sin(A + PI / 3.f), 2.6f), FVector(42.f, 4.f, 1.4f),
+					FRotator(0.f, FMath::RadiansToDegrees(A + PI / 3.f) + 90.f, 0.f), WWBuildSlot::Accent);
+			}
+			D.Emissive[WWBuildSlot::Accent] = 0.3f;
+			Out.Add(D);
+		}
 	}
 
 	// ------------------------------------------------------- Decor
@@ -322,6 +391,193 @@ namespace
 					FVector(6.f, 1.5f, 46.f), FRotator(-Lean, Yaw, 0.f), WWBuildSlot::Accent);
 			}
 			D.Roughness[WWBuildSlot::Accent] = 0.75f;
+			Out.Add(D);
+		}
+	}
+
+
+	// ------------------------------------------------------- Interiors (phase 4): rooms to live in
+	void AddInteriorPieces(TArray<FWWPieceDef>& Out)
+	{
+		const FLinearColor Brass(0.72f, 0.52f, 0.20f);
+		const FLinearColor Wax(0.80f, 0.74f, 0.58f);
+		const FLinearColor Flame(1.f, 0.55f, 0.15f);
+		{
+			// A desk with pigeonholes at the back (+Y), a drawer, a sheet of paper, a book, an inkwell and a quill.
+			FWWPieceDef D = Make(TEXT("WritingDesk"), TEXT("Writing Desk"), TEXT("Furniture"), Oak, Timber, FLinearColor(0.80f, 0.74f, 0.58f));
+			D.Box(FVector(0.f, 0.f, 76.f), FVector(130.f, 64.f, 5.f));
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					D.Box(FVector(60.f * Sx, 27.f * Sy, 37.f), FVector(6.f, 6.f, 74.f), WWBuildSlot::Secondary);
+				}
+			}
+			D.Box(FVector(34.f, 0.f, 64.f), FVector(56.f, 56.f, 18.f));
+			D.Box(FVector(34.f, -28.6f, 64.f), FVector(48.f, 1.5f, 12.f), WWBuildSlot::Secondary);
+			D.Box(FVector(34.f, -30.f, 64.f), FVector(6.f, 2.f, 3.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 29.f, 100.f), FVector(130.f, 6.f, 44.f));
+			D.Box(FVector(0.f, 21.f, 121.f), FVector(130.f, 16.f, 3.f));
+			for (int32 I = -2; I <= 2; ++I)
+			{
+				D.Box(FVector(26.f * I, 21.f, 100.f), FVector(2.f, 14.f, 40.f), WWBuildSlot::Secondary);
+			}
+			D.TurnedBox(FVector(-30.f, -6.f, 78.9f), FVector(30.f, 22.f, 0.8f), FRotator(0.f, 10.f, 0.f), WWBuildSlot::Accent);
+			D.Box(FVector(8.f, 4.f, 81.5f), FVector(22.f, 16.f, 6.f), WWBuildSlot::Secondary);
+			D.Column(FVector(40.f, 6.f, 78.5f), 3.2f, 5.f, 10, WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(43.f, 6.f, 89.f), FVector(1.2f, 1.2f, 18.f), FRotator(0.f, 0.f, 22.f), WWBuildSlot::Accent);
+			D.Roughness[WWBuildSlot::Accent] = 0.95f;
+			Out.Add(D);
+		}
+		{
+			// Deep green padded armchair; its back toward -Y, like the plain chair.
+			FWWPieceDef D = Make(TEXT("Armchair"), TEXT("Armchair"), TEXT("Furniture"), FLinearColor(0.08f, 0.17f, 0.10f), Oak, Brass);
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					D.Column(FVector(28.f * Sx, 25.f * Sy, 0.f), 3.5f, 12.f, 8, WWBuildSlot::Secondary, 0.8f);
+				}
+			}
+			D.Box(FVector(0.f, 0.f, 22.f), FVector(72.f, 66.f, 20.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 3.f, 40.f), FVector(54.f, 56.f, 16.f));
+			D.Box(FVector(0.f, -29.f, 78.f), FVector(70.f, 12.f, 92.f));
+			D.Box(FVector(0.f, -29.f, 126.f), FVector(62.f, 14.f, 8.f));
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				D.Box(FVector(31.f * Sx, 2.f, 56.f), FVector(10.f, 60.f, 24.f));
+				D.Box(FVector(31.f * Sx, 3.f, 69.f), FVector(13.f, 64.f, 3.f), WWBuildSlot::Secondary);
+				D.Box(FVector(31.f * Sx, 34.6f, 56.f), FVector(4.f, 1.f, 4.f), WWBuildSlot::Accent);
+			}
+			D.Roughness[WWBuildSlot::Primary] = 0.97f;
+			Out.Add(D);
+		}
+		{
+			// A tall two-door wardrobe; its doors face -Y.
+			FWWPieceDef D = Make(TEXT("Wardrobe"), TEXT("Wardrobe"), TEXT("Furniture"), Oak, Timber, Brass);
+			D.Box(FVector(0.f, 0.f, 8.f), FVector(116.f, 64.f, 16.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 112.f), FVector(110.f, 60.f, 192.f));
+			D.Box(FVector(0.f, 0.f, 212.f), FVector(120.f, 68.f, 8.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 0.f, 218.f), FVector(112.f, 62.f, 4.f), WWBuildSlot::Secondary);
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				D.Box(FVector(27.f * Sx, -30.8f, 112.f), FVector(51.f, 1.6f, 182.f));
+				D.Box(FVector(27.f * Sx, -31.8f, 148.f), FVector(37.f, 1.f, 74.f), WWBuildSlot::Secondary);
+				D.Box(FVector(27.f * Sx, -31.8f, 66.f), FVector(37.f, 1.f, 62.f), WWBuildSlot::Secondary);
+				D.Box(FVector(5.f * Sx, -33.f, 112.f), FVector(3.f, 2.f, 16.f), WWBuildSlot::Accent);
+			}
+			Out.Add(D);
+		}
+		{
+			// A high-backed oak settle for the fireside, with a red wool cushion; its back toward -Y.
+			FWWPieceDef D = Make(TEXT("Settle"), TEXT("Fireside Settle"), TEXT("Furniture"), Oak, Timber, FLinearColor(0.42f, 0.08f, 0.06f));
+			D.Box(FVector(0.f, 0.f, 44.f), FVector(152.f, 46.f, 6.f));
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				D.Box(FVector(78.f * Sx, 0.f, 60.f), FVector(6.f, 48.f, 120.f), WWBuildSlot::Secondary);
+			}
+			D.Box(FVector(0.f, -21.f, 92.f), FVector(152.f, 5.f, 98.f));
+			D.Box(FVector(0.f, -21.f, 143.f), FVector(162.f, 9.f, 5.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 21.f, 22.f), FVector(152.f, 3.f, 40.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, 2.f, 49.5f), FVector(146.f, 40.f, 5.f), WWBuildSlot::Accent);
+			D.Roughness[WWBuildSlot::Accent] = 0.96f;
+			Out.Add(D);
+		}
+		{
+			// A washstand with a glazed basin and jug.
+			FWWPieceDef D = Make(TEXT("Washstand"), TEXT("Washstand"), TEXT("Furniture"), Oak, Timber, FLinearColor(0.84f, 0.84f, 0.79f));
+			D.Box(FVector(0.f, 0.f, 82.f), FVector(70.f, 46.f, 4.f));
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					D.Box(FVector(31.f * Sx, 19.f * Sy, 40.f), FVector(4.f, 4.f, 80.f), WWBuildSlot::Secondary);
+				}
+			}
+			D.Box(FVector(0.f, 0.f, 22.f), FVector(64.f, 40.f, 3.f));
+			D.Box(FVector(0.f, 21.f, 96.f), FVector(70.f, 4.f, 24.f));
+			D.Column(FVector(-6.f, -2.f, 84.f), 17.f, 8.f, 16, WWBuildSlot::Accent, 1.25f);
+			D.Column(FVector(-6.f, -2.f, 84.5f), 15.f, 7.f, 16, WWBuildSlot::Secondary, 1.2f);
+			D.Column(FVector(22.f, 8.f, 84.f), 7.f, 16.f, 12, WWBuildSlot::Accent, 0.7f);
+			D.Column(FVector(22.f, 8.f, 100.f), 4.9f, 6.f, 12, WWBuildSlot::Accent, 1.35f);
+			D.TurnedBox(FVector(29.f, 8.f, 95.f), FVector(2.f, 2.f, 12.f), FRotator(0.f, 0.f, 0.f), WWBuildSlot::Accent);
+			D.Roughness[WWBuildSlot::Accent] = 0.15f;
+			Out.Add(D);
+		}
+		{
+			// An iron sconce fixed to a wall at 1.8 m (back toward +Y), holding a lit candle: it lights the room.
+			FWWPieceDef D = Make(TEXT("WallSconce"), TEXT("Wall Sconce"), TEXT("Decor"), Wax, Iron, Flame);
+			D.Box(FVector(0.f, 2.f, 178.f), FVector(14.f, 3.f, 30.f), WWBuildSlot::Secondary);
+			D.Box(FVector(0.f, -8.f, 170.f), FVector(3.f, 20.f, 3.f), WWBuildSlot::Secondary);
+			D.TurnedBox(FVector(0.f, -5.f, 178.f), FVector(2.f, 2.f, 18.f), FRotator(0.f, 0.f, 50.f), WWBuildSlot::Secondary);
+			D.Column(FVector(0.f, -18.f, 171.f), 7.f, 3.f, 10, WWBuildSlot::Secondary);
+			D.Column(FVector(0.f, -18.f, 174.f), 3.f, 14.f, 8);
+			D.Column(FVector(0.f, -18.f, 188.f), 1.4f, 5.f, 6, WWBuildSlot::Accent, 0.1f);
+			D.Emissive[WWBuildSlot::Accent] = 12.f;
+			Out.Add(D);
+		}
+		{
+			// A lantern hung on a chain from a ceiling 2.8 m up (a timber wall's height).
+			FWWPieceDef D = Make(TEXT("HangingLantern"), TEXT("Hanging Lantern"), TEXT("Decor"), Iron, Iron, FLinearColor(1.f, 0.62f, 0.22f));
+			D.Box(FVector(0.f, 0.f, 278.f), FVector(14.f, 14.f, 4.f));
+			for (int32 I = 0; I < 6; ++I)
+			{
+				D.TurnedBox(FVector(0.f, 0.f, 272.f - 8.f * I), FVector(1.5f, 5.f, 8.f), FRotator(0.f, I % 2 == 0 ? 0.f : 90.f, 0.f), WWBuildSlot::Secondary);
+			}
+			D.Column(FVector(0.f, 0.f, 220.f), 15.f, 10.f, 4, WWBuildSlot::Primary, 0.15f, 45.f);
+			D.Box(FVector(0.f, 0.f, 205.f), FVector(18.f, 18.f, 28.f), WWBuildSlot::Accent);
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					D.Box(FVector(10.f * Sx, 10.f * Sy, 205.f), FVector(2.5f, 2.5f, 30.f));
+				}
+			}
+			D.Box(FVector(0.f, 0.f, 189.f), FVector(24.f, 24.f, 3.f));
+			D.Emissive[WWBuildSlot::Accent] = 25.f;
+			Out.Add(D);
+		}
+		{
+			// Red curtains for a window wall (its opening is 1.2 m wide, 1 to 2.2 m up), hung just in front of it.
+			FWWPieceDef D = Make(TEXT("Curtains"), TEXT("Window Curtains"), TEXT("Decor"), FLinearColor(0.38f, 0.06f, 0.06f), Iron, Brass);
+			D.Box(FVector(0.f, -14.f, 236.f), FVector(200.f, 3.f, 3.f), WWBuildSlot::Secondary);
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				D.Box(FVector(102.f * Sx, -14.f, 236.f), FVector(6.f, 6.f, 6.f), WWBuildSlot::Secondary);
+				for (int32 K = 0; K < 5; ++K)
+				{
+					// Folds: narrow panels in and out, the drape gathered beside the opening.
+					D.Box(FVector(Sx * (94.f - 7.5f * K), -14.f + (K % 2 == 0 ? 2.f : -2.f), 160.f), FVector(8.5f, 2.5f, 148.f));
+				}
+				D.Box(FVector(78.f * Sx, -19.f, 142.f), FVector(36.f, 1.5f, 4.f), WWBuildSlot::Accent);
+			}
+			D.Box(FVector(0.f, -17.f, 227.f), FVector(200.f, 2.f, 16.f));
+			D.Roughness[WWBuildSlot::Primary] = 0.96f;
+			Out.Add(D);
+		}
+		{
+			// An iron ring of six candles hung from a ceiling 2.8 m up: it lights the room.
+			FWWPieceDef D = Make(TEXT("Chandelier"), TEXT("Candle Chandelier"), TEXT("Decor"), Wax, Iron, Flame);
+			D.Box(FVector(0.f, 0.f, 278.f), FVector(12.f, 12.f, 4.f), WWBuildSlot::Secondary);
+			D.Column(FVector(0.f, 0.f, 234.f), 1.6f, 42.f, 6, WWBuildSlot::Secondary);
+			for (int32 I = 0; I < 12; ++I)
+			{
+				const float A = I * 30.f;
+				const FVector At = FRotator(0.f, A, 0.f).RotateVector(FVector(50.f, 0.f, 0.f));
+				D.TurnedBox(At + FVector(0.f, 0.f, 232.f), FVector(27.f, 3.f, 3.f), FRotator(0.f, A + 90.f, 0.f), WWBuildSlot::Secondary);
+			}
+			for (int32 I = 0; I < 3; ++I)
+			{
+				D.TurnedBox(FVector(0.f, 0.f, 234.f), FVector(100.f, 2.f, 2.f), FRotator(0.f, I * 60.f, 0.f), WWBuildSlot::Secondary);
+			}
+			for (int32 I = 0; I < 6; ++I)
+			{
+				const FVector At = FRotator(0.f, I * 60.f + 30.f, 0.f).RotateVector(FVector(50.f, 0.f, 0.f));
+				D.Column(At + FVector(0.f, 0.f, 233.5f), 5.f, 2.f, 8, WWBuildSlot::Secondary);
+				D.Column(At + FVector(0.f, 0.f, 235.5f), 2.5f, 12.f, 8);
+				D.Column(At + FVector(0.f, 0.f, 247.5f), 1.2f, 4.f, 6, WWBuildSlot::Accent, 0.1f);
+			}
+			D.Emissive[WWBuildSlot::Accent] = 12.f;
 			Out.Add(D);
 		}
 	}
@@ -538,6 +794,8 @@ namespace
 			D.Emissive[WWBuildSlot::Accent] = 4.f;
 			Out.Add(D);
 		}
+
+		AddInteriorPieces(Out);
 
 		// ---------------------------------------------------------------- Garden
 		{
@@ -882,6 +1140,66 @@ namespace
 		Out.Add(S);
 
 		WWTown::AddStructures(Out);
+		WWPuzzleStructures::AddStructures(Out);
+
+		// A furnished study (phase 4 interiors): the cottage's 6 m shell, door facing -Y, curtained windows, a writing
+		// desk under two sconces, a hearth with a rug and settle, a reading chair, a wardrobe, a washstand, and a
+		// chandelier and a lantern hung from the ceiling.
+		{
+			FWWStructureDef Y;
+			Y.Id = TEXT("Study");
+			Y.DisplayName = TEXT("Wizard's Study");
+			Y.FootprintRadius = 560.f;
+			Y.Note = TEXT("The Wizard's Study: a furnished room lit by its sconces, chandelier and hearth.");
+			for (int32 Sx = -1; Sx <= 1; Sx += 2)
+			{
+				for (int32 Sy = -1; Sy <= 1; Sy += 2)
+				{
+					Y.Add(TEXT("Foundation"), FVector(150.f * Sx, 150.f * Sy, 0.f));
+					Y.Add(TEXT("WoodFloor"), FVector(140.f * Sx, 140.f * Sy, FloorTop - 9.f));
+				}
+			}
+			Y.Add(TEXT("WallDoor"), FVector(-150.f, -Edge, FloorTop));
+			Y.Add(TEXT("WallWindow"), FVector(150.f, -Edge, FloorTop));
+			Y.Add(TEXT("Wall"), FVector(-150.f, Edge, FloorTop));
+			Y.Add(TEXT("WallWindow"), FVector(150.f, Edge, FloorTop));
+			Y.Add(TEXT("WallWindow"), FVector(Edge, -150.f, FloorTop), 90.f);
+			Y.Add(TEXT("Wall"), FVector(Edge, 150.f, FloorTop), 90.f);
+			Y.Add(TEXT("Wall"), FVector(-Edge, -150.f, FloorTop), 90.f);
+			Y.Add(TEXT("Wall"), FVector(-Edge, 150.f, FloorTop), 90.f);
+			Y.Add(TEXT("Gable"), FVector(Edge, 0.f, WallTop));
+			Y.Add(TEXT("Gable"), FVector(-Edge, 0.f, WallTop));
+			Y.Add(TEXT("Roof"), FVector(-160.f, 0.f, WallTop), 0.f);
+			Y.Add(TEXT("Roof"), FVector(160.f, 0.f, WallTop), 0.f);
+			Y.Add(TEXT("Roof"), FVector(-160.f, 0.f, WallTop), 180.f);
+			Y.Add(TEXT("Roof"), FVector(160.f, 0.f, WallTop), 180.f);
+			Y.Add(TEXT("Chimney"), FVector(-340.f, -150.f, 0.f));
+			Y.Add(TEXT("Fireplace"), FVector(-248.f, -150.f, FloorTop), 90.f);
+
+			// Curtains hang inside each window.
+			Y.Add(TEXT("Curtains"), FVector(150.f, -Edge, FloorTop), 180.f);
+			Y.Add(TEXT("Curtains"), FVector(150.f, Edge, FloorTop), 0.f);
+			Y.Add(TEXT("Curtains"), FVector(Edge, -150.f, FloorTop), -90.f);
+			// The writing corner on the north wall, lit by two sconces.
+			Y.Add(TEXT("WritingDesk"), FVector(-120.f, 246.f, FloorTop));
+			Y.Add(TEXT("Chair"), FVector(-120.f, 178.f, FloorTop));
+			Y.Add(TEXT("WallSconce"), FVector(-215.f, 276.f, FloorTop));
+			Y.Add(TEXT("WallSconce"), FVector(-25.f, 276.f, FloorTop));
+			Y.Add(TEXT("Bookshelf"), FVector(-262.f, 150.f, FloorTop), 90.f);
+			// The hearth: a rug, the settle facing the fire, a reading chair turned toward it.
+			Y.Add(TEXT("Rug"), FVector(-140.f, -150.f, FloorTop), 90.f);
+			Y.Add(TEXT("Settle"), FVector(-30.f, -150.f, FloorTop), 90.f);
+			Y.Add(TEXT("Armchair"), FVector(-150.f, 40.f, FloorTop), 155.f);
+			// The east side: wardrobe and washstand, a sconce by the door.
+			Y.Add(TEXT("Wardrobe"), FVector(236.f, 150.f, FloorTop), -90.f);
+			Y.Add(TEXT("Washstand"), FVector(240.f, -40.f, FloorTop), -90.f);
+			Y.Add(TEXT("WallSconce"), FVector(20.f, -276.f, FloorTop), 180.f);
+			// Hung from the ceiling.
+			Y.Add(TEXT("Chandelier"), FVector(60.f, 20.f, FloorTop));
+			Y.Add(TEXT("HangingLantern"), FVector(180.f, -200.f, FloorTop));
+			Y.Add(TEXT("PottedFern"), FVector(240.f, -245.f, FloorTop));
+			Out.Add(Y);
+		}
 		return Out;
 	}
 }
@@ -964,12 +1282,15 @@ AWWBuildPiece* FWWBuildCatalog::SpawnPiece(UWorld* World, FName Id, const FTrans
 	return Piece;
 }
 
-void FWWBuildCatalog::SpawnStructure(UWorld* World, const FWWStructureDef& Structure, const FTransform& Origin)
+TArray<AWWBuildPiece*> FWWBuildCatalog::SpawnStructure(UWorld* World, const FWWStructureDef& Structure, const FTransform& Origin)
 {
+	TArray<AWWBuildPiece*> Spawned;
+	Spawned.Reserve(Structure.Entries.Num());
 	for (const FWWStructureEntry& Entry : Structure.Entries)
 	{
 		const FTransform Local(FRotator(0.f, Entry.Yaw, 0.f), Entry.Location);
 		AWWBuildPiece* Piece = SpawnPiece(World, Entry.PieceId, Local * Origin);
+		Spawned.Add(Piece);
 		if (Piece && Entry.Paint.A > 0.f)
 		{
 			TArray<FLinearColor> Colors = Piece->GetColors();
@@ -980,4 +1301,41 @@ void FWWBuildCatalog::SpawnStructure(UWorld* World, const FWWStructureDef& Struc
 			}
 		}
 	}
+
+	// Ready-made puzzles: threads and settings, as if the Enchant spell had set them (each piece got its id when spawned).
+	auto Uid = [&Spawned](int32 Index) { return Spawned.IsValidIndex(Index) && Spawned[Index] ? Spawned[Index]->Mechanism().Uid : 0; };
+	for (const FWWStructurePuzzle& P : Structure.Puzzles)
+	{
+		AWWBuildPiece* Piece = Spawned.IsValidIndex(P.Entry) ? Spawned[P.Entry] : nullptr;
+		if (!Piece || !Piece->HasMechanism())
+		{
+			continue;
+		}
+		FWWMechanismData& M = Piece->Mechanism();
+		for (const int32 Index : P.TiedTo)
+		{
+			if (Uid(Index) > 0 && Spawned[Index]->GetTrigger() >= 0 && M.Ties.Num() < WWMechanisms::MaxThreads)
+			{
+				M.Ties.AddUnique(Uid(Index));
+			}
+		}
+		if (P.PairedWith >= 0 && Uid(P.PairedWith) > 0)
+		{
+			M.Partner = Uid(P.PairedWith);
+			Spawned[P.PairedWith]->Mechanism().Partner = M.Uid;
+		}
+		M.Word = P.Word;
+		M.Number = P.Number;
+		M.Rule.When = static_cast<WWMechanisms::EWhen>(FMath::Clamp(P.When, 0, static_cast<int32>(WWMechanisms::WhenCount) - 1));
+		M.Rule.bStays = P.bStays;
+		M.Rule.Seconds = WWMechanisms::ClampSeconds(P.Seconds);
+		M.Rule.bReversed = P.bReversed;
+		M.Items = P.Items;
+		// Something that stands open until its rule is met starts open, not swinging open as it arrives.
+		if (P.bReversed && M.Ties.Num() > 0 && Piece->GetOpens() >= 0 && !WWMechanisms::Wakes(Piece->GetOpens()))
+		{
+			Piece->SetOpen(true, true);
+		}
+	}
+	return Spawned;
 }

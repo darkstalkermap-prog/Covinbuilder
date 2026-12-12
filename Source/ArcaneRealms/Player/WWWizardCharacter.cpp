@@ -36,10 +36,12 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "World/WWEnvironment.h"
 #include "World/WWTerrain.h"
+#include "World/WWUnderground.h"
 #include "UI/WWGrimoireWidget.h"
 #include "UI/WWNewWorldWidget.h"
 #include "UI/WWBuildMenuWidget.h"
 #include "UI/WWEnchantWidget.h"
+#include "UI/WWPuzzleMap.h"
 #include "Building/WWMechanismSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Framework/Application/SlateApplication.h"
@@ -261,6 +263,10 @@ void AWWWizardCharacter::Tick(float DeltaSeconds)
 	if (!bPanel && PC->WasInputKeyJustPressed(EKeys::Tab) && IsBuildSpellSelected())
 	{
 		bBuildMenuOpen = true;
+	}
+	else if (!bPanel && PC->WasInputKeyJustPressed(EKeys::Tab) && IsEnchantSelected())
+	{
+		OpenPuzzleMap(GetActorLocation());
 	}
 	SyncScreens(PC);
 	UpdateStudioView(PC, DeltaSeconds);
@@ -551,8 +557,9 @@ void AWWWizardCharacter::BuildSpellContext(APlayerController* PC, FWWSpellContex
 	In.bSecondaryPressed = PC->WasInputKeyJustPressed(EKeys::RightMouseButton);
 	In.bTertiaryPressed = PC->WasInputKeyJustPressed(EKeys::MiddleMouseButton);
 	const bool bShift = PC->IsInputKeyDown(EKeys::LeftShift);
-	// Tab steps through modes, except with Conjure or Summon Structure in hand: there it opens the build menu.
-	const bool bTab = PC->WasInputKeyJustPressed(EKeys::Tab) && !IsBuildSpellSelected();
+	// Tab steps through modes, except with Conjure or Summon Structure in hand (it opens the build menu) and with
+	// Enchant (the puzzle map).
+	const bool bTab = PC->WasInputKeyJustPressed(EKeys::Tab) && !IsBuildSpellSelected() && !IsEnchantSelected();
 	In.bNextMode = bTab && !bShift;
 	In.bPrevMode = bTab && bShift;
 	In.bToggleSnap = PC->WasInputKeyJustPressed(EKeys::G);
@@ -653,12 +660,24 @@ bool AWWWizardCharacter::IsAnyPanelOpen() const
 
 bool AWWWizardCharacter::IsScreenOpen() const
 {
-	return Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen || bBuildMenuOpen || EnchantTarget.IsValid() || WordTarget.IsValid();
+	return Knowledge->IsGrimoireOpen() || bNewWorldMenuOpen || bBuildMenuOpen || EnchantTarget.IsValid() || WordTarget.IsValid() || bPuzzleMapOpen;
 }
 
 void AWWWizardCharacter::OpenEnchantScreen(AWWBuildPiece* Piece)
 {
 	EnchantTarget = Piece;
+}
+
+void AWWWizardCharacter::OpenPuzzleMap(const FVector& Centre)
+{
+	MapCentre = Centre;
+	bMapKeepView = false;
+	bPuzzleMapOpen = true;
+}
+
+bool AWWWizardCharacter::IsEnchantSelected() const
+{
+	return Spellbook && Cast<UWWSpell_Enchant>(Spellbook->GetSelectedSpell()) != nullptr;
 }
 
 bool AWWWizardCharacter::IsBuildSpellSelected() const
@@ -732,12 +751,15 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 	else if (EnchantTarget.IsValid()) { Want = 3; }
 	else if (WordTarget.IsValid()) { Want = 4; }
 	else if (bBuildMenuOpen) { Want = 5; }
+	else if (bPuzzleMapOpen) { Want = 6; }
 	if (Want != 0)
 	{
 		if (Want != 3) { EnchantTarget.Reset(); }
 		if (Want != 4) { WordTarget.Reset(); }
 		if (Want != 5) { bBuildMenuOpen = false; }
+		if (Want != 6) { bPuzzleMapOpen = false; }
 	}
+	if (Want != 3) { bMapUnderEnchant = false; }
 	auto WidgetOf = [this](int32 Screen) -> UUserWidget*
 	{
 		switch (Screen)
@@ -747,6 +769,7 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 		case 3: return EnchantScreen;
 		case 4: return WordScreen;
 		case 5: return BuildMenuScreen;
+		case 6: return PuzzleMapScreen;
 		default: return nullptr;
 		}
 	};
@@ -816,7 +839,24 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 			EnchantScreen = CreateWidget<UWWEnchantWidget>(PC, UWWEnchantWidget::StaticClass());
 			EnchantScreen->OnDone = [WeakThis, Resync]()
 			{
-				if (WeakThis.IsValid()) { WeakThis->EnchantTarget.Reset(); Resync(); }
+				if (!WeakThis.IsValid()) { return; }
+				WeakThis->EnchantTarget.Reset();
+				if (WeakThis->bMapUnderEnchant)
+				{
+					WeakThis->bPuzzleMapOpen = true;
+					WeakThis->bMapKeepView = true;
+				}
+				Resync();
+			};
+			EnchantScreen->OnMap = [WeakThis, Resync]()
+			{
+				if (!WeakThis.IsValid()) { return; }
+				AWWBuildPiece* Piece = WeakThis->EnchantTarget.Get();
+				const bool bBack = WeakThis->bMapUnderEnchant;
+				WeakThis->OpenPuzzleMap(Piece ? Piece->GetActorLocation() : WeakThis->GetActorLocation());
+				WeakThis->bMapKeepView = bBack;
+				WeakThis->EnchantTarget.Reset();
+				Resync();
 			};
 		}
 		EnchantScreen->AddToViewport(45);
@@ -868,6 +908,28 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 			BuildMenuScreen->Open(Summon != nullptr, Summon ? Summon->GetStructureIndex() : (Conjure ? Conjure->GetPieceIndex() : -1));
 		}
 		Focus = BuildMenuScreen->GetFindBox();   // typing finds by name straight away
+		break;
+	case 6:
+		if (!PuzzleMapScreen)
+		{
+			PuzzleMapScreen = CreateWidget<UWWPuzzleMapScreen>(PC, UWWPuzzleMapScreen::StaticClass());
+			PuzzleMapScreen->OnDone = [WeakThis, Resync]()
+			{
+				if (WeakThis.IsValid()) { WeakThis->bPuzzleMapOpen = false; Resync(); }
+			};
+			PuzzleMapScreen->OnOpenPiece = [WeakThis, Resync](AWWBuildPiece* Piece)
+			{
+				if (!WeakThis.IsValid() || !Piece) { return; }
+				WeakThis->bPuzzleMapOpen = false;
+				WeakThis->EnchantTarget = Piece;
+				WeakThis->bMapUnderEnchant = true;
+				Resync();
+			};
+		}
+		PuzzleMapScreen->AddToViewport(45);
+		PuzzleMapScreen->Open(MapCentre, bMapKeepView);
+		bMapKeepView = false;
+		Focus = PuzzleMapScreen;
 		break;
 	default:
 		break;
@@ -984,7 +1046,9 @@ void AWWWizardCharacter::KeepInsideWorld()
 	const float Limit = Terrain->GetHalfExtent() - 300.f;
 	const float Ground = Terrain->GetHeightAt(Location.X, Location.Y);
 	const bool bOutside = FMath::Abs(Location.X) > Limit || FMath::Abs(Location.Y) > Limit;
-	const bool bBelowGround = Location.Z < Ground - 400.f;
+	// Deep under the ground is allowed in a delved room (and its stair), nowhere else.
+	const AWWUnderground* Underground = GameMode->GetUnderground();
+	const bool bBelowGround = Location.Z < Ground - 400.f && !(Underground && Underground->FindAt(Location, 150.f) != INDEX_NONE);
 	if (bOutside || bBelowGround)
 	{
 		Location.X = FMath::Clamp(Location.X, -Limit, Limit);

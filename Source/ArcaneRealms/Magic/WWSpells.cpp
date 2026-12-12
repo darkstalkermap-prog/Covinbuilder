@@ -12,6 +12,9 @@
 #include "Puzzle/WWPuzzle.h"
 #include "Puzzle/WWPuzzleManager.h"
 #include "World/WWTerrain.h"
+#include "World/WWUnderground.h"
+#include "World/WWSculpture.h"
+#include "Core/WWDelve.h"
 #include "World/WWVegetationManager.h"
 
 namespace
@@ -53,9 +56,35 @@ UWWSpell_Terraform::UWWSpell_Terraform()
 void UWWSpell_Terraform::TickSpell(float DeltaSeconds, const FWWSpellContext& Context)
 {
 	const FWWSpellInput& In = Context.Input;
+	if (In.bNextMode || In.bPrevMode)
+	{
+		// Raise, Lower, Flatten, Smooth, then Delve and Sculpt.
+		const int32 Was = bDelve ? 4 : (bSculpt ? 5 : static_cast<int32>(Mode));
+		const int32 Index = WrapIndex(Was + (In.bNextMode ? 1 : 0) - (In.bPrevMode ? 1 : 0), 6);
+		bDelve = Index == 4;
+		bSculpt = Index == 5;
+		if (Index < 4)
+		{
+			Mode = static_cast<EWWTerrainBrush>(Index);
+		}
+	}
+	if (bSculpt)
+	{
+		bCasting = false;
+		TickSculpt(DeltaSeconds, Context);
+		return;
+	}
+	if (bDelve)
+	{
+		if (bCasting)
+		{
+			bCasting = false;
+		}
+		Accumulator = 0.f;
+		TickDelve(Context);
+		return;
+	}
 	Radius = FMath::Clamp(Radius * (1.f + 0.12f * In.Wheel), 200.f, 6000.f);
-	if (In.bNextMode) { Mode = static_cast<EWWTerrainBrush>(WrapIndex(static_cast<int32>(Mode) + 1, 4)); }
-	if (In.bPrevMode) { Mode = static_cast<EWWTerrainBrush>(WrapIndex(static_cast<int32>(Mode) - 1, 4)); }
 
 	const bool bAiming = Context.Terrain && AimWithin(Context, GSpellReach);
 	const bool bWantsCast = bAiming && (In.bPrimaryDown || In.bSecondaryDown);
@@ -72,7 +101,25 @@ void UWWSpell_Terraform::TickSpell(float DeltaSeconds, const FWWSpellContext& Co
 	}
 
 	const FVector Center = Context.Aim.ImpactPoint;
-	DrawGroundRing(Context, Center, Radius, Color);
+	// The land over a delved room is held up by the room's stone: reshaping it would open the room or bury its stair.
+	const AWWUnderground* Underground = AWWUnderground::Get(Context.World);
+	const bool bOverRoom = Underground && Underground->FindUnderBrush(Center, Radius * 0.85f) != INDEX_NONE;
+	DrawGroundRing(Context, Center, Radius, bOverRoom ? FLinearColor(1.f, 0.15f, 0.1f) : Color);
+	if (bOverRoom)
+	{
+		if ((In.bPrimaryPressed || In.bSecondaryPressed) && Context.GameMode)
+		{
+			Context.GameMode->ShowMessage(TEXT("The land over a delved room is held by its stone. Fill the room in first (Delve mode, right button), or work the ground beside it."), 4.f);
+			if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Fizzle"), Center); }
+		}
+		if (bCasting)
+		{
+			bCasting = false;
+			if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Terraform.Release"), LastCenter); }
+		}
+		Accumulator = 0.f;
+		return;
+	}
 
 	if (In.bPrimaryPressed || In.bSecondaryPressed)
 	{
@@ -148,14 +195,234 @@ void UWWSpell_Terraform::TickSpell(float DeltaSeconds, const FWWSpellContext& Co
 	}
 }
 
+void UWWSpell_Terraform::TickDelve(const FWWSpellContext& Context)
+{
+	const FWWSpellInput& In = Context.Input;
+	if (In.Wheel > 0.f) { RoomSize = FMath::Min(RoomSize + 1, WWDelve::SizeCount - 1); }
+	if (In.Wheel < 0.f) { RoomSize = FMath::Max(RoomSize - 1, 0); }
+	AWWUnderground* Underground = AWWUnderground::Get(Context.World);
+	if (!Underground || !Context.Terrain || !AimWithin(Context, GBuildReach))
+	{
+		DelveNote = TEXT("aim at the ground");
+		return;
+	}
+	const FVector Aim = Context.Aim.ImpactPoint;
+	const FVector From = Context.Caster ? Context.Caster->GetActorLocation() : Context.ViewLocation;
+	// The stair leads away from the wizard: they stand at its head.
+	const float Facing = FMath::RadiansToDegrees(FMath::Atan2(Aim.Y - From.Y, Aim.X - From.X));
+	const int32 Existing = Underground->FindNear(Aim, 900.f);
+	FWWChamber Room;
+	const EWWDelveResult Result = Underground->Plan(Aim, Facing, RoomSize, Room);
+
+	// The room's outline on the ground: the spell's colour where it can be delved, red where not, amber over a
+	// room already made (which the right button fills in).
+	const FWWChamber* Shown = &Room;
+	FLinearColor Mark = Result == EWWDelveResult::Ok ? Color : FLinearColor(1.f, 0.15f, 0.1f);
+	if (Existing != INDEX_NONE && Underground->GetChambers().IsValidIndex(Existing))
+	{
+		Shown = &Underground->GetChambers()[Existing];
+		Mark = FLinearColor(1.f, 0.7f, 0.15f);
+	}
+	TArray<FVector2D> Corners;
+	AWWUnderground::Outline(*Shown, Corners);
+	for (int32 Loop = 0; Loop < 2; ++Loop)
+	{
+		for (int32 K = 0; K < 4; ++K)
+		{
+			const FVector2D A = Corners[Loop * 4 + K], B = Corners[Loop * 4 + (K + 1) % 4];
+			const int32 Pieces = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / 100.f));
+			FVector Previous = FVector::ZeroVector;
+			for (int32 I = 0; I <= Pieces; ++I)
+			{
+				const FVector2D P = FMath::Lerp(A, B, static_cast<float>(I) / Pieces);
+				const FVector Point(P.X, P.Y, FMath::Max(Context.Terrain->GetHeightAt(P.X, P.Y), Context.Terrain->GetWaterLevel()) + 15.f);
+				if (I > 0)
+				{
+					DrawAimLine(Context.World, Previous, Point, Mark, 6.f);
+				}
+				Previous = Point;
+			}
+		}
+	}
+	DelveNote = Existing != INDEX_NONE ? FString(TEXT("RMB fills in this room"))
+		: (Result == EWWDelveResult::Ok ? FString::Printf(TEXT("%.1f m down"), (Room.Top - Room.Floor) / 100.f) : AWWUnderground::Explain(Result));
+
+	auto Say = [&Context](const FString& Text) { if (Context.GameMode) { Context.GameMode->ShowMessage(Text, 5.f); } };
+	if (In.bPrimaryPressed)
+	{
+		if (Result != EWWDelveResult::Ok)
+		{
+			Say(AWWUnderground::Explain(Result));
+			if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Fizzle"), Aim); }
+		}
+		else if (!Spend(40.f))
+		{
+			Say(TEXT("Not enough mana to delve a room."));
+			if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Fizzle"), Aim); }
+		}
+		else
+		{
+			FString Message;
+			Underground->Delve(Aim, Facing, RoomSize, Message);
+			Say(Message);
+			if (Context.Audio)
+			{
+				Context.Audio->PlayAt(TEXT("Spell.Terraform.Cast"), Aim);
+				Context.Audio->PlayAt(TEXT("Spell.Terraform.Release"), Aim);
+			}
+			if (Context.Caster) { Context.Caster->SetCastGlow(Aim + FVector(0.f, 0.f, 200.f), Color); }
+		}
+	}
+	else if (In.bSecondaryPressed)
+	{
+		FString Message;
+		if (Existing == INDEX_NONE)
+		{
+			Message = TEXT("There is no delved room here to fill in.");
+		}
+		else if (Context.Caster && Underground->FindAt(Context.Caster->GetActorLocation(), 100.f) == Existing)
+		{
+			Message = TEXT("Step out of the room before filling it in.");
+		}
+		else
+		{
+			Underground->FillIn(Existing, Message);
+			if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Terraform.Release"), Aim); }
+		}
+		Say(Message);
+	}
+}
+
+void UWWSpell_Terraform::TickSculpt(float DeltaSeconds, const FWWSpellContext& Context)
+{
+	const FWWSpellInput& In = Context.Input;
+	if (In.Wheel != 0.f)
+	{
+		Chisel = FMath::Clamp(Chisel * (In.Wheel > 0.f ? 1.25f : 0.8f), 10.f, 80.f);
+	}
+	if (In.bTertiaryPressed)
+	{
+		bSmoothTool = !bSmoothTool;
+	}
+	auto Say = [&Context](const FString& Text, float Seconds) { if (Context.GameMode) { Context.GameMode->ShowMessage(Text, Seconds); } };
+	if (!Context.bHasAim || FVector::Dist(Context.ViewLocation, Context.Aim.ImpactPoint) > 2500.f)
+	{
+		Accumulator = 0.f;
+		return;
+	}
+	const FVector Hit = Context.Aim.ImpactPoint;
+	const FVector Normal = Context.Aim.ImpactNormal;
+	AWWSculpture* Block = Cast<AWWSculpture>(Context.Aim.GetActor());
+	if (!Block)
+	{
+		// On open ground (or a floor): a ring the size of a block, and the left button raises one.
+		Accumulator = 0.f;
+		const bool bLevel = Normal.Z > 0.7f;
+		DrawGroundRing(Context, Hit, 110.f, bLevel ? Color : FLinearColor(1.f, 0.15f, 0.1f));
+		if (In.bPrimaryPressed)
+		{
+			if (!bLevel)
+			{
+				Say(TEXT("A block of stone needs level ground to stand on."), 3.f);
+			}
+			else if (!Spend(15.f))
+			{
+				Say(TEXT("Not enough mana to raise a block of stone."), 3.f);
+			}
+			else
+			{
+				const FVector From = Context.Caster ? Context.Caster->GetActorLocation() : Context.ViewLocation;
+				const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(From.Y - Hit.Y, From.X - Hit.X));
+				AWWSculpture::Raise(Context.World, Hit - FVector(0.f, 0.f, 10.f), Yaw);
+				Say(TEXT("A block of stone rises. Carve it with the left button, add stone with the right, middle button to smooth; the wheel sizes the chisel."), 6.f);
+				if (Context.Audio) { Context.Audio->PlayAt(TEXT("Spell.Terraform.Cast"), Hit); }
+				if (Context.Caster) { Context.Caster->SetCastGlow(Hit + FVector(0.f, 0.f, 120.f), Color); }
+			}
+		}
+		return;
+	}
+
+	// On a block: the chisel's ring round the aimed point, square to the surface.
+	{
+		const FVector U = FVector::CrossProduct(Normal, FMath::Abs(Normal.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal();
+		const FVector V = FVector::CrossProduct(Normal, U);
+		const FLinearColor Ring = bSmoothTool ? FLinearColor(0.5f, 0.85f, 1.f) : Color;
+		FVector Previous = FVector::ZeroVector;
+		for (int32 I = 0; I <= 24; ++I)
+		{
+			const float A = 2.f * PI * I / 24.f;
+			const FVector P = Hit + Normal * 2.f + (U * FMath::Cos(A) + V * FMath::Sin(A)) * Chisel;
+			if (I > 0) { DrawAimLine(Context.World, Previous, P, Ring, 2.f); }
+			Previous = P;
+		}
+	}
+	const bool bWorking = In.bPrimaryDown || In.bSecondaryDown;
+	if (!bWorking)
+	{
+		Accumulator = 0.f;
+		return;
+	}
+	if (Context.Audio)
+	{
+		Context.Audio->SustainLoop(TEXT("Spell.Sculpt"), TEXT("Spell.Terraform.Loop"), Hit, 0.45f);
+	}
+	// Strokes at a steady pace, so the stone goes at the same speed whatever the frame rate.
+	Accumulator += DeltaSeconds;
+	if (Accumulator < 1.f / 15.f)
+	{
+		return;
+	}
+	const float Step = FMath::Min(Accumulator, 0.2f);
+	Accumulator = 0.f;
+	if (!Spend(3.f * Step))
+	{
+		return;
+	}
+	WWSculpt::EBrush Brush = WWSculpt::EBrush::Smooth;
+	FVector At = Hit;
+	if (!bSmoothTool)
+	{
+		const bool bCarve = In.bPrimaryDown;
+		Brush = bCarve ? WWSculpt::EBrush::Carve : WWSculpt::EBrush::Add;
+		// Carve a little into the stone, add a little out from it.
+		At = Hit + Normal * (bCarve ? -0.25f : 0.25f) * Chisel;
+	}
+	Block->Stroke(Brush, At, Chisel, FMath::Min(1.f, 5.f * Step));
+	if (Context.Caster)
+	{
+		Context.Caster->SetCastGlow(Hit, bSmoothTool ? FLinearColor(0.5f, 0.85f, 1.f) : Color);
+	}
+	if (Block->IsEmpty())
+	{
+		Block->Destroy();
+		Say(TEXT("The last of the stone is carved away."), 3.f);
+	}
+}
+
 FString UWWSpell_Terraform::GetStatusText() const
 {
+	if (bSculpt)
+	{
+		return FString::Printf(TEXT("Sculpt   chisel %.0f cm   %s"), Chisel, bSmoothTool ? TEXT("smoothing (MMB to carve)") : TEXT("carve / add (MMB to smooth)"));
+	}
+	if (bDelve)
+	{
+		return FString::Printf(TEXT("Delve   %s room (%.0f m)   %s"), ANSI_TO_TCHAR(WWDelve::SizeName(RoomSize)), WWDelve::Side(RoomSize) / 100.f, *DelveNote);
+	}
 	return FString::Printf(TEXT("%s   radius %.0f m"), BrushName(Mode), Radius / 100.f);
 }
 
 FString UWWSpell_Terraform::GetHelpText() const
 {
-	return TEXT("LMB cast   RMB reverse   Wheel radius   Tab mode   (dig below the waterline to make lakes and rivers)");
+	if (bSculpt)
+	{
+		return TEXT("On the ground LMB raises a block of stone   On a block: LMB carve   RMB add   MMB smoothing   Wheel chisel size   Tab mode");
+	}
+	if (bDelve)
+	{
+		return TEXT("LMB delve a room (the stair leads away from you)   RMB fill a room in   Wheel room size   Tab mode");
+	}
+	return TEXT("LMB cast   RMB reverse   Wheel radius   Tab mode (then Delve: rooms underground, Sculpt: blocks of stone)");
 }
 
 // --------------------------------------------------------------------- Growth
@@ -560,6 +827,10 @@ void UWWSpell_SummonStructure::TickSpell(float DeltaSeconds, const FWWSpellConte
 	else if (In.bPrimaryPressed)
 	{
 		Context.GameMode->SummonStructure(Structure, Center, FinalYaw);
+		if (!Structure.Note.IsEmpty())
+		{
+			Context.GameMode->ShowMessage(Structure.Note, 9.f);
+		}
 		if (Context.Audio)
 		{
 			// A great working: the cast at the wizard, a heavy arrival at the site,
@@ -732,7 +1003,7 @@ void UWWSpell_Enchant::TickSpell(float DeltaSeconds, const FWWSpellContext& Cont
 
 FString UWWSpell_Enchant::GetHelpText() const
 {
-	return TEXT("LMB start / tie a thread   RMB cut threads   R settings of the aimed piece");
+	return TEXT("LMB start / tie a thread   RMB cut threads   R settings of the aimed piece   Tab puzzle map");
 }
 
 // -------------------------------------------------------------------- Elements

@@ -86,8 +86,14 @@ void UWWEnchantWidget::Build()
 
 	UHorizontalBox* Bottom = T->ConstructWidget<UHorizontalBox>();
 	AddTo(Body, Bottom);
-	AddTo(Bottom, Text(T, TEXT("Threads are tied in the world: with Enchant in hand, click a trigger, then what it opens.   Esc closes."), 13, InkFaint, true),
+	AddTo(Bottom, Text(T, TEXT("Threads are tied in the world (with Enchant in hand, click a trigger, then what it opens) or on the puzzle map.   Esc closes."), 13, InkFaint, true),
 		FMargin(0.f, 0.f, 12.f, 0.f), true);
+	MapButton = Button(T, TEXT("Puzzle map"), 17, false, false);
+	StyleButton(MapButton, false, false, false);
+	AddTo(Bottom, MapButton, FMargin(0.f, 0.f, 8.f, 0.f));
+	UWWUIRelay* MapRelay = Relay();
+	MapRelay->OnClick = [this]() { if (OnMap) { OnMap(); } };
+	MapButton->OnClicked.AddDynamic(MapRelay, &UWWUIRelay::Clicked);
 	DoneButton = Button(T, TEXT("Done"), 17, false, true);
 	AddTo(Bottom, DoneButton);
 	UWWUIRelay* DoneRelay = Relay();
@@ -217,7 +223,7 @@ void UWWEnchantWidget::Refill()
 
 		TArray<AWWBuildPiece*> Opens;
 		Mechanisms->OpeningsOf(P, Opens);
-		Heading(TEXT("It opens"), Opens.Num() == 0 ? FString(TEXT("Nothing yet. With Enchant in hand, click this, then a door, wall, stair, trapdoor, chest or circle.")) : FString());
+		Heading(TEXT("It opens"), Opens.Num() == 0 ? FString(TEXT("Nothing yet. With Enchant in hand, click this, then a door, wall, stair, trapdoor, chest, circle, vent or snare.")) : FString());
 		for (AWWBuildPiece* O : Opens)
 		{
 			UHorizontalBox* Line = Row();
@@ -254,12 +260,35 @@ void UWWEnchantWidget::Refill()
 		}
 	}
 
+	const bool bWakes = WWMechanisms::Wakes(Opens);
+	if (Opens == WWMechanisms::Vent)
+	{
+		Heading(TEXT("Its push"), TEXT("How hard it throws whoever steps on it: up, and back the way the arrow on its grate points."));
+		UHorizontalBox* Line = Row();
+		static const TCHAR* Pushes[] = { TEXT("Soft (3 m)"), TEXT("Middling (5 m)"), TEXT("Strong (7 m)") };
+		const int32 Now = M.Number <= 0 ? 2 : FMath::Min(M.Number, 3);
+		for (int32 N = 1; N <= 3; ++N)
+		{
+			NumberButtons.Add(AddButton(Line, Pushes[N - 1], [this, Weak, N]() { if (Weak.IsValid()) { Weak->Mechanism().Number = N; } Refill(); }, Now == N));
+		}
+	}
+	else if (Opens == WWMechanisms::Snare)
+	{
+		Heading(TEXT("It holds for"), TEXT("Whoever steps on it while it is awake cannot move for this long. It catches again only once they step off and back on."));
+		UHorizontalBox* Line = Row();
+		const int32 Now = WWMechanisms::HoldSeconds(M.Number);
+		for (const int32 N : { 1, 2, 3, 5, 8, 12 })
+		{
+			NumberButtons.Add(AddButton(Line, FString::Printf(TEXT("%d s"), N), [this, Weak, N]() { if (Weak.IsValid()) { Weak->Mechanism().Number = N; } Refill(); }, Now == N));
+		}
+	}
+
 	TArray<AWWBuildPiece*> Triggers;
 	Mechanisms->TriggersOf(P, Triggers);
 	const FString Thing = P->GetDisplayName().ToLower();
-	Heading(TEXT("Opened by"), Triggers.Num() == 0
+	Heading(bWakes ? TEXT("Woken by") : TEXT("Opened by"), Triggers.Num() == 0
 		? FString::Printf(TEXT("No threads yet: %s. With Enchant in hand, click a trigger, then this."),
-			Opens == WWMechanisms::Circle ? TEXT("a paired circle is always awake") : TEXT("it opens and shuts by hand"))
+			Opens == WWMechanisms::Circle ? TEXT("a paired circle is always awake") : (bWakes ? TEXT("it is always awake") : TEXT("it opens and shuts by hand")))
 		: FString());
 	for (int32 I = 0; I < Triggers.Num(); ++I)
 	{
@@ -291,7 +320,7 @@ void UWWEnchantWidget::Refill()
 		}));
 	}
 
-	Heading(TEXT("Opens when"), Triggers.Num() < 2 ? FString(TEXT("With one thread these are all the same.")) : FString());
+	Heading(bWakes ? TEXT("Wakes when") : TEXT("Opens when"), Triggers.Num() < 2 ? FString(TEXT("With one thread these are all the same.")) : FString());
 	{
 		UHorizontalBox* Line = Row();
 		static const TCHAR* Whens[] = { TEXT("Any one is set off"), TEXT("All are set off"), TEXT("All, in this order") };
@@ -312,8 +341,8 @@ void UWWEnchantWidget::Refill()
 	Heading(TEXT("Then"));
 	{
 		UHorizontalBox* Line = Row();
-		StaysButton = AddButton(Line, TEXT("Stays open for good"), [this, Weak]() { if (Weak.IsValid()) { Weak->Mechanism().Rule.bStays = true; } Refill(); }, M.Rule.bStays);
-		ClosesButton = AddButton(Line, TEXT("Closes again"), [this, Weak]() { if (Weak.IsValid()) { Weak->Mechanism().Rule.bStays = false; Weak->Mechanism().State.bLatched = false; } Refill(); }, !M.Rule.bStays);
+		StaysButton = AddButton(Line, bWakes ? TEXT("Stays awake for good") : TEXT("Stays open for good"), [this, Weak]() { if (Weak.IsValid()) { Weak->Mechanism().Rule.bStays = true; } Refill(); }, M.Rule.bStays);
+		ClosesButton = AddButton(Line, bWakes ? TEXT("Sleeps again") : TEXT("Closes again"), [this, Weak]() { if (Weak.IsValid()) { Weak->Mechanism().Rule.bStays = false; Weak->Mechanism().State.bLatched = false; } Refill(); }, !M.Rule.bStays);
 		if (!M.Rule.bStays)
 		{
 			AddTo(Line, Text(T, TEXT("when let go, after"), 15, Ink), FMargin(8.f, 5.f, 8.f, 0.f));
@@ -340,7 +369,9 @@ void UWWEnchantWidget::Refill()
 		ReversedBox = TickBox(T);
 		ReversedBox->SetIsChecked(M.Rule.bReversed);
 		AddTo(Line, ReversedBox, FMargin(0.f, 2.f, 8.f, 0.f));
-		AddTo(Line, Text(T, FString::Printf(TEXT("The other way round: the %s stands open, and shuts when its rule is met"), *Thing), 15, Ink, true), FMargin(0.f), true);
+		const FString Other = bWakes ? FString::Printf(TEXT("The other way round: the %s is awake, and sleeps when its rule is met"), *Thing)
+			: FString::Printf(TEXT("The other way round: the %s stands open, and shuts when its rule is met"), *Thing);
+		AddTo(Line, Text(T, Other, 15, Ink, true), FMargin(0.f), true);
 		UWWUIRelay* R = Relay();
 		R->OnCheck = [Weak](bool bOn) { if (Weak.IsValid()) { Weak->Mechanism().Rule.bReversed = bOn; } };
 		ReversedBox->OnCheckStateChanged.AddDynamic(R, &UWWUIRelay::Checked);

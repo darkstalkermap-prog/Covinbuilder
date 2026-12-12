@@ -20,8 +20,27 @@ public:
 	virtual FString GetStatusText() const override;
 	virtual FString GetHelpText() const override;
 
+	/** The Delve mode (after the four brushes): underground rooms. Read by the playtests. */
+	bool IsDelving() const { return bDelve; }
+	int32 GetRoomSize() const { return RoomSize; }
+	/** The Sculpt mode (the sixth): blocks of stone raised, carved, added to and smoothed. */
+	bool IsSculpting() const { return bSculpt; }
+	bool IsSmoothing() const { return bSmoothTool; }
+	float GetChiselRadius() const { return Chisel; }
+
 private:
+	/** Delve mode: LMB digs a room, RMB fills one in, the wheel sizes the room. */
+	void TickDelve(const FWWSpellContext& Context);
+	/** Sculpt mode: LMB on the ground raises a block; on a block LMB carves, RMB adds, MMB turns smoothing on and off. */
+	void TickSculpt(float DeltaSeconds, const FWWSpellContext& Context);
+
 	EWWTerrainBrush Mode = EWWTerrainBrush::Raise;
+	bool bDelve = false;
+	bool bSculpt = false;
+	bool bSmoothTool = false;
+	float Chisel = 30.f;
+	int32 RoomSize = 1;
+	FString DelveNote;
 	float Radius = 900.f;
 	float FlattenTarget = 0.f;
 	float Accumulator = 0.f;

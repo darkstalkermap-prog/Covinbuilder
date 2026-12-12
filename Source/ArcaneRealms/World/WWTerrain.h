@@ -60,6 +60,16 @@ public:
 
 	FWWOnTerrainEdited OnTerrainEdited;
 
+	/**
+	 * Cuts these grid cells out of the ground (underground rooms' openings): there the land is neither drawn
+	 * nor solid. Replaces every earlier hole; only chunks whose holes changed are rebuilt. Cell (I, J) spans
+	 * x from I * CellSize - HalfExtent, y likewise.
+	 */
+	void SetHoles(const TArray<FIntPoint>& Cells);
+	bool IsHoleAt(float X, float Y) const { return Field.IsHoleAt(X, Y); }
+	int32 GetHoleCount() const { return Field.HoleCount(); }
+	int32 GetCellsPerSide() const { return Field.Cells(); }
+
 	/** Wetness 0..1 from water flow (streams, hollows and valley floors are wet). Bilinear, clamped. */
 	float GetWetnessAt(float X, float Y) const;
 

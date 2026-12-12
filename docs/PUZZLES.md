@@ -1,7 +1,9 @@
 # The build menu and player-made puzzles
 
-Phase 4, first part (2026-12-11). A builder can now pick pieces from a menu with pictures, and build puzzles of
-their own out of triggers, things that open and threads of enchantment, with no programming.
+Phase 4 (2026-12-11). A builder can pick pieces from a menu with pictures, and build puzzles of their own out of
+triggers, things that open and threads of enchantment, with no programming; or summon a ready-made puzzle building,
+set harmless traps, and see and rewire any puzzle on the puzzle map. Rooms, underground rooms and sculpted stone are
+in `docs/BUILDING.md`.
 
 ## The build menu (Tab)
 
@@ -76,10 +78,45 @@ On loading, everything takes its saved position at once and nothing counts as ju
 | Every frame: plates, rules, circles; R; threads; saving | `Building/WWMechanismSubsystem.*` |
 | The spell | `UWWSpell_Enchant` in `Magic/WWSpells.*` |
 | Screens | `UI/WWBuildMenuWidget.*`, `UI/WWEnchantWidget.*` (also the lectern's word line), `UI/WWPiecePictures.*` |
-| Playtests | `Game/WWPlaytestMechanisms.cpp`: sets `mechanisms` and `mechanismsload` (`docs/PLAYTEST.md`) |
+| Playtests | `Game/WWPlaytestMechanisms.cpp`: sets `mechanisms` and `mechanismsload`; `Game/WWPlaytestPuzzles.cpp`: set `puzzles` (`docs/PLAYTEST.md`) |
+| Ready-made puzzle buildings | `Building/WWPuzzleStructures.*` (a structure's pieces carry their threads and rules: `FWWStructurePuzzle`) |
+| The puzzle map | `UI/WWPuzzleMap.*` |
 
-## Not yet
+## Traps (category "Doors and mechanisms")
 
-Underground rooms, interiors beyond the decor pieces, sculpted meshes, ready-made puzzle structures, traps that
-harm (there is no harm in the game yet), and a visual editor that shows the whole puzzle as a diagram (the threads
-in the world and the Enchantment screen do this job for now).
+None of them harms: there is no harm in the game. Each is a thing that opens, tied to triggers like any other.
+
+| Piece | What it does |
+|---|---|
+| Portcullis | An iron grille, 3 m wide, drawn up into its lintel when open. Tied "the other way round" to a plate, it stands open and drops behind whoever steps on the plate |
+| Gust Vent | While awake, throws whoever steps on it up and away the way its arrow points: 3, 5 or 7 m (its number on the Enchantment screen: 1, 2 or 3), never higher than about 3 m. Worked out from the wizard's own gravity, so the throw is the distance the screen says |
+| Snare Rune | While awake, holds whoever steps on it where they stand for a few seconds (3 by default, its number up to 20); they must step off before it can hold them again |
+
+A vent or snare with no thread is always awake; tied to triggers, it wakes when its rule is met (a lever that puts
+the vents to sleep is a vent tied "the other way round").
+
+## Ready-made puzzle buildings (Summon Structure, 5)
+
+Summoned like any structure; its note says how it is solved. Every piece can be changed afterwards (Conjure,
+Enchant, the puzzle map).
+
+| Building | The puzzle |
+|---|---|
+| Rune Vault | A walled stone vault. Set the three rune dials to 3, 1 and 4 and its door, a sinking wall, goes down |
+| Secret Library | A long timber reading room. Speak "lumen" at the lectern and a bookshelf swings aside into a hidden room |
+| Teleport Shrine | A lever wakes the circle on the ground; it carries you up onto a fenced platform, whose circle brings you back |
+| Trap Corridor | A plate drops a portcullis behind you, gust vents throw you back (a lever puts them to sleep), snare runes hold you, and the last gate rises when the dial shows 5 |
+
+## The puzzle map (Tab with Enchant in hand)
+
+A screen that shows the puzzles round the wizard (60 m) as a plan, north up: a card with a picture for every
+trigger, door, circle and trap (amber triggers, teal things that open, violet circles, red traps), the outlines of
+the other built pieces, and the threads as arrows from trigger to what it opens, numbered when the order matters
+(bright while set off; violet between paired circles). A piece more than 2.5 m above or below says so.
+
+- Drag from one card to another to tie a thread (either way round); right-click a thread to cut it, or a card to cut
+  all of its threads.
+- Click a card to open its Enchantment screen; Done brings the map back as it was.
+- Drag the ground to move about, the wheel or + / - (or Closer / Farther) to zoom from 10 to 120 m across,
+  "Centre on me" to come back. Esc or Tab closes it.
+- The Enchantment screen has a "Puzzle map" button that opens the map round that piece.

@@ -200,6 +200,72 @@ void AWWTerrain::ApplyBrush(EWWTerrainBrush Brush, const FVector& Center, float 
 	OnTerrainEdited.Broadcast(FVector2D(Center.X, Center.Y), Radius);
 }
 
+void AWWTerrain::SetHoles(const TArray<FIntPoint>& Cells)
+{
+	const int32 Count = Field.Cells();
+	if (Count <= 0)
+	{
+		return;
+	}
+	// The chunks whose holes change: every old hole that goes and every new one that comes.
+	TSet<int32> Touched;
+	auto Mark = [&](int32 I, int32 J)
+	{
+		if (ChunksPerSide > 0)
+		{
+			Touched.Add(FMath::Clamp(J / GChunkCells, 0, ChunksPerSide - 1) * ChunksPerSide + FMath::Clamp(I / GChunkCells, 0, ChunksPerSide - 1));
+		}
+	};
+	TSet<FIntPoint> Wanted;
+	for (const FIntPoint& C : Cells)
+	{
+		if (C.X >= 0 && C.Y >= 0 && C.X < Count && C.Y < Count)
+		{
+			Wanted.Add(C);
+		}
+	}
+	FBox2D Area(ForceInit);
+	const float Cell = Field.GetCellSize(), Half = Field.GetHalfExtent();
+	auto Grow = [&](int32 I, int32 J)
+	{
+		Area += FVector2D(I * Cell - Half, J * Cell - Half);
+		Area += FVector2D((I + 1) * Cell - Half, (J + 1) * Cell - Half);
+	};
+	if (Field.HoleCount() > 0)
+	{
+		for (int32 J = 0; J < Count; ++J)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				if (Field.IsHole(I, J) && !Wanted.Contains(FIntPoint(I, J)))
+				{
+					Field.SetHole(I, J, false);
+					Mark(I, J);
+					Grow(I, J);
+				}
+			}
+		}
+	}
+	for (const FIntPoint& C : Wanted)
+	{
+		if (!Field.IsHole(C.X, C.Y))
+		{
+			Field.SetHole(C.X, C.Y, true);
+			Mark(C.X, C.Y);
+			Grow(C.X, C.Y);
+		}
+	}
+	for (const int32 Index : Touched)
+	{
+		BuildChunk(Index % ChunksPerSide, Index / ChunksPerSide);
+	}
+	if (Area.bIsValid)
+	{
+		// Grass and flowers over an opening go; whatever listens for edits sees the change.
+		OnTerrainEdited.Broadcast(Area.GetCenter(), 0.5f * Area.GetSize().Size() + Cell);
+	}
+}
+
 void AWWTerrain::EnsureChunks()
 {
 	const int32 Wanted = (Field.GetResolution() - 1) / GChunkCells;
@@ -346,6 +412,11 @@ void AWWTerrain::BuildChunk(int32 ChunkX, int32 ChunkY)
 			const int32 I1 = I0 + 1;           // (x+1, y)
 			const int32 I2 = I0 + Stride;      // (x,   y+1)
 			const int32 I3 = I2 + 1;           // (x+1, y+1)
+			if (Field.IsHole(BaseX + X, BaseY + Y))
+			{
+				// An underground room's opening: no ground here, and nothing to stand on.
+				continue;
+			}
 			Triangles.Add(I0); Triangles.Add(I2); Triangles.Add(I1);
 			Triangles.Add(I1); Triangles.Add(I2); Triangles.Add(I3);
 		}

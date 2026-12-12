@@ -555,7 +555,7 @@ int32 AWWVegetationManager::GetPlantCount() const
 
 bool AWWVegetationManager::IsPlantable(float X, float Y) const
 {
-	if (!Terrain || !Terrain->IsInside(X, Y, 300.f))
+	if (!Terrain || !Terrain->IsInside(X, Y, 300.f) || Terrain->IsHoleAt(X, Y))
 	{
 		return false;
 	}
@@ -570,7 +570,7 @@ bool AWWVegetationManager::IsPlantableFor(int32 Species, float X, float Y) const
 		return IsPlantable(X, Y);
 	}
 	// Rocks sit anywhere dry that is not a sheer face.
-	return Terrain && Terrain->IsInside(X, Y, 300.f)
+	return Terrain && Terrain->IsInside(X, Y, 300.f) && !Terrain->IsHoleAt(X, Y)
 		&& Terrain->GetHeightAt(X, Y) > Terrain->GetWaterLevel() - 30.f
 		&& Terrain->GetNormalAt(X, Y).Z > 0.55f;
 }

@@ -176,6 +176,40 @@ static void TestThreads()
 	CHECK(std::string(TriggerName(99)).empty());
 }
 
+void TestTraps()
+{
+	// Vents and snares can be tied like any opening, and sleep or wake like circles.
+	CHECK(CanTie(Plate, Vent) && CanTie(Lever, Snare) && CanTie(Lectern, Vent));
+	CHECK(Wakes(Circle) && Wakes(Vent) && Wakes(Snare));
+	CHECK(!Wakes(Door) && !Wakes(Wall) && !Wakes(Chest) && !Wakes(Trapdoor) && !Wakes(NoOpens));
+
+	CHECK(HoldSeconds(0) == DefaultHold && HoldSeconds(-4) == DefaultHold);
+	CHECK(HoldSeconds(1) == 1 && HoldSeconds(7) == 7 && HoldSeconds(500) == MaxHold);
+
+	// Stronger vents throw further and higher; unset is the middle strength; out of range is clamped.
+	const FGust Soft = Gust(1), Mid = Gust(2), Hard = Gust(3);
+	CHECK(Soft.Along < Mid.Along && Mid.Along < Hard.Along);
+	CHECK(Soft.Up < Mid.Up && Mid.Up < Hard.Up);
+	CHECK(Gust(0).Along == Mid.Along && Gust(0).Up == Mid.Up);
+	CHECK(Gust(9).Along == Hard.Along && Gust(-1).Up == Mid.Up);
+	// The throw lands where the settings screen says (3, 5, 7 m) and never rises above 3 m (walls are 4 m).
+	for (const FGust& G : { Soft, Mid, Hard })
+	{
+		const float Flight = 2.f * G.Up / 980.f;
+		CHECK(std::fabs(G.Along * Flight - G.Metres * 100.f) < 1.f);
+		CHECK(G.Up * G.Up / (2.f * 980.f) < 300.f);
+	}
+	CHECK(Soft.Metres == 3.f && Mid.Metres == 5.f && Hard.Metres == 7.f);
+
+	// A snare tied to a lever "the other way round" is awake until the lever is pulled (a disarm lever).
+	FRule R;
+	R.bReversed = true;
+	FState S;
+	CHECK(Step(R, S, { false }, 0.0));
+	CHECK(!Step(R, S, { true }, 1.0));
+	CHECK(Step(R, S, { false }, 2.0));
+}
+
 int main()
 {
 	TestAnyAll();
@@ -185,6 +219,7 @@ int main()
 	TestWords();
 	TestDial();
 	TestThreads();
+	TestTraps();
 	if (GFailures == 0)
 	{
 		std::printf("mechanisms: all tests passed\n");

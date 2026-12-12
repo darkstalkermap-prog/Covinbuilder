@@ -6,6 +6,8 @@
 #include "Knowledge/WWKnowledgeComponent.h"
 #include "Puzzle/WWPuzzleTypes.h"
 #include "World/WWKarst.h"
+#include "World/WWUnderground.h"
+#include "World/WWSculpture.h"
 #include "World/WWVegetationManager.h"
 #include "WWSaveGame.generated.h"
 
@@ -70,6 +72,10 @@ public:
 	UPROPERTY() TArray<FWWSavedPiece> Pieces;
 	/** Limestone pillars (empty in a world saved before they existed: they are made then). */
 	UPROPERTY() TArray<FWWKarstPillar> Karst;
+	/** Rooms delved underground (empty in worlds saved before them). */
+	UPROPERTY() TArray<FWWChamber> Chambers;
+	/** Sculpted blocks, sample for sample (empty in worlds saved before them). */
+	UPROPERTY() TArray<FWWSculptSave> Sculptures;
 	UPROPERTY() float TimeOfDay = 9.5f;
 
 	// Mysteries. bHasPuzzles is false in saves made before they existed.

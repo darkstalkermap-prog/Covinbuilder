@@ -43,6 +43,7 @@ namespace WWCore
 			CellSize = InCellSize;
 			WaterLevel = InWaterLevel;
 			Heights.assign(static_cast<size_t>(Resolution) * Resolution, 0.f);
+			ClearHoles();
 		}
 
 		void Generate(const FWorldGenParams& P)
@@ -150,6 +151,39 @@ namespace WWCore
 			return Rect;
 		}
 
+		// ------------------------------------------------------------- holes (underground rooms' openings)
+		/** Cells per side: a cell is the square between four neighbouring grid vertices. */
+		int32_t Cells() const { return Resolution - 1; }
+
+		/** Cuts a cell out of the ground (the land is neither drawn nor solid there) or fills it in again. */
+		void SetHole(int32_t Cx, int32_t Cy, bool bHole)
+		{
+			if (Cx < 0 || Cy < 0 || Cx >= Cells() || Cy >= Cells()) { return; }
+			if (Holes.empty())
+			{
+				if (!bHole) { return; }
+				Holes.assign(static_cast<size_t>(Cells()) * Cells(), 0);
+			}
+			uint8_t& H = Holes[static_cast<size_t>(Cy) * Cells() + Cx];
+			HoleTotal += (bHole ? 1 : 0) - (H ? 1 : 0);
+			H = bHole ? 1 : 0;
+		}
+		bool IsHole(int32_t Cx, int32_t Cy) const
+		{
+			if (Holes.empty() || Cx < 0 || Cy < 0 || Cx >= Cells() || Cy >= Cells()) { return false; }
+			return Holes[static_cast<size_t>(Cy) * Cells() + Cx] != 0;
+		}
+		/** Whether the cell under a world position is cut out. */
+		bool IsHoleAt(float Wx, float Wy) const
+		{
+			if (Holes.empty()) { return false; }
+			const float Gx = WorldToGrid(Wx), Gy = WorldToGrid(Wy);
+			if (Gx < 0.f || Gy < 0.f) { return false; }
+			return IsHole(static_cast<int32_t>(Gx), static_cast<int32_t>(Gy));
+		}
+		void ClearHoles() { Holes.clear(); HoleTotal = 0; }
+		int32_t HoleCount() const { return HoleTotal; }
+
 	private:
 		size_t Index(int32_t Ix, int32_t Iy) const { return static_cast<size_t>(Iy) * Resolution + Ix; }
 
@@ -157,5 +191,8 @@ namespace WWCore
 		float CellSize = 100.f;
 		float WaterLevel = 0.f;
 		std::vector<float> Heights;
+		/** One byte per cell, empty until the first hole is cut. */
+		std::vector<uint8_t> Holes;
+		int32_t HoleTotal = 0;
 	};
 }

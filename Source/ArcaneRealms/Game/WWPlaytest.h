@@ -88,6 +88,20 @@ private:
 	// checks it all came back and still works.
 	void TickMechanisms(float DeltaSeconds);
 	void TickMechanismsLoad(float DeltaSeconds);
+	// Phase 4, second part (WWPlaytestPuzzles.cpp): ready-made puzzle structures and harmless traps.
+	void TickPuzzles(float DeltaSeconds);
+	void TickInteriors(float DeltaSeconds);
+	// Underground rooms (WWPlaytestUnderground.cpp): delve, walk down, build inside, fill in; the load set checks it came back.
+	void TickUnderground(float DeltaSeconds);
+	void TickUndergroundLoad(float DeltaSeconds);
+	// Sculpted blocks (WWPlaytestSculpt.cpp): raise, carve, add, smooth; the load set checks the block came back exactly.
+	void TickSculpt(float DeltaSeconds);
+	void TickSculptLoad(float DeltaSeconds);
+	/** Levels a dry yard of this radius away from anything built (flattest of three rings of spots round the wizard)
+	 *  and clears its plants; OutCentre is its middle at the levelled height, OutSpread how much the ground varied.
+	 *  With MinAbove, only ground at least that high above the water will do (looked for further out). */
+	bool MakeYard(float Radius, FVector& OutCentre, float& OutSpread, float MinAbove = -1e9f);
+	bool bWalkHeld = false;
 	/** Turns the aim onto Point; true when the wizard's own aim ray lands on Target (as the spells and R see it). */
 	bool AimOn(const AActor* Target, const FVector& Point, float DeltaSeconds);
 	TMap<FName, TWeakObjectPtr<AActor>> Mech;

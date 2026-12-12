@@ -32,6 +32,7 @@ public:
 
 	static AWWBuildPiece* SpawnPiece(UWorld* World, FName Id, const FTransform& Transform, bool bGhost = false);
 
-	/** Spawns every piece of a structure. Each piece stays individually editable. */
-	static void SpawnStructure(UWorld* World, const FWWStructureDef& Structure, const FTransform& Origin);
+	/** Spawns every piece of a structure and gives its puzzle pieces their threads and settings. Each piece stays
+	 *  individually editable. Returns the pieces, in entry order (null where one could not be spawned). */
+	static TArray<AWWBuildPiece*> SpawnStructure(UWorld* World, const FWWStructureDef& Structure, const FTransform& Origin);
 };

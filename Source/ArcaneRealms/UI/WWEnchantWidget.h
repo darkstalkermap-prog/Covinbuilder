@@ -25,6 +25,8 @@ class ARCANEREALMS_API UWWEnchantWidget : public UUserWidget
 
 public:
 	TFunction<void()> OnDone;
+	/** "Puzzle map": the map of the puzzle round this piece. */
+	TFunction<void()> OnMap;
 
 	void Open(AWWBuildPiece* Piece, UWWSatchelComponent* Satchel);
 	AWWBuildPiece* GetPiece() const { return Piece.Get(); }
@@ -41,6 +43,7 @@ public:
 	UButton* GetTakeButton(int32 Row) const { return TakeButtons.IsValidIndex(Row) ? TakeButtons[Row] : nullptr; }
 	UButton* GetUntieButton(int32 Row) const { return UntieButtons.IsValidIndex(Row) ? UntieButtons[Row] : nullptr; }
 	UButton* GetDoneButton() const { return DoneButton; }
+	UButton* GetMapButton() const { return MapButton; }
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -68,6 +71,7 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> StateLine;
 	UPROPERTY() TObjectPtr<UVerticalBox> Content;
 	UPROPERTY() TObjectPtr<UButton> DoneButton;
+	UPROPERTY() TObjectPtr<UButton> MapButton;
 	UPROPERTY() TArray<TObjectPtr<UButton>> WhenButtons;
 	UPROPERTY() TObjectPtr<UButton> StaysButton;
 	UPROPERTY() TObjectPtr<UButton> ClosesButton;

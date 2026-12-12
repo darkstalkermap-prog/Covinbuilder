@@ -190,6 +190,32 @@ struct FWWStructureEntry
 	FLinearColor Paint = FLinearColor(0.f, 0.f, 0.f, 0.f);
 };
 
+/**
+ * A ready-made puzzle's setting for one mechanism piece of a structure: its threads (to other entries, by index),
+ * its circle partner and its settings, as the Enchant spell would set them. Applied when the structure is summoned;
+ * afterwards they are the piece's own and saved with it.
+ */
+struct FWWStructurePuzzle
+{
+	/** The entry it applies to. */
+	int32 Entry = -1;
+	/** Entries of the triggers this opening thing listens to, in order. */
+	TArray<int32> TiedTo;
+	/** A circle: the entry of the circle it is paired with. */
+	int32 PairedWith = -1;
+	/** A lectern's word, or the item id an offering bowl wants. */
+	FString Word;
+	/** A dial's right number, a vent's push (1 to 3), a snare's hold in seconds. */
+	int32 Number = 0;
+	/** The rule (WWMechanisms::FRule): 0 any, 1 all, 2 in order. */
+	int32 When = 0;
+	bool bStays = false;
+	float Seconds = 0.f;
+	bool bReversed = false;
+	/** A chest's contents. */
+	TArray<TPair<FString, int32>> Items;
+};
+
 /** A complete structure that can be summoned in one cast and then edited piece by piece. */
 struct FWWStructureDef
 {
@@ -197,6 +223,25 @@ struct FWWStructureDef
 	FString DisplayName;
 	float FootprintRadius = 500.f;
 	TArray<FWWStructureEntry> Entries;
+	/** Ready-made puzzles: settings for some of its mechanism pieces. */
+	TArray<FWWStructurePuzzle> Puzzles;
+	/** Said to the wizard when it is summoned (how its puzzle is solved); empty for none. */
+	FString Note;
+
+	/** The index of the entry added last. */
+	int32 LastEntry() const { return Entries.Num() - 1; }
+
+	/** The puzzle setting of an entry, made on first use. */
+	FWWStructurePuzzle& Puzzle(int32 Entry)
+	{
+		for (FWWStructurePuzzle& P : Puzzles)
+		{
+			if (P.Entry == Entry) { return P; }
+		}
+		FWWStructurePuzzle& P = Puzzles.AddDefaulted_GetRef();
+		P.Entry = Entry;
+		return P;
+	}
 
 	FWWStructureDef& Add(const TCHAR* PieceId, const FVector& Location, float Yaw = 0.f)
 	{

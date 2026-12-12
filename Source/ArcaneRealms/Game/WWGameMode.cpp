@@ -29,6 +29,8 @@
 #include "World/WWMist.h"
 #include "World/WWGlowGrove.h"
 #include "World/WWKarst.h"
+#include "World/WWUnderground.h"
+#include "World/WWSculpture.h"
 #include "World/WWVegetationManager.h"
 
 namespace
@@ -74,6 +76,8 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	Glow = World->SpawnActor<AWWGlowGrove>(AWWGlowGrove::StaticClass(), FTransform::Identity, Params);
 	Karst = World->SpawnActor<AWWKarst>(AWWKarst::StaticClass(), FTransform::Identity, Params);
 	Karst->Initialize(Terrain);
+	Underground = World->SpawnActor<AWWUnderground>(AWWUnderground::StaticClass(), FTransform::Identity, Params);
+	Underground->Initialize(Terrain, Vegetation);
 	Audio = World->SpawnActor<AWWAudioDirector>(AWWAudioDirector::StaticClass(), FTransform::Identity, Params);
 	Audio->Initialize(this);
 	Puzzles = World->SpawnActor<AWWPuzzleManager>(AWWPuzzleManager::StaticClass(), FTransform::Identity, Params);
@@ -86,6 +90,7 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	const bool bFreshForTest = !AWWCaptureDirector::RequestedFolder().IsEmpty()
 		|| (!PlaytestSet.IsEmpty() && PlaytestSet != TEXT("reload") && PlaytestSet != TEXT("craftload")
 			&& PlaytestSet != TEXT("grimoireload") && PlaytestSet != TEXT("newworldload") && PlaytestSet != TEXT("mechanismsload")
+			&& PlaytestSet != TEXT("undergroundload") && PlaytestSet != TEXT("sculptload")
 			&& PlaytestSet != TEXT("manual"));
 	UWWSaveGame* Save = (bAutoLoadOnStart && !bFreshForTest) ? ReadSaveSlot() : nullptr;
 	if (Save)
@@ -167,6 +172,8 @@ void AWWGameMode::GenerateFreshWorld(int32 Seed)
 	Puzzles->ClearAll();
 	DestroyAllPieces();
 	Terrain->GenerateFromSeed(Seed);
+	Underground->ClearAll();
+	AWWSculpture::DestroyAll(GetWorld());
 	Vegetation->GenerateInitial(Seed);
 	if (Mist)
 	{
@@ -189,11 +196,11 @@ void AWWGameMode::GenerateFreshWorld(int32 Seed)
 	UE_LOG(LogArcane, Log, TEXT("Generated world from seed %d: %d plants."), Seed, Vegetation->GetPlantCount());
 }
 
-void AWWGameMode::SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw)
+TArray<AWWBuildPiece*> AWWGameMode::SummonStructure(const FWWStructureDef& Structure, const FVector& Location, float Yaw)
 {
 	if (!Terrain)
 	{
-		return;
+		return {};
 	}
 	const float Ground = FMath::Max(Terrain->GetHeightAt(Location.X, Location.Y), Terrain->GetWaterLevel() + 30.f);
 	const FVector Base(Location.X, Location.Y, Ground);
@@ -207,7 +214,7 @@ void AWWGameMode::SummonStructure(const FWWStructureDef& Structure, const FVecto
 	{
 		Vegetation->RemovePlants(Base, Structure.FootprintRadius);
 	}
-	FWWBuildCatalog::SpawnStructure(GetWorld(), Structure, FTransform(FRotator(0.f, Yaw, 0.f), Base));
+	return FWWBuildCatalog::SpawnStructure(GetWorld(), Structure, FTransform(FRotator(0.f, Yaw, 0.f), Base));
 }
 
 void AWWGameMode::SummonClothier()
@@ -519,6 +526,8 @@ bool AWWGameMode::SaveWorld()
 	Vegetation->GetAllPlants(Save->Plants);
 	Vegetation->GetGroundCleared(Save->GroundCleared);
 	Save->Karst = Karst ? Karst->GetPillars() : TArray<FWWKarstPillar>();
+	Save->Chambers = Underground ? Underground->GetChambers() : TArray<FWWChamber>();
+	AWWSculpture::SaveAll(GetWorld(), Save->Sculptures);
 	Save->TimeOfDay = Environment->GetTimeOfDay();
 	Save->Ruleset = static_cast<uint8>(Ruleset);
 
@@ -612,6 +621,9 @@ void AWWGameMode::ApplySaveToWorld(const UWWSaveGame* Save)
 	{
 		Terrain->GenerateFromSeed(Save->Seed);
 	}
+	// Delved rooms cut their openings into the restored ground.
+	Underground->SetChambers(Save->Chambers);
+	AWWSculpture::RestoreAll(GetWorld(), Save->Sculptures);
 	Vegetation->SetAllPlants(Save->Plants);
 	Vegetation->SetGroundCleared(Save->GroundCleared);
 	if (Mist)

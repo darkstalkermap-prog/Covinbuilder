@@ -79,7 +79,9 @@ void AWWPlaytest::Begin(const FString& InFolder, const FString& InSet)
 	FrameTimes = TEXT("frame,seconds\n");
 	Note(FString::Printf(TEXT("Playtest '%s' into %s (frames %s)"), *Set, *Folder, bFrames ? TEXT("on") : TEXT("off")));
 	static const TCHAR* Known[] = { TEXT("walk"), TEXT("edit"), TEXT("reload"), TEXT("tour"), TEXT("craft"), TEXT("craftload"),
-		TEXT("grimoire"), TEXT("grimoireload"), TEXT("newworld"), TEXT("newworldload"), TEXT("mechanisms"), TEXT("mechanismsload") };
+		TEXT("grimoire"), TEXT("grimoireload"), TEXT("newworld"), TEXT("newworldload"), TEXT("mechanisms"), TEXT("mechanismsload"),
+		TEXT("puzzles"), TEXT("interiors"), TEXT("underground"), TEXT("undergroundload"),
+		TEXT("sculpt"), TEXT("sculptload") };
 	bool bKnown = false;
 	for (const TCHAR* K : Known) { bKnown = bKnown || Set == K; }
 	if (!bKnown)
@@ -347,7 +349,7 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	if (bDone)
 	{
 		// Leave a moment for the last picture and the log, then quit (the edit set quits through the game).
-		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft") || Set == TEXT("grimoire") || Set == TEXT("newworld") || Set == TEXT("mechanisms");
+		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft") || Set == TEXT("grimoire") || Set == TEXT("newworld") || Set == TEXT("mechanisms") || Set == TEXT("puzzles") || Set == TEXT("interiors") || Set == TEXT("underground") || Set == TEXT("sculpt");
 		if (PhaseClock > 1.5 && !bQuitsItself)
 		{
 			Folder.Empty();
@@ -375,6 +377,12 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	else if (Set == TEXT("newworldload")) { TickNewWorldLoad(DeltaSeconds); }
 	else if (Set == TEXT("mechanisms")) { TickMechanisms(DeltaSeconds); }
 	else if (Set == TEXT("mechanismsload")) { TickMechanismsLoad(DeltaSeconds); }
+	else if (Set == TEXT("puzzles")) { TickPuzzles(DeltaSeconds); }
+	else if (Set == TEXT("interiors")) { TickInteriors(DeltaSeconds); }
+	else if (Set == TEXT("underground")) { TickUnderground(DeltaSeconds); }
+	else if (Set == TEXT("undergroundload")) { TickUndergroundLoad(DeltaSeconds); }
+	else if (Set == TEXT("sculpt")) { TickSculpt(DeltaSeconds); }
+	else if (Set == TEXT("sculptload")) { TickSculptLoad(DeltaSeconds); }
 	if (Clock > 240.0)
 	{
 		Finish(false, TEXT("timed out"));

@@ -255,7 +255,7 @@ void AWWGroundCover::FillTile(const FIntPoint& Key, FTile& Tile)
 				}
 				const float X = X0 + U * GTileCm, Y = Y0 + V * GTileCm;
 				const float Ground = Terrain->GetHeightAt(X, Y);
-				if (Ground < WaterLevel + 25.f || IsCleared(X, Y))
+				if (Ground < WaterLevel + 25.f || IsCleared(X, Y) || Terrain->IsHoleAt(X, Y))
 				{
 					continue;
 				}

@@ -1,7 +1,7 @@
 // Arcane Realms: The Worldweaver
 // The rules of player-made puzzles: triggers (lever, pressure plate, password lectern, offering bowl, rune dial)
 // are tied by enchanted threads to things that open (doors, sinking walls, rising stairs, trapdoors, chests,
-// teleport circles). Each opening thing has a plain rule: which of its triggers it waits for, and whether it stays
+// teleport circles), and to harmless traps that wake (gust vents, snare runes). Each opening thing has a plain rule: which of its triggers it waits for, and whether it stays
 // open. Engine-independent (tested in Tests/Core/test_mechanisms.cpp).
 #pragma once
 
@@ -24,7 +24,47 @@ namespace WWMechanisms
 
 	// ------------------------------------------------------------------ kinds
 	enum ETrigger : int32_t { Lever, Plate, Lectern, Bowl, Dial, TriggerCount, NoTrigger = -1 };
-	enum EOpens : int32_t { Door, Wall, Stair, Trapdoor, Chest, Circle, OpensCount, NoOpens = -1 };
+	enum EOpens : int32_t { Door, Wall, Stair, Trapdoor, Chest, Circle, Vent, Snare, OpensCount, NoOpens = -1 };
+
+	/**
+	 * Kinds that are awake or asleep rather than open or shut: a teleport circle, a gust vent, a snare rune. Untied
+	 * they are always awake (a circle also needs its partner); tied, their rule wakes them.
+	 */
+	inline bool Wakes(int32_t Opens)
+	{
+		return Opens == Circle || Opens == Vent || Opens == Snare;
+	}
+
+	/** A snare rune holds whoever steps on it for Number seconds: 3 when unset, at most 20. */
+	constexpr int32_t DefaultHold = 3;
+	constexpr int32_t MaxHold = 20;
+	inline int32_t HoldSeconds(int32_t Number)
+	{
+		return Number <= 0 ? DefaultHold : std::min(Number, MaxHold);
+	}
+
+	/**
+	 * A gust vent's push, in its own frame: Along is toward the vent's front (the way its arrow points), Up is
+	 * straight up (cm/s). Strength 1 to 3 (0: unset, 2) throws the wizard back 3, 5 or 7 metres on level ground,
+	 * no higher than about 3 m at the top of the throw (under a portcullis' lintel, under a castle wall's top), so
+	 * a vent sends whoever trips it back down the corridor and never over the walls. Gravity in cm/s/s.
+	 */
+	struct FGust
+	{
+		float Along = 0.f;
+		float Up = 0.f;
+		float Metres = 0.f;
+	};
+	inline FGust Gust(int32_t Strength, float Gravity = 980.f)
+	{
+		const int32_t S = Strength <= 0 ? 2 : std::min(Strength, 3);
+		FGust G;
+		G.Metres = 1.f + 2.f * static_cast<float>(S);
+		G.Up = 600.f + 50.f * static_cast<float>(S);
+		// In the air for 2 Up / g; the push along covers the distance in that time.
+		G.Along = G.Metres * 100.f * Gravity / (2.f * G.Up);
+		return G;
+	}
 
 	inline const char* TriggerName(int32_t Kind)
 	{

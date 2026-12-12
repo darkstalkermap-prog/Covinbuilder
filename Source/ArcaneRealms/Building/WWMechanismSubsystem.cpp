@@ -40,6 +40,8 @@ namespace
 		case Trapdoor: return TEXT("trapdoor");
 		case Chest: return TEXT("chest");
 		case Circle: return TEXT("circle");
+		case Vent: return TEXT("vent");
+		case Snare: return TEXT("snare");
 		default: return TEXT("piece");
 		}
 	}
@@ -125,6 +127,7 @@ void UWWMechanismSubsystem::Tick(float DeltaTime)
 	FeelPlates();
 	StepOpenings(Clock, false);
 	SendThroughCircles();
+	FeelTraps();
 }
 
 void UWWMechanismSubsystem::FeelPlates()
@@ -207,10 +210,17 @@ void UWWMechanismSubsystem::StepOpenings(double Now, bool bSettle)
 		{
 			M.Partner = 0;
 		}
-		if (Opens == Circle)
+		if (Wakes(Opens))
 		{
-			const bool bAwake = IsAwake(Piece);
-			Piece->SetLit(bAwake ? 1.f : 0.f);
+			// Circles, vents and snares do not open: their rule only wakes them (and tied, it has to be stepped).
+			if (M.Ties.Num() > 0)
+			{
+				std::vector<bool> Active;
+				for (const int32 Id : M.Ties) { Active.push_back(IsTriggerActive(Find(Id))); }
+				if (bSettle) { M.State.Was = Active; }
+				else { Step(M.Rule, M.State, Active, Now); }
+			}
+			Piece->SetLit(IsAwake(Piece) ? 1.f : 0.f);
 			continue;
 		}
 		if (M.Ties.Num() == 0)
@@ -290,6 +300,86 @@ void UWWMechanismSubsystem::SendThroughCircles()
 	UE_LOG(LogArcane, Log, TEXT("Teleport circle %d sent the wizard to circle %d."), Standing->Mechanism().Uid, To->Mechanism().Uid);
 }
 
+void UWWMechanismSubsystem::FeelTraps()
+{
+	ACharacter* Wizard = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	UCharacterMovementComponent* Move = Wizard ? Wizard->GetCharacterMovement() : nullptr;
+	if (!Move)
+	{
+		return;
+	}
+	// A hold runs out: the wizard moves again (flying again if they were).
+	if (HeldUntil > 0.0 && Clock >= HeldUntil)
+	{
+		HeldUntil = -1.0;
+		Move->SetMovementMode(bHeldFlying ? MOVE_Flying : MOVE_Falling);
+		Play(TEXT("Puzzle.Activate"), Wizard->GetActorLocation(), 0.6f, 1.3f);
+		Say(TEXT("The snare lets you go."), 2.f);
+	}
+	if (HeldUntil > 0.0)
+	{
+		Wizard->SetActorLocation(HeldAt, false, nullptr, ETeleportType::TeleportPhysics);
+		return;
+	}
+
+	const FVector Feet = Wizard->GetActorLocation() - FVector(0.f, 0.f, Wizard->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	// Snares side by side act as one: whoever is caught is let go only when off every one of them.
+	bool bOnAnySnare = false;
+	bool bThrown = false;
+	for (AWWBuildPiece* Trap : AllPieces())
+	{
+		const int32 Kind = Trap->GetOpens();
+		if (Kind != Vent && Kind != WWMechanisms::Snare)
+		{
+			continue;
+		}
+		const FTransform& T = Trap->GetActorTransform();
+		const FVector Local = T.InverseTransformPosition(Feet);
+		const bool bOn = FMath::Abs(Local.X) < 72.f && FMath::Abs(Local.Y) < 72.f && Local.Z > -30.f && Local.Z < (Kind == Vent ? 160.f : 60.f);
+		if (!bOn)
+		{
+			continue;
+		}
+		const int32 Uid = Trap->Mechanism().Uid;
+		if (Kind == WWMechanisms::Snare)
+		{
+			const bool bFresh = !bWasOnSnare && !bOnAnySnare;
+			bOnAnySnare = true;
+			if (bFresh && IsAwake(Trap))
+			{
+				// Caught: held where they stand for the rune's seconds.
+				const int32 Seconds = HoldSeconds(Trap->Mechanism().Number);
+				bHeldFlying = Move->IsFlying();
+				Move->StopMovementImmediately();
+				Move->DisableMovement();
+				HeldAt = Wizard->GetActorLocation();
+				HeldUntil = Clock + Seconds;
+				++Snares;
+				Play(TEXT("Puzzle.Fail"), Trap->GetActorLocation(), 0.8f, 0.7f);
+				Say(FString::Printf(TEXT("A snare rune holds you fast for %d seconds."), Seconds), static_cast<float>(Seconds));
+				UE_LOG(LogArcane, Log, TEXT("Snare rune %d holds the wizard for %d s."), Uid, Seconds);
+			}
+			continue;
+		}
+		const double* Ready = VentReady.Find(Uid);
+		if (bThrown || !IsAwake(Trap) || (Ready && Clock < *Ready))
+		{
+			continue;
+		}
+		// Thrown up and away toward the vent's front (its local -Y, the way the arrow on its grate points).
+		const WWMechanisms::FGust G = WWMechanisms::Gust(Trap->Mechanism().Number, FMath::Max(100.f, -Wizard->GetCharacterMovement()->GetGravityZ()));
+		const FVector Front = -T.GetUnitAxis(EAxis::Y);
+		Wizard->LaunchCharacter(FVector(Front.X, Front.Y, 0.f).GetSafeNormal() * G.Along + FVector(0.f, 0.f, G.Up), true, true);
+		VentReady.Add(Uid, Clock + 1.0);
+		bThrown = true;
+		++Gusts;
+		Play(TEXT("Spell.Levitate.Release"), Trap->GetActorLocation(), 1.f, 1.5f);
+		Play(TEXT("Spell.Blink.Depart"), Trap->GetActorLocation(), 0.5f, 0.7f);
+		UE_LOG(LogArcane, Log, TEXT("Gust vent %d throws the wizard."), Uid);
+	}
+	bWasOnSnare = bOnAnySnare;
+}
+
 // ------------------------------------------------------------------ queries
 
 bool UWWMechanismSubsystem::IsTriggerActive(const AWWBuildPiece* Trigger) const
@@ -318,14 +408,14 @@ AWWBuildPiece* UWWMechanismSubsystem::PartnerOf(const AWWBuildPiece* Circle) con
 	return To && To->GetOpens() == WWMechanisms::Circle ? To : nullptr;
 }
 
-bool UWWMechanismSubsystem::IsAwake(const AWWBuildPiece* Circle) const
+bool UWWMechanismSubsystem::IsAwake(const AWWBuildPiece* Piece) const
 {
-	if (!PartnerOf(Circle))
+	if (!Piece || !Wakes(Piece->GetOpens()) || (Piece->GetOpens() == Circle && !PartnerOf(Piece)))
 	{
 		return false;
 	}
-	// Tied to triggers, a circle wakes by its rule; otherwise a paired circle is always awake.
-	return Circle->Mechanism().Ties.Num() == 0 || Circle->Mechanism().State.bActive != Circle->Mechanism().Rule.bReversed;
+	// Tied to triggers, it wakes by its rule; otherwise (a circle once paired) it is always awake.
+	return Piece->Mechanism().Ties.Num() == 0 || Piece->Mechanism().State.bActive != Piece->Mechanism().Rule.bReversed;
 }
 
 void UWWMechanismSubsystem::TriggersOf(const AWWBuildPiece* Opening, TArray<AWWBuildPiece*>& Out) const
@@ -407,6 +497,7 @@ FString UWWMechanismSubsystem::StatePhrase(const AWWBuildPiece* Piece) const
 	switch (Piece->GetOpens())
 	{
 	case Circle: return IsAwake(Piece) ? TEXT("awake") : (PartnerOf(Piece) ? TEXT("asleep") : TEXT("leads nowhere yet"));
+	case Vent: case Snare: return IsAwake(Piece) ? TEXT("awake") : TEXT("asleep");
 	case Chest:
 		return FString::Printf(TEXT("%s, %s"), Piece->IsOpen() ? TEXT("open") : (IsBound(Piece) ? TEXT("locked") : TEXT("shut")),
 			Piece->Mechanism().Items.Num() > 0 ? TEXT("not empty") : TEXT("empty"));
@@ -444,6 +535,10 @@ FString UWWMechanismSubsystem::Prompt(const AWWBuildPiece* Piece, const UWWSatch
 	switch (Piece->GetOpens())
 	{
 	case Circle: return IsAwake(Piece) ? TEXT("A teleport circle, awake: step into it") : TEXT("A teleport circle, asleep");
+	case Vent: return IsAwake(Piece) ? TEXT("A gust vent, awake: it throws whoever steps on it") : TEXT("A gust vent, asleep: safe to cross");
+	case Snare:
+		return IsAwake(Piece) ? FString::Printf(TEXT("A snare rune, awake: it holds whoever steps on it for %d seconds"), HoldSeconds(M.Number))
+			: FString(TEXT("A snare rune, asleep: safe to cross"));
 	case Chest:
 		if (Piece->IsOpen()) { return M.Items.Num() > 0 ? TEXT("R  take what is in the chest") : (IsBound(Piece) ? TEXT("An empty chest") : TEXT("R  close the chest")); }
 		return IsBound(Piece) ? TEXT("The chest is locked by an enchantment") : TEXT("R  open the chest");
@@ -587,19 +682,21 @@ AWWBuildPiece* UWWMechanismSubsystem::Aimed(const FHitResult& Hit) const
 	{
 		return nullptr;
 	}
-	// Flat pieces are aimed at by what lies inside them: a circle's ground, the hole of an open trapdoor (and the pit under it).
+	// Flat pieces are aimed at by what lies inside them: a circle's ground, the hole of an open trapdoor (and the pit under
+	// it), the ground under a vent's grate or a snare's rune.
 	for (const TPair<int32, TWeakObjectPtr<AWWBuildPiece>>& Pair : ById)
 	{
 		AWWBuildPiece* Flat = Pair.Value.Get();
 		const int32 Opens = Flat ? Flat->GetOpens() : -1;
-		if (Opens != WWMechanisms::Circle && Opens != WWMechanisms::Trapdoor)
+		if (Opens != WWMechanisms::Circle && Opens != WWMechanisms::Trapdoor && Opens != WWMechanisms::Vent && Opens != WWMechanisms::Snare)
 		{
 			continue;
 		}
 		const FVector Local = Flat->GetActorTransform().InverseTransformPosition(Hit.ImpactPoint);
+		const bool bTrap = Opens == WWMechanisms::Vent || Opens == WWMechanisms::Snare;
 		const bool bInside = Opens == WWMechanisms::Circle
 			? FVector2D(Local).SizeSquared() < 108.f * 108.f && Local.Z > -60.f && Local.Z < 80.f
-			: FMath::Abs(Local.X) < 66.f && FMath::Abs(Local.Y) < 66.f && Local.Z > -500.f && Local.Z < 60.f;
+			: FMath::Abs(Local.X) < 66.f && FMath::Abs(Local.Y) < 66.f && Local.Z > (bTrap ? -30.f : -500.f) && Local.Z < 60.f;
 		if (bInside)
 		{
 			return Flat;
@@ -646,7 +743,7 @@ FString UWWMechanismSubsystem::Tie(AWWBuildPiece* From, AWWBuildPiece* To, bool&
 	if (To->GetOpens() < 0)
 	{
 		return To->GetTrigger() >= 0
-			? FString(TEXT("A trigger opens nothing by itself: tie it to a door, wall, stair, trapdoor, chest or circle."))
+			? FString(TEXT("A trigger opens nothing by itself: tie it to a door, wall, stair, trapdoor, chest, circle, vent or snare."))
 			: FString::Printf(TEXT("The %s cannot be opened by an enchantment."), *To->GetDisplayName().ToLower());
 	}
 	std::vector<int32_t> Ties = ToStd(To->Mechanism().Ties);
@@ -660,7 +757,8 @@ FString UWWMechanismSubsystem::Tie(AWWBuildPiece* From, AWWBuildPiece* To, bool&
 	}
 	FromStd(To->Mechanism().Ties, Ties);
 	bTied = true;
-	return FString::Printf(TEXT("Tied: the %s now opens the %s."), *From->GetDisplayName().ToLower(), *To->GetDisplayName().ToLower());
+	return FString::Printf(TEXT("Tied: the %s now %s the %s."), *From->GetDisplayName().ToLower(),
+		Wakes(To->GetOpens()) ? TEXT("wakes") : TEXT("opens"), *To->GetDisplayName().ToLower());
 }
 
 int32 UWWMechanismSubsystem::CutThreads(AWWBuildPiece* Piece)
@@ -691,6 +789,51 @@ int32 UWWMechanismSubsystem::CutThreads(AWWBuildPiece* Piece)
 		}
 	}
 	return Cut;
+}
+
+FString UWWMechanismSubsystem::CutThread(AWWBuildPiece* From, AWWBuildPiece* To, bool& bCut)
+{
+	bCut = false;
+	if (!From || !To || From == To)
+	{
+		return TEXT("A thread needs two ends.");
+	}
+	if (From->GetOpens() == WWMechanisms::Circle && To->GetOpens() == WWMechanisms::Circle)
+	{
+		if (From->Mechanism().Partner != To->Mechanism().Uid)
+		{
+			return TEXT("These two circles are not paired.");
+		}
+		From->Mechanism().Partner = 0;
+		To->Mechanism().Partner = 0;
+		bCut = true;
+		return TEXT("The circles are parted: neither sends anyone anywhere now.");
+	}
+	// Either order: the thread runs from the trigger to what it opens.
+	if (From->GetTrigger() < 0 && To->GetTrigger() >= 0)
+	{
+		Swap(From, To);
+	}
+	if (From->GetTrigger() < 0 || To->GetOpens() < 0 || To->Mechanism().Ties.Remove(From->Mechanism().Uid) == 0)
+	{
+		return TEXT("There is no thread between these two.");
+	}
+	To->Mechanism().State = FState();
+	bCut = true;
+	return FString::Printf(TEXT("Cut: the %s no longer %s the %s."), *From->GetDisplayName().ToLower(),
+		Wakes(To->GetOpens()) ? TEXT("wakes") : TEXT("opens"), *To->GetDisplayName().ToLower());
+}
+
+void UWWMechanismSubsystem::PiecesNear(const FVector& At, float Radius, TArray<AWWBuildPiece*>& Out) const
+{
+	Out.Reset();
+	for (AWWBuildPiece* Piece : AllPieces())
+	{
+		if (!Piece->IsGhost() && FVector::DistSquared2D(Piece->GetActorLocation(), At) <= Radius * Radius)
+		{
+			Out.Add(Piece);
+		}
+	}
 }
 
 // ------------------------------------------------------------------ saving

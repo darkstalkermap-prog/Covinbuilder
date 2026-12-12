@@ -27,12 +27,12 @@ follows from what they understand. See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.
 | Wizard | Walk, sprint, jump, fly, blink-teleport, first/third-person camera |
 | World | 512 m × 512 m generated landscape: central meadow, forest, mountain rim, a river and a lake |
 | Sky | Dynamic sun, moon, atmosphere, volumetric clouds and fog with a running day/night cycle (Lumen) |
-| Shape the Land | Raise, lower, flatten, smooth. Dig below the waterline and it fills: that is how you make lakes and rivers |
+| Shape the Land | Raise, lower, flatten, smooth. Dig below the waterline and it fills: that is how you make lakes and rivers. Delve: a stair down to a torchlit room under the ground (three sizes). Sculpt: raise a block of stone and carve, add to and smooth it into any shape ([`docs/BUILDING.md`](docs/BUILDING.md)) |
 | Verdant Growth | Seed forests, meadows and thickets that grow over time; accelerate or clear them |
 | Conjure | Free-form building from over 80 pieces (walls, floors, roofs, stairs, furniture, garden, town, doors and mechanisms, decor), picked from a build menu with pictures (Tab), no world grid, optional local snapping, rotate, resize, recolour, dismiss |
 | Levitate | Pick up anything built, carry, rotate, resize, set down |
-| Player-made puzzles | Levers, pressure plates, password lecterns, offering bowls and rune dials tied by the Enchant spell's threads to doors, sinking walls, rising stairs, trapdoors, treasure chests and paired teleport circles; any / all / in-order rules, stay open or close after a time, the other way round; illusory walls; all saved (`docs/PUZZLES.md`) |
-| Summon Structure | Summon a complete furnished cottage or herb garden; the ground levels itself; every piece stays editable |
+| Player-made puzzles | Levers, pressure plates, password lecterns, offering bowls and rune dials tied by the Enchant spell's threads to doors, sinking walls, rising stairs, trapdoors, treasure chests and paired teleport circles; any / all / in-order rules, stay open or close after a time, the other way round; illusory walls; all saved (`docs/PUZZLES.md`); harmless traps (a portcullis that drops, a gust vent that throws, a snare rune that holds); the puzzle map, a plan of every puzzle round the wizard where threads are tied by dragging and cut with a right click |
+| Summon Structure | Summon a complete furnished cottage, a herb garden, a furnished Wizard's Study or one of four ready-made puzzle buildings (Rune Vault, Secret Library, Teleport Shrine, Trap Corridor); the ground levels itself; every piece stays editable |
 | Save / load | Terrain edits, every plant, every piece, time of day and the wizard persist; the world auto-loads on start |
 | Mysteries | Thirteen optional puzzles per world, five kinds: rune vaults (number sequences in an old numeral script), elemental circles, scattered rune blocks moved by levitation, speaking stones with riddles, halls of mirrors. Generated from a seed and checked to be solvable; four difficulties; hints you can turn off; progress saved |
 | Knowledge | No levels or XP. Elements and lore are learned by observing the world, experimenting, solving mysteries or being taught, and are recorded in a grimoire. Practice improves efficiency only up to what you understand |
@@ -241,5 +241,5 @@ These pass. The game itself is checked by scripted playtests in the packaged bui
 The full plan, including the puzzle and knowledge systems, is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 Done: the first build (Unreal Engine 5.8, Visual Studio 2022), the play-through of phases 1 to 2b, phase 3
-(gathering, inventory, crafting, the grimoire screen) and the first part of phase 4 (the build menu, doors, decor
-and player-made puzzles). Next: the rest of phase 4.
+(gathering, inventory, crafting, the grimoire screen) and phase 4 (the build menu, doors, decor, player-made puzzles,
+traps, ready-made puzzle buildings, the puzzle map, interiors, underground rooms and sculpted stone).

@@ -20,6 +20,7 @@ class UWWGrimoireWidget;
 class UWWNewWorldWidget;
 class UWWBuildMenuWidget;
 class UWWEnchantWidget;
+class UWWPuzzleMapScreen;
 class UWWWordWidget;
 class AWWBuildPiece;
 
@@ -62,6 +63,11 @@ public:
 	AWWBuildPiece* GetEnchantTarget() const { return EnchantTarget.Get(); }
 	AWWBuildPiece* GetWordTarget() const { return WordTarget.Get(); }
 	void OpenEnchantScreen(AWWBuildPiece* Piece);
+	/** The puzzle map (Tab with Enchant in hand, or "Puzzle map" on an enchantment); null until first opened. */
+	UWWPuzzleMapScreen* GetPuzzleMapScreen() const { return PuzzleMapScreen; }
+	bool IsPuzzleMapOpen() const { return bPuzzleMapOpen; }
+	void OpenPuzzleMap(const FVector& Centre);
+	bool IsEnchantSelected() const;
 	/** The grimoire or the new-world menu has the mouse and keyboard. */
 	bool IsScreenOpen() const;
 	void SetNewWorldMenuOpen(bool bOpen);
@@ -145,7 +151,13 @@ private:
 	bool bBuildMenuOpen = false;
 	TWeakObjectPtr<AWWBuildPiece> EnchantTarget;
 	TWeakObjectPtr<AWWBuildPiece> WordTarget;
-	/** Which screen is on show: 0 none, 1 new world, 2 grimoire, 3 enchantment, 4 word, 5 build menu. */
+	UPROPERTY() TObjectPtr<UWWPuzzleMapScreen> PuzzleMapScreen;
+	bool bPuzzleMapOpen = false;
+	/** The enchantment on show was opened from the map: closing it brings the map back as it was. */
+	bool bMapUnderEnchant = false;
+	bool bMapKeepView = false;
+	FVector MapCentre = FVector::ZeroVector;
+	/** Which screen is on show: 0 none, 1 new world, 2 grimoire, 3 enchantment, 4 word, 5 build menu, 6 puzzle map. */
 	int32 ShownScreen = 0;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Robe;
