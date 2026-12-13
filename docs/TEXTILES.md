@@ -19,8 +19,10 @@
 - The cloth is cut for the IDLE pose: the body (and the robe beneath) are posed with the arms hanging before anything is pushed off them. Pushed off the
   bind pose, where the arms stand out about 35 degrees, the cowl became a box down to the elbows. The over-gown fits the trunk only; the arms hang outside it, as on the sheet.
 - Below the knee and behind the legs the over-gown carries a share of each calf, so the trailing leg lifts it in the walk instead of passing through.
-- Test scene: `UnrealEditor <uproject> "/Engine/Maps/Entry?game=/Script/ArcaneRealms.WWLookdevGameMode" -game -windowed -ResX=1600 -ResY=900 -WWLookdev=<out dir> -WWLookdevSet=stills|motion|outdoor|face|all`
-  (studio stills, idle / walk clips, the gameplay camera outdoors; `Tools/Character/lookdev_crop.py` crops the stills and makes the clips).
+- Test scene: `UnrealEditor <uproject> "/Engine/Maps/Entry?game=/Script/ArcaneRealms.WWLookdevGameMode" -game -windowed -ResX=1600 -ResY=900 -WWLookdev=<out dir> -WWLookdevSet=stills|motion|outdoor|face|mouth|all`
+  (studio stills, idle / walk clips, the gameplay camera outdoors, nose-to-chin close-ups; `Tools/Character/lookdev_crop.py` crops the stills and makes the clips).
+  `-WWHideBeard` hides beard, moustache, brows and braid (to see lips and chin), `-WWHideHair` his head hair (the face's profile);
+  `-WWMoustacheTone=r,g,b[,rootdark]` tries another moustache colour.
 - **His outfit from the sheet** (second pass, replaces the game's patterns for him; `-WWOldOutfit` brings them back): Hunyuan3D-2mv made one
   outfit from the four panels of `ashroad_turnaround.png` (MACHINE-GENERATED, painted from the user's sheet; licence notes in `G:/GameDev/CLAUDE.md`),
   in `G:/GameDev/assets/generated/characters/ashroad_outfit_v01` with `albedo_from_reference.png` (the sheet's paint laid back onto it).
@@ -68,8 +70,21 @@
   `--corner-from 1.35,2.2` iris radii, see the fourth pass; 0.28 from 1.6,3.0 before): the eye's corners fall outside the picture's painted ball, on its flat fill, a grey wedge once the lower lashes were gone).
 - Eyebrows are strands in the beard's groom (`build_brows` in build_ashroad.py, `--brows` per side, `--brow-wiry`), rooted where the body's card brows lie,
   as two arches with a gap over the nose that end over the eyes' outer corners (`--brow-gap`, `--brow-span`, `--brow-arch`; `--old-brows`: one bar to the temples).
-  The moustache's mouth is found from the profile (the deepest notch between the lips; `--old-mouth` for the old third-of-the-way guess, 6 mm too low on his face);
-  its middle hairs hang straight down over the lip, the outer ones sweep to the corners (`--mous-corners`: all to the corners, which left a parting).
+  The moustache's mouth is found from the profile (the deepest notch between the lips; `--old-mouth` for the old third-of-the-way guess, 6 mm too low on his face).
+- The moustache (2026-12-13, at the user's word: "above his mouth ... thinner, look at the reference") is its own groom, `GR_Ashroad_Moustache`
+  (`build_moustache` in build_ashroad.py; `--old-moustache` for the old one, a curtain from his mouth to under his chin). It grows on the upper lip only:
+  from just under the nose in the middle and a little below the nostrils at the sides (`--mous-side-drop`, `--mous-side-ramp`: roots under the nostrils lay
+  in the nose's shadow as dark stubble) down to the lip's red edge, which stays bare. The middle hairs end unevenly on the mouth's line, the outer ones
+  sweep past the corners into the beard. 290 roots by area plus 70 along its top edge (`--mous-count`, `--mous-top-count`, `--moustache-seed`). Each card's
+  points are laid on the skin by rays from the front (bridging the mouth's notch), narrow at the root. In groom_export it has less frizz and few strays
+  (`--mous-frizz`, `--mous-stray`). Colour: the portrait's moustache is darker and warmer than the beard (sRGB 136 / 113 / 101 against 155 / 134 / 122),
+  so the lookdev gives it (0.27, 0.205, 0.175), root 0.85.
+- Beard roots inside his mouth: the skin's mouth is open a crack and its inside (lip lining, gums, the mouth's floor, 5 to 8 cm behind the lips) passed
+  the beard's region; strands rooted there grew up behind the lips and out over the lower lip, or beside the nose as upright tufts. Most of the
+  `--beard-chin` roots had landed there. Any root more than 2 mm behind the front skin (2 cm in the lowest centimetre, by the chin's underside) is now
+  moved onto the chin straight in front of it, spread over the 2.3 cm under the lower lip (513 of them; `--skip-mouth-roots` drops them instead, which
+  thinned the beard until the robe's collar showed through under his chin; `--keep-mouth-roots` for the old). Chin strands near the mouth may not rise
+  above the point before them.
 - Lookdev colours measured off the portrait: hair (0.175, 0.155, 0.138) dark at the root (`RootDark` 0.75) and lighter along its lengths (`TipLight` 1.1; 1.3 was cream from behind),
   so it is the portrait's brown-grey beside his face and the sheet's silver-grey behind; beard (0.42, 0.355, 0.325) linear (`-WWGroomOld` for the old silver),
   lashes light grey (0.62, 0.57, 0.52: darker, the lower ones were a row of black spikes in the brow's shade; the lower row is now left out of the body). `M_WW_HairStrands` varies each hair 0.84..1.18 (a wider spread read as salt-and-pepper frizz).

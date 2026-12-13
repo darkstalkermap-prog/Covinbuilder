@@ -296,11 +296,39 @@ void AWWLookdevFigure::DressAshroad()
 	UGroomComponent* HairStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Hair"), HairTone, TEXT("long wavy grey hair"),
 		bOldGroom ? 0.8f : 0.75f, bOldGroom ? 1.f : 1.1f) : nullptr;
 	UGroomComponent* BeardStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Beard"), BeardTone, TEXT("full grey beard")) : nullptr;
+	// His moustache, a groom of its own (Tools/Character/build_ashroad.py build_moustache): the portrait's is darker and warmer
+	// than the beard (sRGB 136 / 113 / 101 against 155 / 134 / 122 under the lip; in the beard's tone it rendered 171 / 155 / 146).
+	// -WWMoustacheTone=r,g,b,rootdark to try others.
+	FLinearColor MoustacheTone(0.27f, 0.205f, 0.175f);
+	float MoustacheRoot = 0.85f;      // (0.75: its roots under the nose read as a dark fringe on the skin)
+	FString MousText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("WWMoustacheTone="), MousText))
+	{
+		TArray<FString> V;
+		MousText.ParseIntoArray(V, TEXT(","));
+		if (V.Num() >= 3) { MoustacheTone = FLinearColor(FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2])); }
+		if (V.Num() >= 4) { MoustacheRoot = FCString::Atof(*V[3]); }
+	}
+	UGroomComponent* MoustacheStrands = BeardStrands ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Moustache"), MoustacheTone,
+		TEXT("grey moustache over the upper lip"), MoustacheRoot, 1.f) : nullptr;
 	USkeletalMeshComponent* OwnHair = HairStrands ? nullptr : WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Hair"), TEXT("long wavy grey hair"));
 	USkeletalMeshComponent* OwnBeard = BeardStrands ? WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Braid"), TEXT("one braid, a wooden bead and the loose ends"))
 		: WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Beard"), TEXT("silver beard with one braid and a wooden bead"));
 	if (OwnHair || HairStrands) { L.Hair = -1; }
 	if (OwnBeard || BeardStrands) { L.Beard = -1; }
+	// -WWHideBeard: beard, moustache and brows hidden (to see the lips and chin under them; the braid too)
+	if (FParse::Param(FCommandLine::Get(), TEXT("WWHideBeard")))
+	{
+		if (BeardStrands) { BeardStrands->SetVisibility(false); }
+		if (MoustacheStrands) { MoustacheStrands->SetVisibility(false); }
+		if (OwnBeard) { OwnBeard->SetVisibility(false); }
+	}
+	// -WWHideHair: his head hair hidden (to see the face's profile from the side)
+	if (FParse::Param(FCommandLine::Get(), TEXT("WWHideHair")))
+	{
+		if (HairStrands) { HairStrands->SetVisibility(false); }
+		if (OwnHair) { OwnHair->SetVisibility(false); }
+	}
 	// His own copy of the human body (Tools/Character/build_ashroad_body.py): the game body's morphs with the hands mended
 	// (its old-age morph tore the skin at the knuckles) and one more morph, AshroadFace, the portrait's face beyond the
 	// sliders; no card brows (his are strands in the beard groom). -WWGameBody: the game's body instead.
@@ -745,6 +773,14 @@ void AWWLookdevDirector::BuildShots()
 		// His hair from behind, close: hat brim to shoulder blades (from the full turn the hair is a few hundred pixels).
 		Still(TEXT("head_back"), 180.f, Eyes - 14.f, Eyes - 4.f, 14.f, 62.f, 1440, 1800);
 	}
+	// -WWLookdevSet=mouth (and in face / stills): nose to chin, close, for the moustache and lips (his mouth is 7 cm under his eyes)
+	if (bAll || Set == TEXT("stills") || Set == TEXT("face") || Set == TEXT("mouth"))
+	{
+		const float Mouth = T(TEXT("eyes"), 161.f) - 7.f;
+		Still(TEXT("mouth_front"), 0.f, Mouth, Mouth + 5.f, 14.f, 14.f, 1600, 1200)->Forward = 12.f;
+		Still(TEXT("mouth_34"), 32.f, Mouth, Mouth + 5.f, 14.f, 15.f, 1600, 1200)->Forward = 10.f;
+		Still(TEXT("mouth_side"), 90.f, Mouth, Mouth + 1.f, 14.f, 15.f, 1600, 1200)->Forward = 8.f;
+	}
 	// -WWLookdevSet=hair: his hair from behind only (two stills), for trying the groom
 	if (Set == TEXT("hair"))
 	{
@@ -785,8 +821,8 @@ void AWWLookdevDirector::PlaceCamera(const FShot& Shot)
 	const float A = FMath::DegreesToRadians(Shot.Yaw);
 	// The figure faces +X; his left is -Y.
 	const FVector Dir(FMath::Cos(A), -FMath::Sin(A), 0.f);
-	const FVector Target(0.f, 0.f, Shot.LookAt);
-	FVector Eye = Dir * Shot.Distance;
+	const FVector Target(Shot.Forward, 0.f, Shot.LookAt);
+	FVector Eye = Dir * Shot.Distance + FVector(Shot.Forward, 0.f, 0.f);
 	Eye.Z = Shot.CameraAt;
 	Camera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
 	Camera->GetCameraComponent()->SetFieldOfView(Shot.FOV);

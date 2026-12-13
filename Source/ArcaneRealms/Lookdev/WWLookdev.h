@@ -21,7 +21,7 @@ class UMaterialInterface;
  * the game's own world. Started with
  *
  *     UnrealEditor.exe ArcaneRealms.uproject /Engine/Maps/Entry?game=/Script/ArcaneRealms.WWLookdevGameMode -game
- *         -WWLookdev=<folder> [-WWLookdevFigure=Ashroad] [-WWLookdevSet=all|stills|motion|outdoor|face]
+ *         -WWLookdev=<folder> [-WWLookdevFigure=Ashroad] [-WWLookdevSet=all|stills|motion|outdoor|face|mouth] [-WWHideBeard] [-WWHideHair]
  *
  * (or the map /Game/ArcaneRealms/Tests/L_Lookdev, which sets this game mode). The director builds a grey photo studio
  * like the reference sheets, dresses the figure, photographs a fixed list of views (high-resolution stills, then frame
@@ -94,6 +94,8 @@ private:
 		/** Height (cm) of the point looked at, and of the camera. */
 		float LookAt = 120.f;
 		float CameraAt = 120.f;
+		/** The point looked at (and the camera with it) moved this far in front of him (cm): close views of the face. */
+		float Forward = 0.f;
 		/** Horizontal field of view, degrees, and the camera's distance (cm). */
 		float FOV = 20.f;
 		float Distance = 700.f;

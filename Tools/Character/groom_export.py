@@ -6,7 +6,8 @@ build_ashroad.py saves the line, sideways direction, width and kind of every car
 in his own body's space, metres, bind pose). Here each card becomes a lock of real strands: spread across the card's
 width and a little in depth, gathered towards the lock's middle at the tip (clumping), each with its own length, slight
 frizz and stray hairs. Written as Alembic curves in centimetres (GR_<Name>_Hair.abc, GR_<Name>_Beard.abc, without the
-braid, bead and tassel ends, which stay meshes), for Unreal's Alembic groom importer. The groom rides on the head bone
+braid, bead and tassel ends, which stay meshes; GR_<Name>_Moustache when the moustache's cards are named apart), for Unreal's
+Alembic groom importer. The groom rides on the head bone
 (the lookdev attaches it rigidly; positions are already where his head is in the bind pose).
 
 Kinds (as on the cards): 0 dense lock, 1 lock, 2 wisp, 3 stray.
@@ -76,6 +77,10 @@ HAIR_PT_MAX = int(arg("--hair-pt-max", "140"))
 def strands_of(part):
     out_pts, out_rad = [], []
     is_hair = part.endswith("_Hair")
+    # a moustache is combed and short: less frizz and few strays (strays stood up out of its top edge as fuzz)
+    is_mous = part.endswith("_Moustache")
+    mous_frizz = float(arg("--mous-frizz", "0.55")) if is_mous else 1.0
+    mous_stray = float(arg("--mous-stray", "0.008")) if is_mous else 0.035
     for ci in np.nonzero(names == part)[0]:
         a, n = starts[ci], lens[ci]
         pts, side, wid, kind = P[a:a + n], SD[a:a + n], WD[a:a + n], kinds[ci]
@@ -95,6 +100,8 @@ def strands_of(part):
                 continue
             count = max(2, int(round(count * HAIR_BACK_DENS)))
         m = max(6, min(HAIR_PT_MAX, int(length / HAIR_PT_STEP))) if crisp else max(6, min(40, int(length / 0.008)))
+        if not crisp and "--short-old" not in argv:
+            m = max(m, min(16, int(length / 0.0025)))     # short hairs (moustache, brows) a point every 2.5 mm: 6 points bent them in corners
         t = np.linspace(0, 1, n)
         clump = {0: 0.55, 1: 0.65, 2: 0.75, 3: 0.3}[int(kind)]
         for s_ in range(count):
@@ -120,8 +127,8 @@ def strands_of(part):
             fr = smooth_noise(n, max(3, int(length / 0.08)) if crisp else max(3, n // 6), 0.0012 + 0.0016 * (kind >= 2)) * (0.3 + t[:, None])
             if crisp:
                 fr = fr * ((HAIR_BACK_FRIZZ if backlock else HAIR_FRIZZ) if kind < 2 else 0.8)
-            q = q + fr
-            if rng.random() < (HAIR_BACK_STRAY if backlock else 0.035):     # a stray hair standing off the lock
+            q = q + fr * mous_frizz
+            if rng.random() < (HAIR_BACK_STRAY if backlock else mous_stray):     # a stray hair standing off the lock
                 q = q + nrm * (rng.uniform(0.002, 0.008) * t ** 1.5)[:, None]
             cut = max(3, int(round(n * keep)))
             q, L = resample(q[:cut], max(5, int(m * keep)))
@@ -160,3 +167,4 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.unit_settings.scale_length = 0.01
 write("SKM_%s_Hair" % NAME, "GR_%s_Hair" % NAME)
 write("SKM_%s_Beard" % NAME, "GR_%s_Beard" % NAME)
+write("SKM_%s_Moustache" % NAME, "GR_%s_Moustache" % NAME)     # Ashroad's moustache: its own groom, its own colour
