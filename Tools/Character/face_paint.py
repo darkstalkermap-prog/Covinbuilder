@@ -247,6 +247,150 @@ if _uh > 0:
     _fac = 1.0 - float(arg("--under-hat-dark", "0.9")) * gaussian_filter(_t, 2.0)
     OUTL = OUTL * _fac[..., None]
     print("PAINT under the hat: %d texels shaded" % int((_t > 0.05).sum()))
+# behind his ears the scalp and nape under the hair showed through the strands as peach spots from behind (the sheet
+# shows none): painted the hair's dark root colour from the hat down to the hairline, which runs from behind the ears'
+# tops down to the nape (--no-scalp-tint for none; --scalp-tint r,g,b linear)
+if "--no-scalp-tint" not in sys.argv:
+    _U2 = np.zeros((SIZE, SIZE, 3))
+    _H2 = np.zeros((SIZE, SIZE), bool)
+    _bk = np.all((pos[tri_v][:, :, 2] > cen3[1] - 0.16) & (pos[tri_v][:, :, 1] > cen3[0] * 0 - 0.08), axis=1)
+    for t in np.nonzero(_bk)[0]:
+        uv = tri_uv[t] * [SIZE, SIZE]
+        uv[:, 1] = SIZE - uv[:, 1]
+        x0, y0 = np.floor(uv.min(0)).astype(int)
+        x1, y1 = np.ceil(uv.max(0)).astype(int)
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, SIZE - 1), min(y1, SIZE - 1)
+        if x1 < x0 or y1 < y0:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        a, b, c = uv
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-12:
+            continue
+        l1 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / den
+        l2 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / den
+        l3 = 1 - l1 - l2
+        inside = (l1 >= -1e-3) & (l2 >= -1e-3) & (l3 >= -1e-3)
+        if not inside.any():
+            continue
+        iy, ix = np.nonzero(inside)
+        _U2[y0 + iy, x0 + ix] = np.stack([l1[inside], l2[inside], l3[inside]], 1) @ pos[tri_v[t]]
+        _H2[y0 + iy, x0 + ix] = True
+    _hp = pos[(pos[:, 2] > cen3[1] + 0.04) & (pos[:, 2] < cen3[1] + 0.15)]
+    _hp = _hp[np.abs(_hp[:, 0]) < 0.10]
+    _cy = 0.5 * (_hp[:, 1].min() + _hp[:, 1].max())
+    _q = _U2[_H2]
+    _az = np.degrees(np.abs(np.arctan2(_q[:, 0], -(_q[:, 1] - _cy))))
+    # the hairline: lower than a short-haired man's (the strands hang from the whole back of the head; between the
+    # brim and the collar the bare nape showed as peach spots beside the hair's V); --scalp-line a,b,c,d at 95/112/140/180
+    _sl = [float(x) for x in arg("--scalp-line", "0.05,-0.03,-0.10,-0.13").split(",")]
+    _line = cen3[1] + np.interp(_az, [95.0, 112.0, 140.0, 180.0], _sl)
+    _w = np.clip((_q[:, 2] - _line) / 0.012, 0, 1) * np.clip((_az - 95.0) / 15.0, 0, 1)
+    _ear = (np.abs(_q[:, 0]) > 0.072) & (_q[:, 2] < cen3[1] + 0.035) & (_q[:, 1] < _cy + 0.035)
+    _w[_ear] = 0.0
+    _wm = np.zeros((SIZE, SIZE))
+    _wm[_H2] = _w * _w * (3 - 2 * _w)
+    _wm = np.clip(gaussian_filter(_wm, 2.0), 0, 1)
+    _col = np.array([float(x) for x in arg("--scalp-tint", "0.075,0.062,0.052").split(",")])
+    _lu = OUTL @ lum3
+    _grain = np.clip(_lu / np.maximum(gaussian_filter(_lu, 6.0), 1e-4), 0.6, 1.4)     # the skin's stubble kept as grain
+    OUTL = OUTL * (1 - _wm[..., None]) + (_col[None, None] * _grain[..., None]) * _wm[..., None]
+    print("PAINT scalp behind the ears: %d texels hair-coloured (skull middle y %.3f)" % (int((_wm > 0.5).sum()), _cy))
+    # below the hairline, the back of the neck lies in the hair's shadow down to the collar (--nape-shadow 0 for none)
+    _ns = float(arg("--nape-shadow", "0.0"))
+    if _ns > 0:
+        _w2 = np.clip((_q[:, 2] - (cen3[1] - float(arg("--nape-to", "0.26")))) / 0.04, 0, 1) * np.clip((_az - 115.0) / 20.0, 0, 1)
+        _w2 = _w2 * (1 - np.clip((_q[:, 2] - _line) / 0.012, 0, 1))
+        _wn = np.zeros((SIZE, SIZE))
+        _wn[_H2] = _w2
+        _wn = np.clip(gaussian_filter(_wn, 3.0), 0, 1) * _ns
+        _lu2 = (OUTL @ lum3)[..., None]
+        _dk = _lu2 + 0.5 * (OUTL - _lu2)
+        OUTL = OUTL * (1 - _wn[..., None]) + _dk * (1 - 0.85) * _wn[..., None] + _col[None, None] * 0.6 * _wn[..., None] * 0.85
+        print("PAINT nape under the hair: %d texels shaded" % int((_wn > 0.3).sum()))
+# the skin the long hair lies over is in its shade (--hair-ao <ashroad_strands.npz>): behind the skull's middle, skin
+# within --hair-ao-r of a strand of the head hair is darkened by how close and how many strands pass (the shoulder
+# tops beside the hair's V showed as peach spots between hair and collar from behind)
+if arg("--hair-ao"):
+    from scipy.spatial import cKDTree
+    _Z = np.load(arg("--hair-ao"))
+    _st = np.concatenate([[0], np.cumsum(_Z["lens"])[:-1]])
+    _hp_ = np.concatenate([_Z["pts"][a:a + n] for a, n, nm in zip(_st, _Z["lens"], _Z["names"]) if str(nm).endswith("_Hair")])
+    _kd = cKDTree(_hp_)
+    _U3 = np.zeros((SIZE, SIZE, 3))
+    _H3 = np.zeros((SIZE, SIZE), bool)
+    _cyh = float(_cy) if "_cy" in dir() else -0.05
+    # (--neck-shadow: the sides and front of his neck below the jaw too, see below)
+    _nsd = float(arg("--neck-shadow", "0.95"))
+    _side3 = (pos[tri_v][:, :, 2] < cen3[1] - 0.10) & (np.abs(pos[tri_v][:, :, 0]) < 0.24) if _nsd > 0 else False
+    _bk3 = np.all((pos[tri_v][:, :, 2] > cen3[1] - float(arg("--hair-ao-down", "0.32"))) & ((pos[tri_v][:, :, 1] > _cyh - 0.04) | _side3)
+                  & (pos[tri_v][:, :, 2] < cen3[1] + 0.12), axis=1)
+    for t in np.nonzero(_bk3)[0]:
+        uv = tri_uv[t] * [SIZE, SIZE]
+        uv[:, 1] = SIZE - uv[:, 1]
+        x0, y0 = np.floor(uv.min(0)).astype(int)
+        x1, y1 = np.ceil(uv.max(0)).astype(int)
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, SIZE - 1), min(y1, SIZE - 1)
+        if x1 < x0 or y1 < y0:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        a, b, c = uv
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-12:
+            continue
+        l1 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / den
+        l2 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / den
+        l3 = 1 - l1 - l2
+        inside = (l1 >= -1e-3) & (l2 >= -1e-3) & (l3 >= -1e-3)
+        if not inside.any():
+            continue
+        iy, ix = np.nonzero(inside)
+        _U3[y0 + iy, x0 + ix] = np.stack([l1[inside], l2[inside], l3[inside]], 1) @ pos[tri_v[t]]
+        _H3[y0 + iy, x0 + ix] = True
+    _q3 = _U3[_H3]
+    _r = float(arg("--hair-ao-r", "0.035"))
+    _cnt = np.array([len(x) for x in _kd.query_ball_point(_q3, _r)])
+    _d, _ = _kd.query(_q3)
+    _ao = np.clip(1 - _d / _r, 0, 1) ** 0.7 * np.clip(_cnt / 25.0, 0, 1) ** 0.5
+    _ao *= np.clip((_q3[:, 1] - (_cyh - 0.04)) / 0.05, 0, 1)
+    # and the back of the neck and shoulder tops between hair and collar, which no strand quite reaches (--hair-ao-back):
+    # under the hair and the hood they are in shade, and from behind they showed as two peach spots by the collar
+    _abk = float(arg("--hair-ao-back", "0.75"))
+    if _abk > 0:
+        _bz = np.clip((_q3[:, 2] - (cen3[1] - 0.32)) / 0.03, 0, 1) * (1 - np.clip((_q3[:, 2] - (cen3[1] - 0.10)) / 0.05, 0, 1))
+        _by = np.clip((_q3[:, 1] - (_cyh + 0.00)) / 0.04, 0, 1)
+        _ao = np.maximum(_ao, _abk * _bz * _by)
+    # and the sides and front of his neck between the jaw and the collar (--neck-shadow, 0 for none): under the beard, the
+    # brim and the mantle's high collar they are in deep shade in the portrait; in Unreal a patch of pink neck showed
+    # between beard and collar from three-quarter and from the side
+    if _nsd > 0:
+        _nz = np.clip((_q3[:, 2] - (cen3[1] - 0.32)) / 0.03, 0, 1) * (1 - np.clip((_q3[:, 2] - (cen3[1] - 0.13)) / 0.025, 0, 1))
+        _nx = 1 - np.clip((np.abs(_q3[:, 0]) - 0.20) / 0.04, 0, 1)
+        _ao = np.maximum(_ao, _nsd * _nz * _nx)
+    _ear3 = (np.abs(_q3[:, 0]) > 0.072) & (_q3[:, 2] < cen3[1] + 0.035) & (_q3[:, 2] > cen3[1] - 0.06) & (_q3[:, 1] < _cyh + 0.035)
+    _ao[_ear3] *= 0.3
+    _am = np.zeros((SIZE, SIZE))
+    _am[_H3] = _ao
+    _am = np.clip(gaussian_filter(_am, 3.0), 0, 1) * float(arg("--hair-ao-dark", "0.8"))
+    OUTL = OUTL * (1 - _am[..., None])
+    print("PAINT skin in the hair's shade: %d texels darkened (%d strand points)" % (int((_am > 0.2).sum()), len(_hp_)))
+# the portrait's weathering, enlarged about three times onto his head, is a net of pale and dark blotches on the cheeks
+# that read as cracked clay under Unreal's light (in the paint, not only the relief): where the painted face's middle
+# detail runs no one way (the structure tensor's coherence) its contrast is cut by --albedo-net; wrinkle lines, crow's
+# feet and folds keep theirs (--albedo-net 0 for the old)
+_an = float(arg("--albedo-net", "0.5"))
+if _an > 0:
+    _used = blend > 0.3
+    _lg = np.log(np.maximum(OUTL @ lum3, 1e-4))
+    _lo = gaussian_filter(_lg, 6.0)
+    _hp = _lg - _lo
+    gy0, gx0 = np.gradient(gaussian_filter(_hp, 1.0))
+    jxx, jxy, jyy = (gaussian_filter(gx0 * gx0, 4.0), gaussian_filter(gx0 * gy0, 4.0), gaussian_filter(gy0 * gy0, 4.0))
+    _tr = jxx + jyy
+    _coh = np.where(_tr > 1e-12, np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2) / np.maximum(_tr, 1e-12), 0.0) ** 2
+    _k = 1.0 - _an * (1.0 - gaussian_filter(_coh, 2.0)) * gaussian_filter(_used.astype(float) * np.clip(blend, 0, 1), 2.0)
+    OUTL = OUTL * np.exp(_hp * (_k - 1.0))[..., None]
+    print("PAINT face detail: net cut by up to %.2f (coherence median %.2f)" % (_an, float(np.median(_coh[_used]))))
 # less saturated all over (--sat): through the skin's subsurface the portrait's tone read orange in Unreal
 _sat = float(arg("--sat", "0.78"))
 _L = (OUTL @ lum3)[..., None]
@@ -268,8 +412,21 @@ if arg("--normal-out"):
     lg = np.log(np.maximum(lumf, 1e-4))
     # mostly the middle band (furrows, crow's feet, folds): the fine band of a portrait smeared onto a head reads as
     # cracked clay in relief
-    hgt = (mblur(lg, 0.6) - mblur(lg, 2.5)) * float(arg("--relief-fine", "0.35")) + (mblur(lg, 1.8) - mblur(lg, 7.0)) * 0.8
+    hgt = (mblur(lg, 0.6) - mblur(lg, 2.5)) * float(arg("--relief-fine", "0.25")) + (mblur(lg, 1.8) - mblur(lg, 7.0)) * 0.8
     hgt = np.where(used, hgt, 0.0) * gaussian_filter(blend, 1.0)
+    # wrinkles are lines, the cheeks' cracked-clay look a net of blotches: the relief is kept where the detail runs one
+    # way (the structure tensor's coherence) and only dark furrows sink fully, light ones rising by --relief-rise
+    # (--relief-coherence 0 for the old)
+    _rc = float(arg("--relief-coherence", "0.85"))
+    if _rc > 0:
+        gy0, gx0 = np.gradient(hgt)
+        jxx, jxy, jyy = (gaussian_filter(gx0 * gx0, 3.0), gaussian_filter(gx0 * gy0, 3.0), gaussian_filter(gy0 * gy0, 3.0))
+        tr = jxx + jyy
+        df = np.sqrt((jxx - jyy) ** 2 + 4 * jxy ** 2)
+        coh = np.where(tr > 1e-12, df / np.maximum(tr, 1e-12), 0.0) ** 2
+        hgt = hgt * ((1.0 - _rc) + _rc * gaussian_filter(coh, 1.5))
+        hgt = np.where(hgt < 0, hgt, hgt * float(arg("--relief-rise", "0.5")))
+        print("PAINT relief kept along lines: coherence median %.2f where painted" % float(np.median(coh[used])))
     gy_, gx_ = np.gradient(hgt)
     g_ = np.sqrt(gx_ ** 2 + gy_ ** 2)[used]
     k_ = float(arg("--tilt", "0.14")) / max(float(np.percentile(g_, 90)), 1e-6)

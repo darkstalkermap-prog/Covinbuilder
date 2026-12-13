@@ -316,7 +316,7 @@ def import_body(wizard, replace=False):
 
 def build_hair_strands_material(replace=False):
     """M_WW_HairStrands: strand hair (grooms). HairColor, lighter and greyer at random per strand (the groom's seed),
-    a little darker at the root."""
+    from RootDark at the root to TipLight at the tip."""
     mat = wc._new_material("M_WW_HairStrands", replace)
     if mat is None:
         return _eal.load_asset(wc.MATS + "/M_WW_HairStrands")
@@ -332,8 +332,9 @@ def build_hair_strands_material(replace=False):
         ha = g.node(attr_cls)
         # per-strand seed: some strands lighter (silver), some darker; the root a touch darker
         try:
-            vary = g.lerp(S("Darker", 0.72), S("Lighter", 1.35), ha, "", "", "Seed")
-            root = g.lerp(S("RootDark", 0.8), 1.0, ha, "", "", "U")
+            # (a narrower spread than 0.72..1.35: hair by hair it read as salt-and-pepper frizz, not locks)
+            vary = g.lerp(S("Darker", 0.84), S("Lighter", 1.18), ha, "", "", "Seed")
+            root = g.lerp(S("RootDark", 0.8), S("TipLight", 1.0), ha, "", "", "U")
             col = g.mul(g.mul(col, vary), root)
         except Exception as e:
             _note("hair attributes not linked: " + str(e))
@@ -434,6 +435,46 @@ def import_grooms(wizard, replace=True):
             import_groom(os.path.join(folder, f), dest, replace)
 
 
+def bind_groom(wizard, groom_name, points=600):
+    """The long hair bound to the wizard's own body (GB_<W>_<part>), RBF-interpolated: on the head bone alone his lengths
+    swung out behind the hood whenever the head turned against his shoulders (a level bar of hair behind his neck in the
+    walk); bound, each point follows the skin near it, the roots the scalp and the lengths his back. UE samples only the
+    scalp unless the binding transfers from another mesh, so a copy of the body (SKM_<W>_BodyBind, the same vertices) is
+    the source: its samples then spread over the whole skin (farthest points, `points` of them). WW_GROOM_BIND=0 skips."""
+    if os.environ.get("WW_GROOM_BIND", "1") == "0":
+        return None
+    dest = "{}/{}".format(ROOT, wizard)
+    groom = _eal.load_asset("{}/{}".format(dest, groom_name))
+    body = _eal.load_asset("{}/SKM_{}_Body".format(dest, wizard))
+    if not groom or not body:
+        _note("no binding for {}: groom or body missing".format(groom_name))
+        return None
+    src_path = "{}/SKM_{}_BodyBind".format(dest, wizard)
+    if _eal.does_asset_exist(src_path):
+        _eal.delete_asset(src_path)
+    src = _eal.duplicate_asset("{}/SKM_{}_Body".format(dest, wizard), src_path)
+    if src:
+        _eal.save_loaded_asset(src)
+    groom.set_editor_property("enable_global_interpolation", True)
+    _eal.save_loaded_asset(groom)
+    # samples on the skin only (not eyes, lashes): the skin's material slot
+    skin = 0
+    for i, m in enumerate(body.get_editor_property("materials")):
+        if "skin" in str(m.get_editor_property("material_slot_name")).lower():
+            skin = i
+            break
+    path = "{}/GB_{}".format(dest, groom_name[3:] if groom_name.startswith("GR_") else groom_name)
+    if _eal.does_asset_exist(path):
+        _eal.delete_asset(path)
+    lib = unreal.GroomLibrary
+    b = lib.create_new_groom_binding_asset_with_path(path, groom, body, int(os.environ.get("WW_GROOM_BIND_POINTS", points)), src, skin)
+    if b:
+        _eal.save_loaded_asset(b)
+    _note(("bound {} to {} ({} RBF points, skin slot {})".format(groom_name, body.get_name(), points, skin)) if b
+          else ("FAILED to bind " + groom_name))
+    return b
+
+
 POSES = ROOT + "/Poses"
 
 
@@ -494,6 +535,7 @@ def run(replace=False):
     import_body("Ashroad", replace)
     build_hair_strands_material(replace)
     import_grooms("Ashroad", replace)
+    bind_groom("Ashroad", "GR_Ashroad_Hair")
     # the picture is the sheet's paint with its shading in it: lifted and cooled to the sheet's charcoal and light grey
     # under the lookdev light (its key turning with the camera, as the sheet's panels were lit); measured against the
     # backdrop, the sheet's hat is 0.78 of it and its cloak 0.27

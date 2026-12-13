@@ -261,6 +261,26 @@ def band_at(q):
     return float(FOOT[int((a + math.pi) / (2 * math.pi) * 36) % 36])
 
 
+def brim_hold(q, r0, hold):
+    """Beside his face and ears a lock hangs from the crown's foot: no further from his head's axis than its root plus
+    hold[1] at the foot, the limit loosening by hold[2] per metre it falls below hold[0] under the foot (pressed between
+    the top of his ear and the sheet hat's low, sloping brim, 60 locks ran out along the brim's underside to its edge,
+    20-28 cm from his head: level strands beside his face from three-quarter and a tail behind the brim from the side)."""
+    if FOOT is None or hold[1] <= 0 or q[1] > HEAD_C[1] + 0.04 or q[2] < CHIN_Z - 0.05:
+        return q
+    lim = r0 + hold[1] + hold[2] * max(0.0, band_at(q) - hold[0] - q[2])
+    r = math.hypot(q[0] - HEAD_C[0], q[1] - HEAD_C[1])
+    if r <= lim:
+        return q
+    q = q.copy()
+    q[0] = HEAD_C[0] + (q[0] - HEAD_C[0]) * lim / r
+    q[1] = HEAD_C[1] + (q[1] - HEAD_C[1]) * lim / r
+    q = SKIN_S.push(q, 0.004)
+    if COWL_S is not None:
+        q = COWL_S.push(q, 0.006)
+    return q
+
+
 def collide(p, clr_skin, clr_cowl):
     p = SKIN_S.push(p, clr_skin)
     p = ROBE_S.push(p, clr_cowl * 0.8)
@@ -368,6 +388,9 @@ CARD_COLS = 4
 STRANDS = []          # every card's line, for strand hair (Tools/Character/groom_export.py)
 
 
+LOCKS_DEBUG = []
+
+
 def card(part, mat, pts, out, widths, kind, wts, dels, twist=0.0):
     """One card along a strand: pts (n,3), out (n,3) the way the card faces, widths (n,), weights (n,NB), deltas."""
     n = len(pts)
@@ -403,6 +426,165 @@ def resample(pts, step):
     m = max(3, int(round(s[-1] / step)) + 1)
     ss = np.linspace(0, s[-1], m)
     return np.stack([np.interp(ss, s, pts[:, k]) for k in range(3)], 1), s[-1]
+
+
+def median_run(a, w):
+    """Running median of the rows of a (n x 3) over a window of w, the first two rows kept."""
+    h = w // 2
+    out = a.copy()
+    for k in range(2, len(a)):
+        out[k] = np.median(a[max(2, k - h):k + h + 1], axis=0)
+    return out
+
+
+def drape_dir(pts):
+    """Level directions out from the head's axis to push hair along: behind his neck mostly backwards (straight out
+    from the axis, the locks beside his neck went out sideways over the collar and the mass spread to his shoulders;
+    --hair-drape-side is the share of the sideways part kept there), beside it straight out (squeezed to backwards
+    there, points beside his ears were pushed forwards and the locks fell over his shoulders)."""
+    ax = np.array([HEAD_C[0], HEAD_C[1] + 0.02])
+    d2 = pts[:, :2] - ax
+    wb = np.clip(d2[:, 1] / 0.06, 0.0, 1.0)
+    d2[:, 0] *= 1.0 - (1.0 - float(arg("--hair-drape-side", "0.3"))) * wb
+    d2 = d2 / np.maximum(np.linalg.norm(d2, axis=1, keepdims=True), 1e-9)
+    return np.concatenate([d2, np.zeros((len(pts), 1))], 1)
+
+
+def push_out_point(q, clear):
+    """One point moved straight out from the head's axis (mostly backwards, as drape_out) until clear(q) leaves it be:
+    laid onto the nearest point of skin or cloth instead, points slid along the mantle collar's edge and gathered at
+    its corners, and the locks ran level along the collar into one knot."""
+    d = drape_dir(q[None, :])[0]
+    t = 0.0
+    for _ in range(4):
+        q0 = q + d * t
+        mv = clear(q0) - q0
+        m = float(np.linalg.norm(mv))
+        if m < 0.0005:
+            break
+        t += max(m, float(np.dot(mv, d)))
+    return q + d * t
+
+
+def drape_out(pts, wr, clear, sig):
+    """Points moved straight out from the head's axis (level, away from it) by a smooth amount that clears skin and
+    cloth: how far each point must go out is found point by point (clear(k, q) -> q laid off skin and cloth), then
+    spread by a running maximum and evened with a Gaussian of sig points, so a lock passes over the mantle's collar
+    in one curve. wr (0..1 per point) is how much of it to apply; the rest of the point is left where it was."""
+    n_ = len(pts)
+    dirs = drape_dir(pts)
+    t = np.zeros(n_)
+    for k in range(n_):
+        if wr[k] <= 0:
+            continue
+        for _ in range(3):
+            q0 = pts[k] + dirs[k] * t[k]
+            mv = clear(k, q0) - q0
+            m = float(np.linalg.norm(mv))
+            if m < 0.0005:
+                break
+            t[k] += max(m, float(np.dot(mv, dirs[k])))
+    if not t.any():
+        return pts
+    w = int(math.ceil(3 * sig))
+    tm = np.array([t[max(0, k - w):k + w + 1].max() for k in range(n_)])
+    g = np.exp(-0.5 * (np.arange(-w, w + 1) / sig) ** 2)
+    g /= g.sum()
+    ts = np.convolve(np.pad(tm, (w, w), mode="edge"), g, "valid")
+    return pts + dirs * (ts * wr)[:, None]
+
+
+def settle_in(pts, wr, clear, reach, sig):
+    """The other way: points moved IN towards the head's axis as far as skin and cloth let them (up to reach), the
+    lock's weight laying it on the mantle below the collar (falling straight from the collar's rim, the locks hung in
+    the air a hand's breadth behind his back and read from the side as a fan). How far each point may go is found
+    point by point, then a running minimum and a Gaussian of sig points keep the lock from dipping into the cloth."""
+    n_ = len(pts)
+    dirs = -drape_dir(pts)
+    s_ = np.zeros(n_)
+
+    def free(k, q):
+        return float(np.linalg.norm(clear(k, q) - q)) < 0.001
+
+    for k in range(n_):
+        if wr[k] <= 0:
+            continue
+        if free(k, pts[k] + dirs[k] * reach):
+            s_[k] = reach
+            continue
+        lo, hi = 0.0, reach
+        for _ in range(6):
+            mid = 0.5 * (lo + hi)
+            if free(k, pts[k] + dirs[k] * mid):
+                lo = mid
+            else:
+                hi = mid
+        s_[k] = lo
+    if not s_.any():
+        return pts
+    w = int(math.ceil(3 * sig))
+    sm = np.array([s_[max(0, k - w):k + w + 1].min() for k in range(n_)])
+    g = np.exp(-0.5 * (np.arange(-w, w + 1) / sig) ** 2)
+    g /= g.sum()
+    ss = np.minimum(np.convolve(np.pad(sm, (w, w), mode="edge"), g, "valid"), s_)
+    return pts + dirs * (ss * wr)[:, None]
+
+
+BACK_RIM_Z = None
+RIM_X = RIM_Y = None
+FRONT_DROPPED = [0]                    # locks left out: they ran out in front of his face
+EMERGE_DROPPED = [0]                   # locks left out: they came out from under the hat far from his head
+LAY_STATS = [0, 0]                     # back-lock points laid on the mantle, of them behind the cloth's nearest face
+
+
+def cap_behind_rim(pts, wr, target, sig):
+    """Between the hat's brim and the collar's rim no back lock stands further back than the rim's outer edge (at its
+    x) plus target: drawn out by the drape over the rim, the outer locks stood 6-8 cm past it, beyond the brim's edge
+    too, and read from the side as a ponytail; the sheet's hang under the brim. Pulled straight forward, the pull
+    evened along the lock (a Gaussian of sig points)."""
+    n_ = len(pts)
+    d = np.zeros(n_)
+    lim = np.interp(pts[:, 0], RIM_X, RIM_Y) + target
+    ex = np.maximum(pts[:, 1] - lim, 0.0) * wr
+    if not ex.any():
+        return pts
+    w = int(math.ceil(3 * sig))
+    em = np.array([ex[max(0, k - w):k + w + 1].max() for k in range(n_)])
+    g = np.exp(-0.5 * (np.arange(-w, w + 1) / sig) ** 2)
+    g /= g.sum()
+    es = np.maximum(np.convolve(np.pad(em, (w, w), mode="edge"), g, "valid"), ex)
+    out = pts.copy()
+    out[:, 1] -= es
+    return out
+
+
+def lay_on_mantle(pts, wr, target, sig, level_above=None):
+    """Back locks laid ON the mantle below the collar's rim: each point's height off the cloth (along the cloth's
+    normal) is cut to target by moving it level, in towards the head's axis (the lock stays in its own upright
+    plane: moved along the cloth's normals the locks slid sideways into the mantle's centre-back groove and knotted
+    at the V's point), the move evened along the lock (a Gaussian of sig points: the waves keep their shape).
+    Laid off it by drape_out alone, the outer layers hung 6-7 cm behind his back and read from the side as a
+    ponytail standing out behind his neck."""
+    n_ = len(pts)
+    dirs = drape_dir(pts)
+    m = np.zeros(n_)
+    for k in range(n_):
+        if wr[k] <= 0:
+            continue
+        loc, nrm, fi, dist = COWL_S.bvh.find_nearest(Vector(pts[k]), 0.25)
+        if loc is None:
+            continue
+        loc, nrm = np.array(loc), np.array(nrm)
+        side = float(np.dot(pts[k] - loc, nrm))
+        if side > target:
+            m[k] = min((side - target) / max(float(np.dot(dirs[k], nrm)), 0.35), 0.08) * wr[k]
+    if not m.any():
+        return pts
+    w = int(math.ceil(3 * sig))
+    g = np.exp(-0.5 * (np.arange(-w, w + 1) / sig) ** 2)
+    g /= g.sum()
+    ms = np.convolve(np.pad(m, (w, w), mode="edge"), g, "valid")
+    return pts - dirs * ms[:, None]
 
 
 def relax(pts, it=2, k=0.35):
@@ -736,6 +918,13 @@ def build_hair():
 
     N = int(arg("--hair", "860"))
     roots, normals, vids = sample_skin(region, N)
+    # the sheet's hair behind: from under the back brim a mass about a head and a half wide, narrowing to a point of
+    # ringlets between the shoulder blades (from 0.55 m strands combed straight down it hung to mid-back as a curtain
+    # wider than his shoulders' tops). Back strands stop on a V (lowest in the middle) and gather in as they fall
+    # (--hair-old-back for the old)
+    VBACK = "--hair-old-back" not in sys.argv
+    V_LOW = EYE_Z - float(arg("--hair-v-low", "0.29"))          # the point's tip, below the eyes
+    V_RISE = float(arg("--hair-v-rise", "0.09"))                # how much higher the mass ends 12 cm to each side
     step = 0.013
     made = 0
     for i in range(N):
@@ -744,11 +933,22 @@ def build_hair():
         az = math.degrees(math.atan2(d[0], -d[1]))
         side_sign = 1.0 if p0[0] >= 0 else -1.0
         front_group = abs(az) < 72 and rng.random() < 0.35      # some front locks fall onto the chest
+        if VBACK and not front_group:
+            # and most of those rooted behind the ears, inside the mantle's collar (down his back they rode out over the
+            # collar's rim and hung over his shoulders, or ran level across his back to the middle; in the sheet the
+            # hair beside his neck falls in front of his shoulders): --hair-side-front <up to degrees>,<share>
+            _sf = [float(x) for x in arg("--hair-side-front", "125,0.7").split(",")]
+            if 72 <= abs(az) < _sf[0] and (i * 0.7548776662) % 1.0 < _sf[1]:
+                front_group = True
         layer = rng.random() ** 0.75
         L = (np.interp(abs(az), [0, 60, 100, 180], [0.40, 0.44, 0.50, 0.55]) + rng.normal(0, 0.035)) * (0.92 + 0.12 * layer)
         r = rng.random()
         dense = 0.85 - 0.55 * layer                    # the outer layer is wisps and strays
         kind = (1 if r < dense * 0.6 else 0) if r < dense else (2 if r < dense + (1 - dense) * 0.75 else 3)
+        if VBACK and kind == 3 and rng.random() < 0.6:
+            kind = 2                                   # fewer strays: from behind they stood off the mass as flyaways
+        _zn = rng.normal(0, 0.015)
+        z_stop = V_LOW + V_RISE * (abs(p0[0]) / 0.12) ** 1.6 + _zn
         width = {0: rng.uniform(0.028, 0.042), 1: rng.uniform(0.028, 0.044), 2: rng.uniform(0.016, 0.026), 3: rng.uniform(0.012, 0.018)}[kind]
         crown = np.array([0.0, HEAD_C[1] + 0.02, TOP_Z + 0.01])
         away = p0 - crown
@@ -762,6 +962,8 @@ def build_hair():
         dirn = unit(n0 * 0.25 + unit(comb))
         pts = [p0 + n0 * 0.002]
         trav = 0.0
+        _r0 = math.hypot(p0[0] - HEAD_C[0], p0[1] - HEAD_C[1])
+        _bh = [float(x) for x in arg("--hair-brim-hold", "0.03,0.04,1.0").split(",")]       # see brim_hold
         while trav < L:
             q0 = pts[-1]
             g_ = (0.3 + 0.7 * smooth(0.0, 0.10, trav)) if "--hair-two-locks" in sys.argv else (0.55 + 0.45 * smooth(0.0, 0.08, trav))
@@ -769,9 +971,14 @@ def build_hair():
             if q0[2] < EYE_Z - 0.01:
                 # drawn in from just below the brim (from 10 cm below the eyes the side locks had already slid out
                 # over the hood fold: wings over his shoulders; the sheet's hang inside the hood)
-                hug = smooth(EYE_Z - float(arg("--hair-hug-from", "0.03")), EYE_Z - float(arg("--hair-hug-to", "0.18")), q0[2])
+                hug = smooth(EYE_Z - float(arg("--hair-hug-from", "0.02" if VBACK else "0.03")), EYE_Z - float(arg("--hair-hug-to", "0.12" if VBACK else "0.18")), q0[2])
                 if front_group:
-                    steer = np.array([side_sign * (0.25 - 0.45 * hug), -0.45, 0.0])
+                    # forward and out only once below the brim (--hair-front-steer a,b: none above a below the eyes, full
+                    # from b; steered from just under the eyes, the locks ran out along the underside of the sheet hat's
+                    # sloping brim to its edge and stood out level beside his face, 20 cm out at cheek height)
+                    _fsa, _fsb = [float(x) for x in arg("--hair-front-steer", "0.01,0.011").split(",")]
+                    _fs = smooth(EYE_Z - _fsa, EYE_Z - _fsb, q0[2])
+                    steer = np.array([side_sign * (0.25 * _fs - 0.45 * hug), -0.45 * _fs, 0.0])
                 else:
                     # down his back in one mass, not fanned over the shoulders
                     if "--hair-two-locks" in sys.argv:
@@ -781,30 +988,138 @@ def build_hair():
                         # mass parted into two locks and his neck showed between them; the sheet's is one mass)
                         # (0.75 of the root's x fanned it across both shoulders; the sheet's mass is about a head wide)
                         tx = float(arg("--hair-gather", "0.5")) * p0[0] + side_sign * (0.01 + 0.04 * layer) * abs(math.sin(math.radians(az)))
-                    steer = np.array([0.05 * side_sign * (1 - hug) + (tx - q0[0]) * 6.0 * hug, 0.60, 0.0])
+                        if VBACK:      # narrowing as it falls, to the V's point
+                            # (drawn in to 0.35 of the root's x at the point, the locks crossed each other to make the V, a tangle from
+                            # behind; the sheet's hang nearly straight and the V comes from their lengths)
+                            _vn = [float(x) for x in arg("--hair-v-narrow", "0.7,0.9").split(",")]
+                            tx *= float(np.interp(q0[2], [V_LOW - 0.02, EYE_Z - 0.15, EYE_Z - 0.03], [_vn[0], _vn[1], 1.0]))
+                    steer = np.array([0.05 * side_sign * (1 - hug) + (tx - q0[0]) * (10.0 if VBACK else 6.0) * hug, 0.60, 0.0])
+                    if VBACK and "--hair-steer-free" not in sys.argv:
+                        # never more than about 30 degrees off the fall (pulled in at full strength once below the hug's
+                        # end, the locks rooted behind the ears ran level across his back at the collar's height, a band
+                        # of hair crossing the mass; the sheet's fall nearly straight)
+                        _cap = float(arg("--hair-steer-cap", "1.2"))
+                        steer[0] = max(-_cap, min(_cap, steer[0]))
             dirn = unit(dirn * 0.72 + np.array([0, 0, -1.0]) * g_ * 0.45 + steer * 0.22)
             q = q0 + dirn * step
             hz = band_at(q)
             under_hat = smooth(hz - 0.035, hz + 0.005, q[2])
             off = (0.003 + 0.012 * layer) * under_hat + (0.006 + 0.034 * layer * smooth(hz, hz - 0.12, q[2])) * (1 - under_hat)
-            q = collide(face_clear(q, side_sign), off, 0.008 + 0.022 * layer)
+            if VBACK and not front_group and q[2] < EYE_Z - 0.04 and "--hair-back-snap" not in sys.argv:
+                q = push_out_point(q, lambda qq, off=off, layer=layer, side_sign=side_sign:
+                                   collide(face_clear(qq, side_sign), off, 0.008 + 0.022 * layer))
+            else:
+                q = collide(face_clear(q, side_sign), off, 0.008 + 0.022 * layer)
+            q = brim_hold(q, _r0, _bh)
             dirn = unit(q - q0) if np.linalg.norm(q - q0) > 1e-6 else dirn
             pts.append(q)
             trav += step
+            if VBACK and not front_group and q[1] > HEAD_C[1] + 0.04 and q[2] < z_stop and trav > 0.12:
+                break                                  # down his back: ends on the V
+            if VBACK and not front_group and "--hair-v-by-root" not in sys.argv and trav > 0.12 and abs(q[0]) > abs(p0[0]) and \
+                    q[2] < V_LOW + V_RISE * (abs(q[0]) / 0.12) ** 1.6 + _zn:
+                # the V by where the lock IS, not only where it grew: locks from the temples swept back round the head and
+                # pushed out over the collar's rim hung down outside it, over his shoulders (the sheet's side views show
+                # hair only under the brim and inside the cowl)
+                break
         pts = np.array(pts)
+        if VBACK and not front_group:
+            # gathered in to the V behind his neck: as they fall over the mantle's collar the strands were pushed out
+            # sideways (at 15 cm below the brim the mass was 36 cm wide; the sheet's about 22, narrowing to its point)
+            # (--hair-squeeze: the factor at 18 / 11 / 3 cm below the eyes and at the point; with 0.55 / 0.72 / 1.0 the mass
+            # hugged the skull, 16 cm wide under the brim where the sheet's is about 27: --hair-puff stands the upper
+            # back hair off the skull sideways, full from 6 to 10 cm below the eyes, gone by 20)
+            _sq = [float(x) for x in arg("--hair-squeeze", "0.68,0.86,1.0,0.7").split(",")]
+            _puff = float(arg("--hair-puff", "0.035"))
+            for k in range(1, len(pts)):
+                q = pts[k]
+                f_ = float(np.interp(q[2], [V_LOW, EYE_Z - 0.18, EYE_Z - 0.11, EYE_Z - 0.03], [_sq[3], _sq[0], _sq[1], _sq[2]]))
+                wy = smooth(HEAD_C[1] - 0.01, HEAD_C[1] + 0.06, q[1])
+                pf = _puff * smooth(EYE_Z - 0.01, EYE_Z - 0.06, q[2]) * (1.0 - smooth(EYE_Z - 0.10, EYE_Z - 0.20, q[2])) * \
+                    min(abs(q[0] - HEAD_C[0]) / 0.07, 1.0) * wy
+                if wy <= 0 or (f_ >= 1.0 and pf <= 0):
+                    continue
+                q = q.copy()
+                q[0] = HEAD_C[0] + (q[0] - HEAD_C[0]) * (1.0 - (1.0 - f_) * wy) + math.copysign(pf, q[0] - HEAD_C[0])
+                hz = band_at(q)
+                under_hat = smooth(hz - 0.035, hz + 0.005, q[2])
+                off = (0.003 + 0.012 * layer) * under_hat + (0.006 + 0.034 * layer * smooth(hz, hz - 0.12, q[2])) * (1 - under_hat)
+                pts[k] = collide(face_clear(q, side_sign), off, 0.008 + 0.022 * layer)
         pts = relax(pts, 3)
+        if VBACK and not front_group and "--hair-back-crumple" not in sys.argv:
+            # below the brim the lock's path is evened out (grown step by step and pushed off the mantle's collar at
+            # every step, the locks down his back crumpled into a tangle at the collar and read as fleece; the sheet's
+            # hang as clean ropes), then laid off the skin and cloth again
+            _sm = relax(pts, int(arg("--hair-back-relax", "40")))
+            _wr = smooth(EYE_Z - 0.06, EYE_Z - 0.16, pts[:, 2])
+            pts = pts + (_sm - pts) * _wr[:, None]
+            def _clear1(k, q, layer=layer, side_sign=side_sign):
+                hz = band_at(q)
+                under_hat = smooth(hz - 0.035, hz + 0.005, q[2])
+                off = (0.003 + 0.012 * layer) * under_hat + (0.006 + 0.034 * layer * smooth(hz, hz - 0.12, q[2])) * (1 - under_hat)
+                return collide(face_clear(q, side_sign), off, 0.008 + 0.022 * layer)
+            if "--hair-back-snap" in sys.argv:
+                # (the old way: each point laid off the collar on its own, its push the median of its neighbours'; points
+                # snapped to the collar's edge one by one bunched there, and with the waves on top 328 of 440 back locks
+                # tied a small loop at the collar's height, 1.46-1.50 m: a tangled band across his back)
+                _pre2 = pts.copy()
+                for k in range(1, len(pts)):
+                    if _wr[k] <= 0:
+                        continue
+                    pts[k] = _clear1(k, pts[k])
+                if "--hair-back-jumps" not in sys.argv:
+                    pts = _pre2 + median_run(pts - _pre2, int(arg("--hair-push-run", "9")))
+            else:
+                pts = drape_out(pts, _wr, _clear1, float(arg("--hair-drape-sig", "0.025")) / step)
+                if "--hair-settle" in sys.argv:
+                    # below the collar's rim the lock lies on the mantle (--hair-settle <reach m>)
+                    _ws = smooth(EYE_Z - float(arg("--hair-settle-from", "0.14")), EYE_Z - float(arg("--hair-settle-to", "0.22")), pts[:, 2])
+                    pts = settle_in(pts, _ws, _clear1, float(arg("--hair-settle", "0.06")), float(arg("--hair-settle-sig", "0.02")) / step)
         pts, length = resample(pts, step)
+        # the sheet's waves are about 3.5 cm long: the strand is sampled finer before they go in (--hair-wave-step)
+        if VBACK and "--hair-old-waves" not in sys.argv:
+            pts, length = resample(pts, float(arg("--hair-wave-step", "0.0045")))
         n = len(pts)
         s = np.linspace(0, length, n)
         # waves: locks wave together
-        phi = lock_phase(p0) + rng.normal(0, 0.35)
+        # down his back each lock in its own step (in step with its neighbours the locks made a corrugated sheet that
+        # read as fleece from behind; the sheet's locks are separate ropes); --hair-back-coherent for the old
+        if VBACK and not front_group and "--hair-back-own-phase" not in sys.argv and "--hair-back-coherent" not in sys.argv:
+            # locks in step with the others rooted in the same 3 cm cell (a clump), out of step with the next clump (each
+            # lock in its own step, the overlapping waves crossed into a net from behind: --hair-back-own-phase)
+            phi = lock_phase(p0, float(arg("--hair-back-phase-cell", "0.03"))) + rng.normal(0, 0.25)
+        elif VBACK and not front_group and "--hair-back-coherent" not in sys.argv:
+            phi = rng.uniform(0.0, 2 * math.pi)
+        else:
+            phi = lock_phase(p0) + rng.normal(0, 0.35)
         if "--hair-straight" in sys.argv:
             lam = rng.uniform(0.11, 0.16)
             amp = rng.uniform(0.004, 0.009) * smooth(0.06, 0.22, s)
         else:
             # the sheet's hair is wavy, the waves growing towards the ends, which curl (nearly straight before)
-            lam = rng.uniform(0.065, 0.095) * (1.0 - 0.25 * smooth(0.25, 0.5, s))
-            amp = rng.uniform(0.008, 0.014) * smooth(0.05, 0.20, s) * (1.0 + 0.6 * smooth(0.28, 0.48, s))
+            if VBACK and "--hair-old-waves" not in sys.argv:
+                # the sheet's locks: crisp S-waves about 3.5 cm long and under a centimetre deep, deeper at the ends.
+                # Wavelength and depth are the LOCK's (from its root cell), the phase runs along the strand from its
+                # root: strands of one lock with their own wavelengths drifted out of step and the hair read as frizz
+                _lh = lock_phase(p0) / (2 * math.pi)
+                lam0 = float(arg("--hair-lam", "0.062")) * (1.0 + 0.30 * ((_lh * 7.77) % 1.0)) * rng.uniform(0.98, 1.02)
+                amp0 = float(arg("--hair-amp", "0.0042")) * (1.0 + 0.45 * ((_lh * 3.33) % 1.0))
+                e_ = smooth(length - 0.16, length - 0.02, s)
+                lam = lam0 * (1.0 - 0.2 * smooth(0.10, 0.30, s))
+                # (3.2 cm waves read as tight corkscrew curls in the close view from behind; seen from behind, below the
+                # collar the sheet's locks wave about every 4.3 cm in height, 0.6-0.7 cm to each side, and curl only a little
+                # more at the ends; 5.5 cm and 6.5 mm gave 3.8 cm and 1 cm there, springs: --hair-lam, --hair-amp, --hair-end-curl)
+                amp = amp0 * smooth(0.03, 0.10, s) * (1.0 + float(arg("--hair-end-curl", "0.3")) * e_)
+                _ph = 2 * math.pi * np.concatenate([[0.0], np.cumsum(np.diff(s) / lam[1:])])
+            elif VBACK:
+                # by the strand's own end (cut on the V, the old absolute ranges left the shorter ones straight); deeper
+                # and tighter: the sheet's locks are S-waves a lock's width deep, ending in ringlets
+                e_ = smooth(length - 0.22, length - 0.02, s)
+                lam = rng.uniform(0.055, 0.075) * (1.0 - 0.3 * e_)
+                amp = rng.uniform(0.010, 0.016) * smooth(0.04, 0.14, s) * (1.0 + 0.7 * e_)
+            else:
+                lam = rng.uniform(0.065, 0.095) * (1.0 - 0.25 * smooth(0.25, 0.5, s))
+                amp = rng.uniform(0.008, 0.014) * smooth(0.05, 0.20, s) * (1.0 + 0.6 * smooth(0.28, 0.48, s))
         tan = np.gradient(pts, axis=0)
         tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
         out = np.zeros_like(pts)
@@ -813,12 +1128,93 @@ def build_hair():
             out[k] = unit(pts[k] - ax)
         side = np.cross(tan, out)
         side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
-        pts = pts + side * (amp * np.sin(2 * math.pi * s / lam + phi))[:, None] + out * (0.5 * amp * np.cos(2 * math.pi * s / lam + phi))[:, None]
-        for k in range(2, n):
-            hz = band_at(pts[k])
-            under_hat = smooth(hz - 0.035, hz + 0.005, pts[k, 2])
-            off = (0.003 + 0.012 * layer) * under_hat + (0.005 + 0.03 * layer * smooth(hz, hz - 0.12, pts[k, 2])) * (1 - under_hat)
-            pts[k] = collide(face_clear(pts[k], side_sign), off, 0.006 + 0.02 * layer)
+        if VBACK and not front_group and "--hair-old-side" not in sys.argv:
+            # down his back: the wave's sideways direction is level and round the head, made square to the lock (as
+            # tan x out it flipped wherever the lock ran out over the mantle's collar, tan along out, and the waves tied a
+            # loop there in 328 of 440 back locks)
+            _sh = np.stack([out[:, 1], -out[:, 0], np.zeros(n)], 1)      # (the same way round as tan x out)
+            _sh /= np.maximum(np.linalg.norm(_sh, axis=1, keepdims=True), 1e-9)
+            _sh = _sh - tan * np.sum(_sh * tan, axis=1, keepdims=True)
+            side = _sh / np.maximum(np.linalg.norm(_sh, axis=1, keepdims=True), 1e-9)
+            out = np.cross(side, tan)
+            out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+        _arg = (_ph if (VBACK and "--hair-old-waves" not in sys.argv and "--hair-straight" not in sys.argv) else 2 * math.pi * s / lam) + phi
+        pts = pts + side * (amp * np.sin(_arg))[:, None] + out * (float(arg("--hair-wave-depth", "0.15")) * amp * np.cos(_arg))[:, None]
+        _pre = pts.copy()
+        _drape = VBACK and not front_group and "--hair-back-snap" not in sys.argv and "--hair-back-crumple" not in sys.argv
+
+        def _clear2(k, q, layer=layer, side_sign=side_sign):
+            hz = band_at(q)
+            under_hat = smooth(hz - 0.035, hz + 0.005, q[2])
+            off = (0.003 + 0.012 * layer) * under_hat + (0.005 + 0.03 * layer * smooth(hz, hz - 0.12, q[2])) * (1 - under_hat)
+            return collide(face_clear(q, side_sign), off, 0.006 + 0.02 * layer)
+        if _drape:
+            # down his back the waved lock is laid off skin and cloth as a whole (see drape_out); from the brim to just
+            # under the eyes, where it hugs the skull, point by point as before
+            _wr2 = smooth(EYE_Z - 0.02, EYE_Z - 0.08, pts[:, 2])
+            _wr2[:2] = 0.0
+            _pre_u = pts.copy()
+            for k in range(2, n):
+                if _wr2[k] < 1.0:
+                    q = _clear2(k, pts[k])
+                    pts[k] = pts[k] + (q - pts[k]) * (1.0 - _wr2[k])
+            if "--hair-back-jumps" not in sys.argv:
+                # (single points there thrown 2-6 cm over the brim's edge drew straight hairs across the mass)
+                pts = _pre_u + median_run(pts - _pre_u, int(arg("--hair-push-run", "9")))
+            pts = drape_out(pts, _wr2, _clear2, float(arg("--hair-drape-sig", "0.025")) / float(arg("--hair-wave-step", "0.0045")))
+            if BACK_RIM_Z is not None and "--hair-float" not in sys.argv:
+                # below the collar's rim, onto the mantle (--hair-lay <m off the cloth for the inner layer>,
+                # --hair-lay-layer <more for the outer>, --hair-lay-ramp <m below the rim to full>; --hair-float: off)
+                _rz = BACK_RIM_Z - float(arg("--hair-lay-below", "0.005"))
+                # (from --hair-lay-up above the rim: the drape carried the locks 5-8 cm out past the rim's edge and the lay
+                # then folded them back in under it, a bulge across his back at the collar)
+                _wl = smooth(_rz + float(arg("--hair-lay-up", "0.035")), _rz - float(arg("--hair-lay-ramp", "0.025")), pts[:, 2]) * \
+                    (pts[:, 1] > HEAD_C[1]).astype(float)
+                _tg = float(arg("--hair-lay", "0.008")) + float(arg("--hair-lay-layer", "0.014")) * layer
+                if RIM_Y is not None and "--hair-no-rim-cap" not in sys.argv:
+                    # (--hair-rim-cap-up: how far above the rim; --hair-no-rim-cap: off)
+                    _wc = smooth(_rz + float(arg("--hair-rim-cap-up", "0.12")), _rz + 0.08, pts[:, 2]) * \
+                        smooth(_rz - 0.005, _rz + 0.01, pts[:, 2]) * (pts[:, 1] > HEAD_C[1]).astype(float)
+                    pts = cap_behind_rim(pts, _wc, _tg + 0.006, float(arg("--hair-lay-sig", "0.012")) / float(arg("--hair-wave-step", "0.0045")))
+                _dbg = os.environ.get("HAIR_LAY_DEBUG") and rng.random() < 0.03
+                if _dbg:
+                    def _sides(pp):
+                        r_ = []
+                        for k in range(0, n, 6):
+                            if _wl[k] >= 1:
+                                loc, nrm, fi, dist = COWL_S.bvh.find_nearest(Vector(pp[k]), 0.25)
+                                r_.append(round(float(np.dot(pp[k] - np.array(loc), np.array(nrm))), 3) if loc is not None else None)
+                        return r_
+                    _b4 = _sides(pts)
+                for _ in range(int(arg("--hair-lay-passes", "2"))):
+                    pts = lay_on_mantle(pts, _wl, _tg, float(arg("--hair-lay-sig", "0.012")) / float(arg("--hair-wave-step", "0.0045")))
+                if _dbg:
+                    print("LAYDBG target %.3f before %s after %s" % (_tg, _b4, _sides(pts)))
+                # (skin only: pushed off the cloth again, points tucked in under the collar's slightly overhanging rim
+                # were thrown up over its top, a small up-going kink in 14 of 361 back locks)
+                # points the lay took through the cloth (6 % of them) come back out level, as the drape moves them
+                pts = drape_out(pts, _wl, lambda k_, q_: COWL_S.push(q_, 0.003),
+                                float(arg("--hair-lay-out-sig", "0.008")) / float(arg("--hair-wave-step", "0.0045")))
+                for k in range(2, n):
+                    if _wl[k] > 0:
+                        pts[k] = SKIN_S.push(pts[k], 0.004)
+                        loc, nrm, fi, dist = COWL_S.bvh.find_nearest(Vector(pts[k]), 0.05)
+                        LAY_STATS[0] += 1
+                        if loc is not None and float(np.dot(pts[k] - np.array(loc), np.array(nrm))) < 0.0:
+                            LAY_STATS[1] += 1
+                if _dbg:
+                    print("LAYDBG pushed %s" % (_sides(pts),))
+        else:
+            for k in range(2, n):
+                pts[k] = _clear2(k, pts[k])
+        if VBACK and not front_group and not _drape and "--hair-back-jumps" not in sys.argv:
+            # the push off skin and cloth follows the lock: a point pushed out alone (to the far side of the brim or the
+            # collar) jumped 4-10 cm off its neighbours and drew long straight hairs across the mass; its push is the
+            # median of its neighbours' (a lock pushed out along a stretch keeps that push)
+            pts = _pre + median_run(pts - _pre, int(arg("--hair-push-run", "9")))
+        # (the shaping after the growth above moved the side locks out along the brim again: held once more)
+        for k in range(1, len(pts)):
+            pts[k] = brim_hold(pts[k], _r0, _bh)
         widths = width * (0.55 + 0.45 * smooth(0.0, 0.12, s))
         # under the hat nothing shows: the card starts where the strand comes out below the band
         below = np.array([q[2] < band_at(q) - 0.006 for q in pts])
@@ -829,6 +1225,19 @@ def build_hair():
             pts, widths, s = pts[k0 - 1:], np.maximum(widths[k0 - 1:], width * 0.9), s[k0 - 1:]
             n = len(pts)
             out = out[k0 - 1:]
+        # a lock that first shows far out from his head ran along the underside of the hat's brim to its edge and curled
+        # off it: loops 15 cm out in the air beside his face (--hair-emerge-max <m from the head's axis>, 0 for no limit;
+        # 0.175 also took the locks that frame his face at the temples: 87 locks against 10)
+        # a lock that runs out in front of his face at face height (under the brim's front, from the hairline): a wisp
+        # in front of his nose in the side view (--hair-front-max <m in front of the nose tip>, 0 for no limit)
+        _fm = float(arg("--hair-front-max", "0.035"))
+        if _fm > 0 and np.any((pts[:, 1] < NOSE[1] - _fm) & (pts[:, 2] > CHIN_Z) & (pts[:, 2] < HAT_Z)):
+            FRONT_DROPPED[0] += 1
+            continue
+        _em = float(arg("--hair-emerge-max", "0.21"))
+        if _em > 0 and math.hypot(pts[0][0] - HEAD_C[0], pts[0][1] - HEAD_C[1]) > _em and pts[0][2] > EYE_Z - 0.12:
+            EMERGE_DROPPED[0] += 1
+            continue
         wts = np.zeros((n, NB))
         dels = {k: np.zeros((n, 3)) for k in ALLK}
         for k in range(n):
@@ -837,8 +1246,18 @@ def build_hair():
             for m in ALLK:
                 dels[m][k] = dk[m]
         card(part, "M_Hair", pts, out, widths, kind, wts, dels, twist=rng.normal(0, 0.35))
+        LOCKS_DEBUG.append((len(STRANDS) - 1, az, float(front_group), p0[0], p0[1], p0[2]))
         made += 1
     print("hair strands", made)
+    if EMERGE_DROPPED[0]:
+        print("HAIR locks left out (out from under the brim more than %s m from his head's axis): %d" % (arg("--hair-emerge-max", "0.21"), EMERGE_DROPPED[0]))
+    if FRONT_DROPPED[0]:
+        print("HAIR locks left out (in front of his face, more than %s m before the nose tip): %d" % (arg("--hair-front-max", "0.035"), FRONT_DROPPED[0]))
+    if LAY_STATS[0]:
+        print("HAIR laid on the mantle: %d points, %d behind the cloth's nearest face" % tuple(LAY_STATS))
+    if os.environ.get("HAIR_LOCKS_DEBUG"):
+        # (card index, azimuth from the front, falls in front, root x y z) per lock: which roots make which lock
+        np.save(os.environ["HAIR_LOCKS_DEBUG"], np.array(LOCKS_DEBUG))
     return part
 
 
@@ -1531,8 +1950,40 @@ if "--sheet-outfit" in sys.argv:
             bpy.data.objects.remove(o, do_unlink=True)
         return co_, faces_
     _rco2, _rf2 = _load_piece("SKM_Ashroad_Robes", {k: ASH[k] for k in BODY_MORPHS if k in ASH})
-    COWL_S = Surface(_rco2, orient_out(_rco2, _rf2), True)
+    # split into triangles before each is turned away from the skin: orient_out reads a face's first three corners, and
+    # a twisted quad at the hood roll's hem kept one half facing his neck; locks 4-8 cm beside the hem were then taken
+    # for cloth-covered and draped out level behind him, 30 cm from his neck at the brim's height (a tail from the side)
+    _rf2 = [[f[0], f[k], f[k + 1]] for f in _rf2 for k in range(1, len(f) - 1)]
+    # and a face standing side-on to the skin (a fold's wall, a ragged tooth's edge: its normal square to the way out
+    # from the skin) has no outside: a wall by the roll's hem at his left shoulder blade, facing his spine, threw the
+    # locks beside it out behind him. Such faces are left out of the hair's collision only (--hair-cloth-wall <|cos|>)
+    _rf2 = orient_out(_rco2, _rf2)
+    _wall = float(arg("--hair-cloth-wall", "0.2"))
+    if _wall > 0:
+        _keep = []
+        for f in _rf2:
+            c = _rco2[f].mean(0)
+            nrm = np.cross(_rco2[f[1]] - _rco2[f[0]], _rco2[f[2]] - _rco2[f[0]])
+            loc = BVH_SKIN.find_nearest(Vector(c))[0]
+            o_ = c - np.array(loc) if loc is not None else c - np.array([0, 0, c[2]])
+            ln = float(np.linalg.norm(nrm) * np.linalg.norm(o_))
+            if ln > 1e-12 and abs(float(np.dot(nrm, o_))) / ln >= _wall:
+                _keep.append(f)
+        print("SHEET OUTFIT: %d of %d cloth triangles stand side-on to the skin, left out of the hair's collision" % (len(_rf2) - len(_keep), len(_rf2)))
+        _rf2 = _keep
+    COWL_S = Surface(_rco2, _rf2, True)
     ROBE_S = COWL_S
+    # the collar's rim behind his neck: below it the back locks lie on the mantle (lay_on_mantle)
+    _rb = (_rco2[:, 1] > HEAD_C[1] + 0.04) & (np.abs(_rco2[:, 0] - HEAD_C[0]) < 0.08) & (_rco2[:, 2] < EYE_Z)
+    BACK_RIM_Z = float(_rco2[_rb, 2].max()) if _rb.any() else None
+    if BACK_RIM_Z is not None:
+        # the rim's outer edge behind him, per 1 cm of x: how far back the cloth stands round the rim's height
+        _rz_ = (_rco2[:, 2] > BACK_RIM_Z - 0.04) & (_rco2[:, 2] < BACK_RIM_Z + 0.06) & (_rco2[:, 1] > HEAD_C[1])
+        RIM_X = np.arange(-0.25, 0.2501, 0.01)
+        RIM_Y = np.array([_rco2[_rz_ & (np.abs(_rco2[:, 0] - x_) < 0.012), 1].max() if (_rz_ & (np.abs(_rco2[:, 0] - x_) < 0.012)).any()
+                          else np.nan for x_ in RIM_X])
+        _ok_ = ~np.isnan(RIM_Y)
+        RIM_Y = np.interp(RIM_X, RIM_X[_ok_], RIM_Y[_ok_]) if _ok_.any() else None
     _hco, _hf = _load_piece("SKM_Ashroad_OHat", {})
     _hco = _hco * 0.997 + np.array([0.0, 0.0, -0.0293])      # worn as the lookdev and the game set hats (FitHeadwear)
     _below = np.array([HEAD_C[0], HEAD_C[1], HEAD_C[2] - 0.6])
@@ -1553,7 +2004,9 @@ if "--sheet-outfit" in sys.argv:
     _ok = ~np.isnan(FOOT)
     _xb = np.arange(36)
     FOOT = np.interp(_xb, np.concatenate([_xb[_ok] - 36, _xb[_ok], _xb[_ok] + 36]), np.tile(FOOT[_ok], 3))
-    print("SHEET OUTFIT: robes %d vertices, hat %d; hat crown foot %.3f .. %.3f" % (len(_rco2), len(_hco), FOOT.min(), FOOT.max()))
+    print("SHEET OUTFIT: robes %d vertices, hat %d; hat crown foot %.3f .. %.3f; collar rim behind %s" % (len(_rco2), len(_hco), FOOT.min(), FOOT.max(), BACK_RIM_Z))
+    if os.environ.get("HAIR_LOCKS_DEBUG"):
+        np.savez(os.environ["HAIR_LOCKS_DEBUG"].replace(".npy", "_outfit.npz"), robes=_rco2, hat=_hco, skin=MA[SKIN])
 if "Cowl" in WANT:
     ob, names = write(cowl_g)
     ob.name = "SKM_Ashroad_Cowl"

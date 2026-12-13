@@ -63,8 +63,9 @@ private:
 	USkeletalMeshComponent* WearNew(const FString& Folder, const FString& Mesh, const FString& Note);
 	/** Swaps a worn garment's cloth onto the weathered cloth material (ragged hems, patches) when it exists. */
 	void Weather(int32 Slot, float Ragged, float Patches, const FLinearColor& PatchColour, float Dirt, float Seed);
-	/** Strand hair made for this character (a groom asset in the same folder), riding rigidly on the head bone. */
-	class UGroomComponent* WearGroom(const FString& Folder, const FString& Asset, const FLinearColor& Colour, const FString& Note);
+	/** Strand hair made for this character (a groom asset in the same folder), riding rigidly on the head bone (a groom with a binding asset is moved onto the body afterwards: see Ashroad). */
+	class UGroomComponent* WearGroom(const FString& Folder, const FString& Asset, const FLinearColor& Colour, const FString& Note,
+		float RootDark = 0.8f, float TipLight = 1.f);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Body;

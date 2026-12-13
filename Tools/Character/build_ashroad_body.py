@@ -228,6 +228,79 @@ if "--no-face" not in sys.argv:
     for sgn in (1, -1):
         e = eyes[(CO[eyes, 0] * sgn) > 0]
         DF[e] = DF[e].mean(0)
+    if "--keep-gaze" not in sys.argv:
+        # and turned in their sockets so each pupil sits in the middle of his (moved) lid opening: carried along by their
+        # centres only, the pupils sat 1.6 mm towards the nose and 1.7 mm high, the white ran long past the iris to the
+        # outer corner (a grey wedge in the face stills) and the upper lid covered the iris's top (--keep-gaze for none;
+        # --gaze-up: metres above the opening's middle)
+        from mathutils.bvhtree import BVHTree
+        SL = {"Older": 1.0, "Slim": 0.45, "Soft": 0.15, "LongLimbed": 0.25, "FaceAged": 1.0, "HeadSquare": 0.15, "HeadOval": 0.5,
+              "NoseNarrow": 0.1, "NoseLong": 0.35, "NoseHump": 0.3, "ChinProminent": 0.15, "JawNarrow": 0.1, "CheekBones": 0.5,
+              "CheeksHollow": 0.55, "EyesSmall": 0.1, "BrowsLow": 0.1, "LipsThin": 0.45, "EarsLarge": 0.15}   # build_ashroad.py's ASH
+        FULL = CO + DF
+        for k_, w_ in SL.items():
+            if k_ in me.shape_keys.key_blocks:
+                FULL = FULL + w_ * key_delta(k_)
+        _sb = BVHTree.FromPolygons([tuple(c) for c in FULL], [tuple(p.vertices) for p in me.polygons if p.material_index == 0])
+        _eyef = [p for p in me.polygons if p.material_index == 1]
+        _eb = BVHTree.FromPolygons([tuple(c) for c in FULL], [tuple(p.vertices) for p in _eyef])
+        # the pupils: the eye pictures' shared layout (T_Eye_*.png, 1024 px: pupils at (723, 302) and (300, 718))
+        _uvl = me.uv_layers.active.data
+        _pup = {}
+        for p in _eyef:
+            li = list(p.loop_indices)
+            uv = np.array([_uvl[l].uv[:] for l in li])
+            vs = list(p.vertices)
+            for pc in ((723 / 1024, 1 - 302 / 1024), (300 / 1024, 1 - 718 / 1024)):
+                for k in range(1, len(vs) - 1):
+                    a, b, c = uv[0], uv[k], uv[k + 1]
+                    den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+                    if abs(den) < 1e-12:
+                        continue
+                    l1 = ((b[1] - c[1]) * (pc[0] - c[0]) + (c[0] - b[0]) * (pc[1] - c[1])) / den
+                    l2 = ((c[1] - a[1]) * (pc[0] - c[0]) + (a[0] - c[0]) * (pc[1] - c[1])) / den
+                    if l1 >= -1e-6 and l2 >= -1e-6 and 1 - l1 - l2 >= -1e-6:
+                        P = l1 * FULL[vs[0]] + l2 * FULL[vs[k]] + (1 - l1 - l2) * FULL[vs[k + 1]]
+                        if P[1] < FULL[vs].mean(0)[1] + 0.02:
+                            _pup[1 if P[0] > 0 else -1] = P
+        STATS["gaze_turn_deg"] = {}
+        for sgn in (1, -1):
+            e = eyes[(CO[eyes, 0] * sgn) > 0]
+            if sgn not in _pup or not len(e):
+                continue
+            c = (FULL[e].min(0) + FULL[e].max(0)) / 2      # the ball's own centre (the vertices' mean lies ahead of it)
+            vis = []
+            for x in np.arange(c[0] - 0.025, c[0] + 0.025, 0.0004):
+                for z in np.arange(c[2] - 0.012, c[2] + 0.012, 0.0004):
+                    o_ = (float(x), float(c[1] - 0.2), float(z))
+                    he = _eb.ray_cast(o_, (0.0, 1.0, 0.0), 0.4)
+                    if he[0] is None:
+                        continue
+                    hs = _sb.ray_cast(o_, (0.0, 1.0, 0.0), 0.4)
+                    if hs[0] is None or hs[3] > he[3] + 1e-5:
+                        vis.append((x, z))
+            if len(vis) < 20:
+                continue
+            vis = np.array(vis)
+            xm = (vis[:, 0].min() + vis[:, 0].max()) / 2
+            col = vis[np.abs(vis[:, 0] - xm) < 0.002]
+            zm = (col[:, 1].min() + col[:, 1].max()) / 2 + float(arg("--gaze-up", "0.0005"))
+            v1 = _pup[sgn] - c
+            r_ = float(np.linalg.norm(v1))
+            dx, dz = xm - c[0], zm - c[2]
+            v2 = np.array([dx, -math.sqrt(max(r_ * r_ - dx * dx - dz * dz, 1e-12)), dz])
+            a1, a2 = v1 / r_, v2 / np.linalg.norm(v2)
+            ax = np.cross(a1, a2)
+            sn, cs = float(np.linalg.norm(ax)), float(np.dot(a1, a2))
+            if sn < 1e-9:
+                continue
+            ax /= sn
+            K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+            R = np.eye(3) + sn * K + (1 - cs) * (K @ K)
+            DF[e] += (FULL[e] - c) @ R.T + c - FULL[e]
+            STATS["gaze_turn_deg"][str(sgn)] = round(math.degrees(math.atan2(sn, cs)), 2)
+            print("BODY eye %+d turned %.1f degrees: pupil (%.4f, %.4f) to the opening's middle (%.4f, %.4f)" % (
+                sgn, math.degrees(math.atan2(sn, cs)), _pup[sgn][0], _pup[sgn][2], xm, zm))
     set_key("AshroadFace", DF)
     STATS["face_targets"] = len(FACE)
     STATS["face_moved_max_cm"] = round(float(np.linalg.norm(DF, axis=1).max()) * 100, 2)
@@ -252,6 +325,31 @@ if brows and "--keep-brows" not in sys.argv:
     bm.to_mesh(me)
     bm.free()
     print("BODY card brows left out of the FBX: %d faces" % len(dead))
+# and his lower lashes: an old man's are sparse and pale, and the human's lower row read as a comb of spikes under each
+# eye in the face stills (the portrait shows none); the upper row stays (--keep-lower-lashes)
+lashes = [i for i, m in enumerate(me.materials) if m and "Lash" in m.name]
+if lashes and "--keep-lower-lashes" not in sys.argv:
+    eye_mi = 1
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    ec = {}
+    for sgn in (1, -1):
+        vs = [v.co for f in bm.faces if f.material_index == eye_mi for v in f.verts if v.co.x * sgn > 0]
+        if vs:
+            ec[sgn] = sum((Vector(c) for c in vs), Vector()) / len(vs)
+    dead = []
+    for f in bm.faces:
+        if f.material_index in lashes:
+            c = f.calc_center_median()
+            e = ec.get(1 if c.x > 0 else -1)
+            if e is not None and c.z < e.z:
+                dead.append(f)
+    bmesh.ops.delete(bm, geom=dead, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+    print("BODY lower lashes left out of the FBX: %d faces" % len(dead))
 others = [o for o in bpy.data.objects if o.type == "MESH" and o is not ob]
 for o in others:
     bpy.data.objects.remove(o, do_unlink=True)

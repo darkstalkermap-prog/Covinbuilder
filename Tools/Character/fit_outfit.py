@@ -839,10 +839,15 @@ for sd, hd in HANDS.items():
         # rested on: put back as a patch (laid on his leg, painted like the cloth round it), else it is a hole
         _hole = np.zeros(NF, bool)
         _far = float(arg("--hole-clear", "0.0"))
+        # and what lies clear of his hand by --hole-hand-clear, even when nearer it than his leg: his hand hangs against
+        # his thigh, and the skirt the figure's hand covered there was left a hole beside it (his dark trousers showed
+        # through as black shards round both hands in Unreal); -1 for the old rule
+        _hhc = float(arg("--hole-hand-clear", "0.01"))
+        _hreach = float(arg("--hole-reach", "0.10"))
         for fi in np.nonzero((LAB == CUT) & ~_cut_before)[0]:
             dh = _hk.find(Vector(FC[fi]))[2]
             dt_ = _tkd.find(Vector(FC[fi]))[2]
-            if dh > _far and dt_ < dh and dt_ < 0.08:
+            if (dh > _far and dt_ < dh and dt_ < 0.08) or (_hhc >= 0 and dh > _hhc and dt_ < _hreach):
                 _hole[fi] = True
         LAB[_hole] = -1
         HOLEF |= _hole
@@ -1073,6 +1078,107 @@ COVER &= ~_napecut
 STATS["nape_hair_cut"] = int(_napecut.sum())
 COVER |= MENDF & (LAB != CUT) & (LAB != OHAT)
 COVER |= HOLEF & (LAB != CUT) & (LAB != OHAT)
+# the skirt put back beside his hands is the figure's hand mesh, a closed surface: relaxed into a membrane its back and
+# palm layers pressed together, crumpled and interleaved (shards beside his hands in Unreal, half of them facing his
+# leg). Only the layer facing away from his leg is kept, a sheet that relaxes flat (--hole-both-layers for the old)
+# The layer cut still crumpled; by default the figure's hand mesh goes altogether and a lining laid on his own hip and
+# thigh under the skirt (see LINING below) fills the gap: it moves with his body exactly and is painted as the robe
+# (--hole-patch for the put-back patches)
+HOLE_CUT = np.zeros(0, int)
+if "--hole-patch" not in sys.argv and (HOLEF & COVER).any():
+    HOLE_CUT = np.nonzero(HOLEF & COVER)[0]
+    LAB[HOLE_CUT] = CUT
+    COVER[HOLE_CUT] = False
+    HOLEF[HOLE_CUT] = False
+    STATS["hole_faces_cut_for_lining"] = int(len(HOLE_CUT))
+    print("FIT skirt by the hands: %d faces of the figure's hand cut (a lining fills the gap)" % len(HOLE_CUT))
+    # round the gap the sheet's paint is the shadow between the figure's hand and its skirt: faces painted near black
+    # there drew as black shards beside both hands in Unreal. They go too (the lining fills behind them), and so do
+    # scraps of cloth there that the cuts left hanging by a few faces (--keep-dark-shards for neither)
+    if "--keep-dark-shards" not in sys.argv:
+        _dk = kdtree.KDTree(len(HOLE_CUT))
+        for i, fi in enumerate(HOLE_CUT):
+            _dk.insert(Vector(FC[fi]), i)
+        _dk.balance()
+        _dreach = float(arg("--dark-shard-reach", "0.09"))
+        _dthr = float(arg("--dark-shard", "0.075"))
+        _ah_, _aw_ = APX.shape[:2]
+        _Lum = APX[..., :3] @ np.array([0.3, 0.59, 0.11])
+        _near_gap = np.zeros(NF, bool)
+        _dark = []
+        for fi in np.nonzero((LAB != CUT) & (LAB != OHAT) & (LAB != OBOOTS))[0]:
+            if _dk.find(Vector(FC[fi]))[2] > _dreach:
+                continue
+            _near_gap[fi] = True
+            _li = list(fme.polygons[fi].loop_indices)
+            _u = np.vstack([UVL[_li], UVL[_li].mean(0, keepdims=True)])
+            _xs = np.clip((_u[:, 0] * _aw_).astype(int), 0, _aw_ - 1)
+            _ys = np.clip((_u[:, 1] * _ah_).astype(int), 0, _ah_ - 1)
+            if float(_Lum[_ys, _xs].mean()) < _dthr:
+                _dark.append(fi)
+        _dark = np.array(_dark, int)
+        LAB[_dark] = CUT
+        _near_gap[_dark] = False
+        # scraps: pieces of the kept cloth near the gap joined to the rest by fewer than --scrap-links faces
+        _scrap = []
+        _seen = np.zeros(NF, bool)
+        _keep_ = (LAB != CUT) & (LAB != OHAT) & (LAB != OBOOTS)
+        for f0 in np.nonzero(_near_gap & _keep_)[0]:
+            if _seen[f0]:
+                continue
+            mem, st = [f0], [f0]
+            _seen[f0] = True
+            while st:
+                f = st.pop()
+                for n_ in FNB[f]:
+                    if not _seen[n_] and _near_gap[n_] and _keep_[n_]:
+                        _seen[n_] = True
+                        st.append(n_)
+                        mem.append(n_)
+            links = sum(1 for f in mem for n_ in FNB[f] if _keep_[n_] and not _near_gap[n_])
+            if len(mem) < int(arg("--scrap-faces", "40")) and links < int(arg("--scrap-links", "4")):
+                _scrap += mem
+        _scrap = np.array(_scrap, int)
+        LAB[_scrap] = CUT
+        # and the ragged edge itself: tongues of pale cloth narrower than about 2k faces, which drew as shards over the
+        # dark lining, are opened away (eroded k rings from the gap, grown back k rings: only the tongues stay gone)
+        _k = int(arg("--gap-open", "3"))
+        _kp = (LAB != CUT) & (LAB != OHAT) & (LAB != OBOOTS)
+        _zz = _near_gap & _kp
+        _er = _kp.copy()
+        for _ in range(_k):
+            _er = _er & np.array([(not _zz[f]) or (len(FNB[f]) >= 3 and all(_er[n_] for n_ in FNB[f])) for f in range(NF)])
+        _di = _er.copy()
+        for _ in range(_k):
+            _di = _di | (_kp & np.array([any(_di[n_] for n_ in FNB[f]) for f in range(NF)]))
+        _tongue = np.nonzero(_zz & ~_di)[0]
+        LAB[_tongue] = CUT
+        HOLE_CUT = np.concatenate([HOLE_CUT, _dark, _scrap, _tongue])
+        STATS["hand_gap_dark_shards"] = [int(len(_dark)), int(len(_scrap)), int(len(_tongue))]
+        print("FIT round the gaps by the hands: %d faces painted near black, %d in loose scraps and %d in ragged tongues cut" % (
+            len(_dark), len(_scrap), len(_tongue)))
+if "--hole-both-layers" not in sys.argv and (HOLEF & COVER).any():
+    _tb1 = BVHTree.FromPolygons([Vector(c) for c in POSED], _trunk_polys)
+    _inw = []
+    for fi in np.nonzero(HOLEF & COVER)[0]:
+        _q = P1[FV[fi]]
+        _n = np.zeros(3)
+        for k in range(1, len(_q) - 1):
+            _n += np.cross(_q[k] - _q[0], _q[k + 1] - _q[0])
+        _c = _q.mean(0)
+        loc, nrm, _f, dist = _tb1.find_nearest(Vector(_c), 0.6)
+        if loc is None:
+            continue
+        _o = _c - np.array(loc)
+        _o = _o / max(float(np.linalg.norm(_o)), 1e-9)
+        if float(_n @ _o) < -float(arg("--hole-layer-tol", "0.0")) * float(np.linalg.norm(_n)):
+            _inw.append(fi)
+    _inw = np.array(_inw, int)
+    LAB[_inw] = CUT
+    COVER[_inw] = False
+    HOLEF[_inw] = False
+    STATS["hole_inner_layer_cut"] = int(len(_inw))
+    print("FIT skirt by the hands: %d faces of the figure's palm layer cut, %d kept" % (len(_inw), int((HOLEF & COVER).sum())))
 STATS["faces"].update({PIECE[k]: int((LAB == k).sum()) for k in PIECE}, cover=int(COVER.sum()))
 print("FIT faces:", STATS["faces"])
 
@@ -1162,7 +1268,51 @@ if inner.any():
     for fi in np.nonzero(HOLEF & COVER)[0]:
         hole_v[FV[fi]] = True
     lie = float(arg("--cover-lie", "0.016"))
+    # the skirt put back beside his hands stays a membrane level with the cloth round it, only held clear of his skin
+    # (laid on his leg it sank 4 to 8 cm under the skirt round it and read as a black hole in Unreal);
+    # --hole-lay-leg for the old
+    _hmem = "--hole-lay-leg" not in sys.argv
+    # ... and on ONE smooth sheet: the put-back faces are the figure's hand mesh, its back and palm layers pressed
+    # together by the relaxing, crumpled and interleaved (shards beside his hands, half of them facing his leg). Each
+    # point goes onto his leg's surface lifted by the stand-off the skirt has round the patch (weighted by nearness
+    # to the patch's rim points), so the layers lie in one surface level with the cloth round it (--hole-crumpled)
+    _sheet = _hmem and "--hole-sheet" in sys.argv          # (tried: the hand mesh's points landed far apart, spikes)
+    _rimd = None
+    if _sheet:
+        _kept_cloth = np.zeros(NVF, bool)
+        for fi in np.nonzero(~COVER & (LAB != CUT))[0]:
+            _kept_cloth[FV[fi]] = True
+        _rv = np.nonzero(hole_v & _kept_cloth)[0]
+        _rl, _rd = [], []
+        # rim points on the sleeve's cuff (nearer his arm than his leg) stand far off the leg and lifted the sheet into a
+        # flap: only the skirt's rim counts, and no more than --hole-sheet-max off the leg
+        _smax = float(arg("--hole-sheet-max", "0.04"))
+        for v in _rv:
+            loc, nrm, fi_, dist = _bvht.find_nearest(Vector(P2[v]), 0.5)
+            if loc is None:
+                continue
+            l0 = _bvh0.find_nearest(Vector(P2[v]), 0.5)
+            if l0[0] is not None and dist - l0[3] > 0.01:
+                continue
+            _rl.append(np.array(loc))
+            _rd.append(min(max(float((P2[v] - np.array(loc)) @ np.array(nrm)), lie), _smax))
+        if len(_rl) >= 3:
+            _rimd = (np.array(_rl), np.array(_rd))
+            STATS["hole_sheet_rim"] = [len(_rl), round(float(np.median(_rd)), 4)]
+            print("FIT skirt by the hands: laid on one sheet from %d rim points (stand-off median %.3f)" % (len(_rl), float(np.median(_rd))))
     for v in np.nonzero(inner & ~mend_v)[0]:
+        if _hmem and hole_v[v]:
+            if _rimd is not None:
+                loc, nrm, fi_, dist = _bvht.find_nearest(Vector(P2[v]), 0.5)
+                if loc is not None:
+                    _dd = np.linalg.norm(_rimd[0] - np.array(loc), axis=1)
+                    _w = 1.0 / np.maximum(_dd, 0.004) ** 2
+                    P2[v] = np.array(loc) + np.array(nrm) * max(float((_w * _rimd[1]).sum() / _w.sum()), lie)
+                    continue
+            loc, nrm, fi_, dist = _bvh0.find_nearest(Vector(P2[v]), 0.4)
+            if loc is not None and (P2[v] - np.array(loc)) @ np.array(nrm) < lie:
+                P2[v] = np.array(loc) + np.array(nrm) * lie
+            continue
         # skirt patches by the hands lie on his leg, never on his hand
         loc, nrm, fi_, dist = (_bvht if hole_v[v] else _bvh0).find_nearest(Vector(P2[v]), 0.4)
         if loc is None:
@@ -1323,6 +1473,62 @@ if len(_nm):
 STATS["nape_edge"] = [int(len(_nm)), _mclip]
 
 # ------------------------------------------------------------------ keep: the faces that are pieces; their vertices
+# behind and beside his head, between the collar and the brim: strips of the figure's hair kept as cloth (they hung
+# from the brim to the collar as dark straps either side of his neck, and the faces that shared points with the hat
+# were drawn out into spikes when its back brim was unfolded). Cloth there that touches the hat goes, then strips
+# thinner than about 2k faces (an opening, as round the hands) and pieces that hang on the rest by a thread
+# (--keep-head-strips for the old)
+if "--keep-head-strips" not in sys.argv:
+    _hz = (LAB != CUT) & (LAB != OHAT) & (FC[:, 2] > CHIN - float(arg("--strip-below-chin", "0.09"))) & \
+        (dhead < float(arg("--strip-r", "0.34"))) & (FC[:, 1] > HEAD_AX[1] + float(arg("--strip-behind", "0.06")))
+    _hatv = np.zeros(NVF, bool)
+    for fi in np.nonzero(LAB == OHAT)[0]:
+        _hatv[FV[fi]] = True
+    _touch = _hz & np.array([bool(_hatv[f].any()) for f in FV])
+    # and the collar's corners that rise beside his neck as two flaps (black flaps with his shoulders' skin round them,
+    # seen from behind): cloth beside the neck above --collar-cap below the chin is cut
+    _cap = (LAB != CUT) & (LAB != OHAT) & (FC[:, 2] > CHIN - float(arg("--collar-cap", "0.02"))) & \
+        (np.abs(FC[:, 0] - HEAD_AX[0]) > float(arg("--collar-cap-x", "0.10"))) & (FC[:, 1] > HEAD_AX[1] + 0.03) & (dhead < 0.30)
+    _touch |= _cap
+    _hz |= _cap
+    LAB[_touch] = CUT
+    _kp = (LAB != CUT) & (LAB != OHAT)
+    _zz = _hz & _kp
+    _k = int(arg("--strip-open", "2"))
+    _er = _kp.copy()
+    for _ in range(_k):
+        _er = _er & np.array([(not _zz[f]) or (len(FNB[f]) >= 3 and all(_er[n_] for n_ in FNB[f])) for f in range(NF)])
+    _di = _er.copy()
+    for _ in range(_k):
+        _di = _di | (_kp & np.array([any(_di[n_] for n_ in FNB[f]) for f in range(NF)]))
+    _thin = _zz & ~_di
+    LAB[_thin] = CUT
+    _kp &= ~_thin
+    _zz &= ~_thin
+    _grp = -np.ones(NF, int)
+    _ng = 0
+    _cut_g = 0
+    for f0 in np.nonzero(_zz)[0]:
+        if _grp[f0] >= 0:
+            continue
+        st = [f0]
+        _grp[f0] = _ng
+        mem = [f0]
+        while st:
+            f = st.pop()
+            for n_ in FNB[f]:
+                if _grp[n_] < 0 and _zz[n_]:
+                    _grp[n_] = _ng
+                    st.append(n_)
+                    mem.append(n_)
+        links = sum(1 for f in mem for n_ in FNB[f] if _kp[n_] and not _zz[n_])
+        if links < 3 or (len(mem) < int(arg("--strip-min", "60")) and links < 6):
+            LAB[np.array(mem)] = CUT
+            _cut_g += len(mem)
+        _ng += 1
+    STATS["head_strips_cut"] = {"touching_hat": int(_touch.sum()), "collar_cap": int(_cap.sum()), "thin": int(_thin.sum()), "loose": _cut_g}
+    print("FIT behind his head: %d faces touching the hat, %d in thin strips, %d in loose pieces cut" % (
+        int(_touch.sum()), int(_thin.sum()), _cut_g))
 KEEPF = LAB != CUT
 VPIECE = np.full(NVF, -1)
 for fi, f in enumerate(FV):
@@ -1473,6 +1679,33 @@ soft = USED & (VPIECE != OHAT)
 WV = even(WV, int(arg("--weight-rounds", "6")), keep=0.5, mask=soft)
 WV[~USED] = 0
 WV = WV / np.maximum(WV.sum(1, keepdims=True), 1e-9)
+# the skirt put back beside his hands hangs from his hips and thighs like the skirt round it: it lay by his hand, so it
+# took a share of his forearm (up to 0.6) and the cloth's evening spread it; a blend of a turned forearm and a thigh is
+# far from rigid, its inverse threw the patch's bind-pose points 13 cm out along the arm, and posed again in Unreal
+# (or by the pose file in Blender) the patches folded behind themselves: black holes beside both hands.
+# Arm bones are taken off them and the skirt ring round them (--hole-arm-weights for the old)
+if "--hole-arm-weights" not in sys.argv and (HOLEF & COVER).any():
+    _hsk = np.zeros(NVF, bool)
+    for fi in np.nonzero(HOLEF & COVER)[0]:
+        _hsk[FV[fi]] = True
+    for _ in range(int(arg("--hole-skirt-rings", "2"))):
+        _g = _hsk.copy()
+        for fi in np.nonzero(LAB != CUT)[0]:
+            if _hsk[FV[fi]].any():
+                _g[FV[fi]] = True
+        _hsk = _g
+    _hsk &= USED & ~in_arm & (VPIECE != OHAT) & (VPIECE != OBOOTS)
+    _armb = [BI[n] for n in BI if any(n.startswith(p_) for p_ in ("clavicle", "upperarm", "lowerarm", "hand", "thumb", "index",
+                                                               "middle", "ring", "pinky"))]
+    _was = WV[_hsk][:, _armb].sum(1)
+    for v in np.nonzero(_hsk)[0]:
+        w = WV[v].copy()
+        w[_armb] = 0.0
+        if w.sum() < 0.3:
+            w = weights_trunk_skirt(P2[v])
+        WV[v] = w / max(float(w.sum()), 1e-9)
+    STATS["hole_skirt_arm_weight_removed"] = [int(_hsk.sum()), round(float(_was.max()) if len(_was) else 0.0, 3)]
+    print("FIT skirt by the hands: arm weights taken off %d points (at most %.2f)" % (int(_hsk.sum()), float(_was.max()) if len(_was) else 0.0))
 # keep at most 6 bones a vertex
 order = np.argsort(-WV, axis=1)
 WV[np.arange(NVF)[:, None], order[:, 6:]] = 0.0
@@ -1550,6 +1783,38 @@ nd = needs(P3)
 P3 = P3 + nd
 STATS["pushed_last"] = int((np.linalg.norm(nd, axis=1) > 1e-6).sum())
 
+# the cut's outline beside his hands evened along itself: cut face by face it was a row of teeth (dark triangles of the
+# lining and the robe's inside between them, beside his left hand and the satchel); each outline point moves towards
+# the middle of its two neighbours on the outline (--cut-even rounds, --cut-even-reach from the cut; --rough-cut: none)
+if len(HOLE_CUT) and "--rough-cut" not in sys.argv:
+    _rc = [c_ for c_, n_ in PIECE.items() if n_ == "Robes"]
+    _ec = {}
+    for fi in np.nonzero(KEEPF & np.isin(LAB, _rc))[0]:
+        f = FV[fi]
+        for k in range(len(f)):
+            e = (min(f[k], f[k - 1]), max(f[k], f[k - 1]))
+            _ec[e] = _ec.get(e, 0) + 1
+    _bn = {}
+    for (a_, b_), c_ in _ec.items():
+        if c_ == 1:
+            _bn.setdefault(a_, []).append(b_)
+            _bn.setdefault(b_, []).append(a_)
+    _ck = kdtree.KDTree(len(HOLE_CUT))
+    for i, fi in enumerate(HOLE_CUT):
+        _ck.insert(Vector(FC[fi]), i)
+    _ck.balance()
+    _reach_c = float(arg("--cut-even-reach", "0.12"))
+    _cv = np.array([v for v, nb in _bn.items() if len(nb) == 2 and _ck.find(Vector(P1[v]))[2] < _reach_c], int)
+    if len(_cv):
+        _ca = np.array([_bn[v] for v in _cv], int)
+        _p0 = P3[_cv].copy()
+        for _ in range(int(arg("--cut-even", "8"))):
+            P3[_cv] = 0.5 * P3[_cv] + 0.25 * (P3[_ca[:, 0]] + P3[_ca[:, 1]])
+        STATS["cut_outline_evened"] = {"points": int(len(_cv)),
+                                       "moved_median": round(float(np.median(np.linalg.norm(P3[_cv] - _p0, axis=1))), 4)}
+        print("FIT cut outline by the hands evened: %d points, moved %.3f (median)" % (
+            len(_cv), float(np.median(np.linalg.norm(P3[_cv] - _p0, axis=1)))))
+
 # ------------------------------------------------------------------ back to the bind pose, into the base body's space
 WMAT = np.einsum("vb,bij->vij", WV, MPOSE)
 WMAT[~USED] = np.eye(4)
@@ -1597,7 +1862,14 @@ if hv.any():
         return bad
 
     best = None
-    for sc in np.arange(0.95, 1.40, 0.025):
+    # --hat-seat scale,back,up: a fixed seat. The search tests a random sample of the skull, so a 1 mm change of his eye
+    # height (the gaze turn) drew another sample and the seat jumped from (1.000, -0.015, 0.040) to (1.075, -0.045, 0.015):
+    # a bigger hat set lower hid the hair at his temples. --hat-clear still moves out any hat point left on the skull
+    _fixed = arg("--hat-seat", "")
+    if _fixed:
+        _sc, _dy, _dz = [float(x) for x in _fixed.split(",")]
+        best = (0.0, _sc, _dy, _dz, hat_misses(_sc, _dy, _dz))
+    for sc in (np.arange(0.95, 1.40, 0.025) if best is None else []):
         for dz in np.arange(-0.02, 0.061, 0.005):
             for dy in np.arange(-0.06, 0.061, 0.015):
                 b = hat_misses(sc, dy, dz)
@@ -1648,6 +1920,95 @@ if hv.any():
             P3[i] = P3[i] + _push[i] * d_ / max(float(np.linalg.norm(d_)), 1e-6)
         STATS["hat_cleared_points"] = int(_moved.sum())
         print("FIT hat cleared off the skull: %d points moved out, at most %.4f" % (int(_moved.sum()), float(_push.max())))
+    # the back brim: the generator hung it straight down behind his head, a wall under the band 8 cm long with the cord's
+    # tails on it (from behind, a grey board cut level at the bottom with the figure's hair below it); the sheet's back
+    # brim lies out like the sides', a little drooped. Turned up and drawn out (--keep-back-wall for the old)
+    def unfold_back(Q, ax, eye_z, frm, droop, length, hinge, log=print):
+        """Q: hat points (n,3), ax: the skull's middle (x, y). Below a hinge at the band's foot (at eye height + hinge[0..2] at
+        90, 140 and 180 degrees from the front) each 10-degree slice of the back is turned up about the hinge, as one piece
+        (its thickness kept), from its own droop to droop degrees, and drawn out to length; both fade in from frm degrees."""
+        a = np.degrees(np.arctan2(Q[:, 0] - ax[0], -(Q[:, 1] - ax[1])))
+        r = np.hypot(Q[:, 0] - ax[0], Q[:, 1] - ax[1])
+        aa = np.abs(a)
+        wa = smooth(frm, frm + 45.0, aa)
+        zh = eye_z + np.interp(aa, [90.0, 140.0, 180.0], list(hinge))
+        NB = 36
+        cen = -180.0 + 5.0 + 10.0 * np.arange(NB)
+        rh_b, ph_b, L_b = np.full(NB, np.nan), np.full(NB, np.nan), np.full(NB, np.nan)
+        ib = ((a + 180.0) // 10.0).astype(int) % NB
+        for b in range(NB):
+            if smooth(frm, frm + 45.0, abs(cen[b])) <= 0:
+                continue
+            zb = eye_z + float(np.interp(abs(cen[b]), [90.0, 140.0, 180.0], list(hinge)))
+            m = ib == b
+            near = m & (np.abs(Q[:, 2] - zb) < 0.01) & (r < 0.2)
+            if near.sum() < 3:
+                continue
+            rh = float(np.median(r[near]))
+            bel = m & (Q[:, 2] < zb) & (r > rh - 0.02)
+            if bel.sum() < 3:
+                continue
+            d = np.hypot(r[bel] - rh, zb - Q[bel, 2])
+            ph = np.arctan2(zb - Q[bel, 2], r[bel] - rh)
+            far = d > 0.025
+            rh_b[b] = rh
+            ph_b[b] = float(np.median(ph[far])) if far.sum() >= 3 else float(np.median(ph))
+            L_b[b] = float(np.percentile(d, 95))
+
+        def fill(v):
+            ok = ~np.isnan(v)
+            if not ok.any():
+                return v
+            x = np.arange(NB)
+            v = np.interp(x, np.concatenate([x[ok] - NB, x[ok], x[ok] + NB]), np.tile(v[ok], 3))
+            for _ in range(2):
+                v = 0.25 * np.roll(v, 1) + 0.5 * v + 0.25 * np.roll(v, -1)
+            return v
+
+        have = ~np.isnan(rh_b)
+        rh_b, ph_b, L_b = fill(rh_b), fill(ph_b), fill(L_b)
+        log("UNFOLD bins (angle, hinge r, droop deg, length):", [(int(cen[b]), round(float(rh_b[b]), 3), round(math.degrees(ph_b[b]), 1), round(float(L_b[b]), 3)) for b in range(NB) if have[b]])
+
+        def at(v):
+            x = (a + 180.0 - 5.0) / 10.0
+            return np.interp(x, np.arange(-1, NB + 1), np.concatenate([[v[-1]], v, [v[0]]]))
+
+        rh, ph, L = at(rh_b), at(ph_b), at(L_b)
+        pt = math.radians(droop)
+        mv = (wa > 0) & (Q[:, 2] < zh + 0.002) & (r > rh - 0.02)
+        dr, dz = r - rh, Q[:, 2] - zh                 # (r, z) about the hinge; dz < 0 below it
+        rot = np.maximum(ph - pt, 0.0) * wa             # turned up (outward) by this
+        c, s = np.cos(rot), np.sin(rot)
+        nr = c * dr - s * dz
+        nz = s * dr + c * dz
+        # drawn out along the new brim's direction (its thickness kept)
+        u = np.stack([np.cos(pt * wa + ph * (1 - wa)), -np.sin(pt * wa + ph * (1 - wa))], 1)
+        along = nr * u[:, 0] + nz * u[:, 1]
+        k = 1.0 + (np.clip(length / np.maximum(L, 1e-3), 1.0, 1.8) - 1.0) * wa
+        grow = np.where(along > 0, along * (k - 1.0), 0.0)
+        nr = nr + grow * u[:, 0]
+        nz = nz + grow * u[:, 1]
+        # only below the hinge, eased in over its first centimetre so nothing tears at the band
+        e = smooth(0.0, 0.01, -dz) * mv
+        R = r + (rh + nr - r) * e
+        Z = Q[:, 2] + (zh + nz - Q[:, 2]) * e
+        out = Q.copy()
+        sa, ca = np.sin(np.radians(a)), np.cos(np.radians(a))
+        out[:, 0] = np.where(e > 0, ax[0] + R * sa, Q[:, 0])
+        out[:, 1] = np.where(e > 0, ax[1] - R * ca, Q[:, 1])
+        out[:, 2] = Z
+        log("UNFOLD %d points moved; most %.3f m" % (int((e > 0).sum()), float(np.linalg.norm(out - Q, axis=1).max())))
+        return out
+
+    if "--keep-back-wall" not in sys.argv:
+        _sk = MA[SKIN & (HEADW > 0.6) & (MA[:, 2] > EYE_Z + 0.04)]
+        _ax = 0.5 * (_sk[:, :2].min(0) + _sk[:, :2].max(0))
+        _hvi = np.nonzero(hv)[0]
+        _new = unfold_back(P3[_hvi], _ax, EYE_Z, float(arg("--back-brim-from", "105")), float(arg("--back-brim-droop", "30")),
+                           float(arg("--back-brim-len", "0.12")), tuple(float(x) for x in arg("--back-brim-hinge", "0.036,0.012,-0.004").split(",")),
+                           log=lambda *a_: print("FIT back brim:", *a_))
+        STATS["back_brim_moved"] = int((np.linalg.norm(_new - P3[_hvi], axis=1) > 1e-6).sum())
+        P3[_hvi] = _new
 PBASE[hv] = (P3[hv] - np.array([0.0, 0.0, HAT_DZ])) / HAT_S
 for k in BD:
     BD[k][hv] = 0.0
@@ -1707,9 +2068,115 @@ if cover_loops:
         patches.setdefault(cfind(fi), []).append(fi)
     rim_v = cv_in & cv_out
     ok_v = np.array([LI[l] for l in ok_loops])
+    # the skirt put back beside his hands: one flat colour read as a dark blotch with no weave; it takes a swatch of
+    # the sheet's own cloth of the rim's colour instead (a window of the picture with no seam or edge in it, laid on
+    # the patch flat at the cloth's own scale); --hole-flat for the old
+    _swatch = "--hole-flat" not in sys.argv
+    if _swatch:
+        _A3 = APX[..., :3].astype(np.float64)
+        _ah, _aw = _A3.shape[:2]
+        _AL = _A3 @ np.array([0.3, 0.59, 0.11])
+        _AV = (_A3.sum(2) > 0.03).astype(np.float64)
+
+        def _integ(x):
+            return np.pad(np.cumsum(np.cumsum(x, 0), 1), ((1, 0), (1, 0)))
+
+        _IA = [_integ(_A3[..., k]) for k in range(3)]
+        _IL, _IL2, _IV = _integ(_AL), _integ(_AL * _AL), _integ(_AV)
+
+        def _box(I, S, ys, xs):
+            return I[ys + S, xs + S] - I[ys, xs + S] - I[ys + S, xs] + I[ys, xs]
+        _sw_used = []
+        VF = [[] for _ in range(NVF)]
+        for _fi, _f in enumerate(FV):
+            for _v in _f:
+                VF[_v].append(_fi)
     for root, fis in patches.items():
         pv = np.unique(np.concatenate([FV[fi] for fi in fis]))
         rl = ok_loops[np.isin(ok_v, pv[rim_v[pv]])]
+        # behind his head too: the patch where the figure's hair lay on its mantle, painted one flat colour, read in
+        # Unreal as a dark brown board with the mantle's ragged edge round it, between his hair's locks (--nape-flat)
+        _behind_p = FC[fis, 1].mean() > HEAD_AX[1] - 0.03 and FC[fis, 2].mean() > CHIN - 0.45 and "--nape-flat" not in sys.argv
+        if _swatch and len(rl) and (HOLEF[fis].mean() > 0.5 or _behind_p):
+            _tgt = np.median(VCA[LI[rl]], axis=0)
+            _flat = float(arg("--swatch-flat", "0.6"))
+            if _behind_p:
+                # the rim there is half the figure's pale hair: the mantle is the darker half
+                _lr = VCA[LI[rl]] @ np.array([0.3, 0.59, 0.11])
+                # (the darker half's middle read in Unreal as a paler, flatter grey than the mantle round it: --nape-tone-pct)
+                _tgt = np.median(VCA[LI[rl[_lr <= np.percentile(_lr, float(arg("--nape-tone-pct", "25")))]]], axis=0)
+                # flatter (at 0.6 the window had brown bands across it), and the mantle's ragged edge round the patch, still
+                # carrying the paint of the shadows between the figure's hair strands (dark shards), painted with it too
+                _flat = float(arg("--nape-swatch-flat", "1.0"))
+                _gr = set(int(f) for f in fis)
+                for _ in range(int(arg("--nape-paint-rings", "2"))):
+                    _add = set()
+                    for f in _gr:
+                        for nb in FNB[f]:
+                            nb = int(nb)
+                            if nb not in _gr and KEEPF[nb] and not COVER[nb] and LAB[nb] != OHAT and \
+                                    FC[nb, 1] > HEAD_AX[1] - 0.03 and FC[nb, 2] > CHIN - 0.45:
+                                _add.add(nb)
+                    _gr |= _add
+                fis = sorted(_gr)
+                pv = np.unique(np.concatenate([FV[fi] for fi in fis]))
+                if "--nape-tone-rim" not in sys.argv:
+                    # the colour of the mantle ROUND the patch (4-12 cm out), not of its rim, which still carries the
+                    # figure's brown hair shadows: from the rim's darkest quarter the patch read light brown beside his hair
+                    _kd = kdtree.KDTree(len(fis))
+                    for i_, f_ in enumerate(fis):
+                        _kd.insert(Vector(FC[f_]), i_)
+                    _kd.balance()
+                    _lo, _hi = [float(x) for x in arg("--nape-tone-ring", "0.04,0.12").split(",")]
+                    _gs = set(fis)
+                    _cand = np.nonzero(KEEPF & ~COVER & (LAB != OHAT) & (FC[:, 1] > HEAD_AX[1] - 0.03) &
+                                       (np.abs(FC[:, 2] - FC[fis, 2].mean()) < 0.35))[0]
+                    _rf2 = [int(f_) for f_ in _cand if int(f_) not in _gs and _lo <= _kd.find(Vector(FC[f_]))[2] <= _hi]
+                    if len(_rf2) > 20:
+                        _rl2 = np.array([l for f_ in _rf2 for l in fme.polygons[f_].loop_indices])
+                        _tgt = np.median(VCA[LI[_rl2]], axis=0)
+            # the cloth's scale round the patch: 3D area over picture area of the kept faces at its rim
+            _rf = [fi for fi in set(int(f) for v in pv[rim_v[pv]] for f in VF[v]) if KEEPF[fi] and not COVER[fi]]
+            _a3 = _auv = 0.0
+            for fi in _rf:
+                _pl = fme.polygons[fi]
+                _u = UVL[list(_pl.loop_indices)] * np.array([_aw, _ah])
+                _q = P2[list(_pl.vertices)]
+                for k in range(1, len(_u) - 1):
+                    _a3 += 0.5 * np.linalg.norm(np.cross(_q[k] - _q[0], _q[k + 1] - _q[0]))
+                    _auv += 0.5 * abs(np.cross(_u[k] - _u[0], _u[k + 1] - _u[0]))
+            _mpp = math.sqrt(_a3 / max(_auv, 1e-9)) if _auv > 0 else 0.002
+            _q = P2[pv]
+            _c = _q.mean(0)
+            _ev = np.linalg.eigh(np.cov((_q - _c).T))[1]
+            _xy = (_q - _c) @ _ev[:, [2, 1]]
+            _S = int(min(max(np.ptp(_xy, axis=0).max() / _mpp + 8, 16), 400))
+            if _behind_p and _S > int(arg("--nape-swatch-px", "110")):
+                # no flat window of the mantle that big (a 230 px one had a band of another island across it): a smaller
+                # one, the cloth's weave stretched over the patch (behind his hair)
+                _S2 = int(arg("--nape-swatch-px", "110"))
+                _mpp = _mpp * (_S - 8) / float(_S2 - 8)
+                _S = _S2
+            _st = 6
+            ys, xs = np.meshgrid(np.arange(0, _ah - _S - 1, _st), np.arange(0, _aw - _S - 1, _st), indexing="ij")
+            n_ = float(_S * _S)
+            _ok = _box(_IV, _S, ys, xs) >= n_ - 0.5
+            _mc = np.stack([_box(I, _S, ys, xs) / n_ for I in _IA], -1)
+            _ml = _box(_IL, _S, ys, xs) / n_
+            _sd = np.sqrt(np.maximum(_box(_IL2, _S, ys, xs) / n_ - _ml ** 2, 0))
+            _score = np.linalg.norm(_mc - _tgt, axis=-1) + _flat * _sd
+            _score[~_ok] = 1e9
+            _k = int(np.argmin(_score))
+            if _score.flat[_k] < 1e8:
+                _y0, _x0 = ys.flat[_k], xs.flat[_k]
+                _cen = np.array([_x0 + _S / 2.0, _y0 + _S / 2.0])
+                _uvv = (_cen + _xy / _mpp) / np.array([_aw, _ah])
+                _vmap = {int(v): _uvv[i] for i, v in enumerate(pv)}
+                for fi in fis:
+                    for l in fme.polygons[fi].loop_indices:
+                        UVF[l] = _vmap[int(LI[l])]
+                _sw_used.append((len(fis), _S, round(float(_mpp) * 1000, 2), round(float(_score.flat[_k]), 3)))
+                continue
         if len(rl) == 0:
             for fi in fis:
                 for l in fme.polygons[fi].loop_indices:
@@ -1737,6 +2204,9 @@ if cover_loops:
             for l in fme.polygons[fi].loop_indices:
                 UVF[l] = UVL[_p]
     STATS["cover_patches"] = len(patches)
+    if _swatch:
+        STATS["hole_swatches"] = _sw_used
+        print("FIT patches by the hands and behind the neck painted with swatches (faces, px, mm/px, score):", _sw_used)
 # the hat's insides (the drooping back brim's underside, the wall behind his neck) were painted from the sheet with the
 # pale hair that hangs below them: a grey board under the back brim in Unreal; they take the felt's dark underside
 _rad = FC[:, :2] - HEAD_AX[:2]
@@ -1906,6 +2376,95 @@ if arg("--albedo-out", "") and ALBEDO:
             _new[_skinish] = _felt
         STATS["hat_skin_texels"] = int(_skinish.sum())
         print("FIT hat: %d skin-coloured texels repainted as felt" % int(_skinish.sum()))
+    # the figure's pale curls painted onto the hood's back below its hair (the sheet's hair lay on it): hidden under our
+    # long hair before, a pale curl on the dark hood once the hair ends between the shoulder blades. Pale grey blobs
+    # there (not the thin stitches: an opening of --hood-pale-open texels) take the hood's own colour
+    # (--keep-hood-hair for the old)
+    if "--keep-hood-hair" not in sys.argv:
+        _bf = np.nonzero((LAB == MANTLE) & (FC[:, 1] > HEAD_AX[1] + 0.03) & (np.abs(FC[:, 0] - HEAD_AX[0]) < 0.28)
+                         & (FC[:, 2] > CHIN - float(arg("--hood-pale-reach", "0.45"))) & (FC[:, 2] < CHIN + 0.05))[0]
+        BM_ = np.zeros((_h, _w), bool)
+        BMC = np.zeros((_h, _w), bool)       # where the figure's curls hung (down to about his hair's V): thin strands too
+        _creach = float(arg("--hood-curl-reach", "0.24"))
+        for fi in _bf:
+            _curl = FC[fi, 2] > CHIN - _creach and abs(FC[fi, 0] - HEAD_AX[0]) < float(arg("--hood-curl-halfw", "0.17"))
+            px_ = (UVF[list(fme.polygons[fi].loop_indices)] % 1.0) * np.array([_w, _h])
+            for k in range(1, len(px_) - 1):
+                tri = np.array([px_[0], px_[k], px_[k + 1]])
+                x0, y0 = np.floor(tri.min(0)).astype(int)
+                x1, y1 = np.ceil(tri.max(0)).astype(int)
+                x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, _w - 1), min(y1, _h - 1)
+                if x1 < x0 or y1 < y0:
+                    continue
+                gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+                a_, b_, c_ = tri
+                den = (b_[1] - c_[1]) * (a_[0] - c_[0]) + (c_[0] - b_[0]) * (a_[1] - c_[1])
+                if abs(den) < 1e-12:
+                    continue
+                l1 = ((b_[1] - c_[1]) * (gx - c_[0]) + (c_[0] - b_[0]) * (gy - c_[1])) / den
+                l2 = ((c_[1] - a_[1]) * (gx - c_[0]) + (a_[0] - c_[0]) * (gy - c_[1])) / den
+                _in = (l1 >= -0.02) & (l2 >= -0.02) & (1 - l1 - l2 >= -0.02)
+                BM_[y0:y1 + 1, x0:x1 + 1] |= _in
+                if _curl:
+                    BMC[y0:y1 + 1, x0:x1 + 1] |= _in
+        if BM_.any():
+            _Lm = _new @ np.array([0.2126, 0.7152, 0.0722])
+            _mx, _mn = _new.max(2), _new.min(2)
+            _sat = (_mx - _mn) / np.maximum(_mx, 1e-6)
+            _med = float(np.median(_Lm[BM_]))
+            _pale = BM_ & (_Lm > float(arg("--hood-pale-k", "2.2")) * _med) & (_sat < 0.35)
+
+            def _er(m):
+                return m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
+
+            def _di(m):
+                return m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+            _o = _pale.copy()
+            _no = int(arg("--hood-pale-open", "3"))
+            for _ in range(_no):
+                _o = _er(_o)
+            for _ in range(_no + 3):
+                _o = _di(_o)
+            _o &= BM_
+            if "--hood-curls-thick" not in sys.argv:
+                # the thin painted strands too, where the figure's curls hung (opened by 3 texels they were all left: pale
+                # curls round his hair's point in Unreal; over the whole back the mantle's own speckle went too, in blotches)
+                _t = _pale & BMC
+                for _ in range(int(arg("--hood-curl-open", "1"))):
+                    _t = _er(_t)
+                for _ in range(int(arg("--hood-curl-open", "1")) + 2):
+                    _t = _di(_t)
+                _o |= _t & BMC
+            if _o.any():
+                _dark = BM_ & ~_di(_di(_pale)) & (_Lm <= np.percentile(_Lm[BM_], 60))
+                _hood = np.median(_new[_dark], axis=0) if _dark.any() else np.median(_new[BM_], axis=0)
+                if "--hood-pale-flat" in sys.argv:
+                    _gr = np.clip(_Lm / max(float(np.median(_Lm[_o])), 1e-4), 0.75, 1.25) ** 0.5
+                    _new[_o] = _hood[None] * _gr[_o][:, None]
+                else:
+                    # filled from the darker mantle round each texel (a box blur, twice, of the texels kept), not one flat
+                    # colour (flat squares on the speckled cloth)
+                    _ys, _xs = np.nonzero(_o)
+                    _r = int(arg("--hood-fill-r", "9"))
+                    y0_, y1_ = max(_ys.min() - 4 * _r, 0), min(_ys.max() + 4 * _r + 1, _h)
+                    x0_, x1_ = max(_xs.min() - 4 * _r, 0), min(_xs.max() + 4 * _r + 1, _w)
+                    _keep = (BM_ & ~_di(_di(_pale)))[y0_:y1_, x0_:x1_].astype(np.float64)
+                    _sub = _new[y0_:y1_, x0_:x1_]
+
+                    def _box(a):
+                        for ax_ in (0, 1):
+                            c_ = np.cumsum(np.pad(a, [(_r + 1, _r) if i == ax_ else (0, 0) for i in range(a.ndim)], mode="edge"), axis=ax_)
+                            a = (np.take(c_, np.arange(2 * _r + 1, c_.shape[ax_]), axis=ax_) -
+                                 np.take(c_, np.arange(0, c_.shape[ax_] - 2 * _r - 1), axis=ax_)) / (2 * _r + 1)
+                        return a
+                    _num = _box(_box(_sub * _keep[..., None]))
+                    _den = _box(_box(_keep))[..., None]
+                    _fill = np.where(_den > 1e-3, _num / np.maximum(_den, 1e-6), _hood[None, None])
+                    _om = _o[y0_:y1_, x0_:x1_]
+                    _sub[_om] = _fill[_om]
+                    _new[y0_:y1_, x0_:x1_] = _sub
+            STATS["hood_pale_texels"] = int(_o.sum())
+            print("FIT hood: %d pale texels (the figure's curls) repainted as hood (median lum %.3f)" % (int(_o.sum()), _med))
     _new = np.where(_new <= 0.0031308, _new * 12.92, 1.055 * _new ** (1 / 2.4) - 0.055)
     _out = np.concatenate([_new, APX[:, :, 3:4]], 2).astype(np.float32)
     _oi = bpy.data.images.new("albedo_levelled", _w, _h, alpha=True)
@@ -1916,6 +2475,485 @@ if arg("--albedo-out", "") and ALBEDO:
     STATS["hat_level_gain_by_angle"] = np.round(_gb, 2).tolist()
     print("FIT hat paint levelled: front lum %.3f; gain by angle from the back: %s; %d texels raised -> %s" % (
         _front, np.round(_gb, 2).tolist(), int((G > 1.001).sum()), arg("--albedo-out", "")))
+    if DEBUG:
+        # the finished paint on the kept pieces as worn (what Unreal draws), by the hands and behind the head
+        _uvw = (UVF % 1.0) * np.array([_w, _h])
+        _cl = _out[np.minimum(_uvw[:, 1].astype(int), _h - 1), np.minimum(_uvw[:, 0].astype(int), _w - 1), :3]
+        _vf = np.zeros((NVF, 3))
+        np.add.at(_vf, LI, _cl)
+        _vf /= np.maximum(np.bincount(LI, minlength=NVF), 1)[:, None]
+        fme.vertices.foreach_set("co", P3.astype(np.float32).ravel())
+        fme.update()
+        _keep_me = fme.copy()
+        _bm = bmesh.new()
+        _bm.from_mesh(_keep_me)
+        _bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(_bm, geom=[_bm.faces[i] for i in np.nonzero(~KEEPF)[0]], context="FACES_ONLY")
+        _bm.to_mesh(_keep_me)
+        _bm.free()
+        _full_me = FIT.data
+        FIT.data = _keep_me
+        fme = _keep_me
+        bpy.context.scene.display.shading.show_backface_culling = True
+        debug_views("i_final_hands", cols=_vf, box=(-0.45, 0.45, 0.70, 1.25), px=900, views=("front", "left", "right"))
+        debug_views("i_final_head", cols=_vf, box=(-0.3, 0.3, 1.25, 1.95), px=800, views=("back", "left"))
+        _hcol = _vf.copy()
+        _hcol[np.bincount(np.concatenate([FV[fi] for fi in np.nonzero(HOLEF & COVER)[0]]) if (HOLEF & COVER).any() else np.zeros(0, int), minlength=NVF) > 0] = [1.0, 0.0, 1.0]
+        debug_views("i_final_hands_holes", cols=_hcol, box=(-0.45, 0.45, 0.70, 1.25), px=900, views=("front",))
+        bpy.context.scene.display.shading.show_backface_culling = False
+        FIT.data = _full_me
+        fme = _full_me
+
+# ------------------------------------------------------------------ the lining beside his hands
+# his own hip and thigh skin round where the figure's hand was, lifted off it by up to --lining-off (less where the robe
+# is nearer, so it never shows through the skirt), skinned with his body's own weights and morphs and painted with a
+# swatch of the sheet's robe cloth: seen only through the gap the figure's hand left in the skirt
+LINING = None
+# and behind his neck: the figure's hair, fused to its mantle there, was cut away with the faces round it (they hung from
+# the brim as a board, and as strips and flaps either side of his neck) and left a hole in the mantle's back about a
+# third of his shoulders wide, through which the inside of the front collar showed as dark brown shards between the hair
+# locks. --nape-lining lines his own upper back and nape under it the same way (tried: it lined only his nape, two flaps
+# above the collar; the 'hole' was the patch below painted one flat dark colour, now a swatch of the mantle)
+NAPE_SEED = np.zeros(0, int)
+if "--nape-lining" in sys.argv:
+    NAPE_SEED = np.nonzero((LAB == CUT) & (FC[:, 1] > HEAD_AX[1] + 0.01) & (FC[:, 2] < CHIN - float(arg("--nape-lining-top", "0.02"))) &
+                           (FC[:, 2] > CHIN - float(arg("--nape-lining-depth", "0.32"))) & (np.abs(FC[:, 0] - HEAD_AX[0]) < 0.24))[0]
+if (len(HOLE_CUT) or len(NAPE_SEED)) and "--no-lining" not in sys.argv:
+    _hc = FC[HOLE_CUT] if len(HOLE_CUT) else np.full((1, 3), 99.0)
+    _hk2 = kdtree.KDTree(len(_hc))
+    for i, c in enumerate(_hc):
+        _hk2.insert(Vector(c), i)
+    _hk2.balance()
+    _nc = FC[NAPE_SEED] if len(NAPE_SEED) else np.full((1, 3), 99.0)
+    _hk4 = kdtree.KDTree(len(_nc))
+    for i, c in enumerate(_nc):
+        _hk4.insert(Vector(c), i)
+    _hk4.balance()
+    _nreach = float(arg("--nape-lining-reach", "0.07"))
+
+    def _is_nape(c):
+        return len(NAPE_SEED) and c[1] > HEAD_AX[1] - 0.01 and c[2] < CHIN - 0.03 and _hk4.find(Vector(c))[2] < _nreach
+    _reach = float(arg("--lining-reach", "0.10"))
+    # and round his own hands: the skirt cut where his hand lies on it (within --hand-gap) left holes there too, his
+    # dark trousers showing as black shards beside his left hand (--lining-hand-reach 0 for none)
+    _hreach2 = float(arg("--lining-hand-reach", "0.13"))
+    _hsk2 = np.nonzero(SKIN & (HANDW > 0.5))[0]
+    _hk3 = kdtree.KDTree(max(len(_hsk2), 1))
+    for i in _hsk2:
+        _hk3.insert(Vector(POSED[i]), int(i))
+    _hk3.balance()
+    _lp = [p_ for p_ in _trunk_polys if _hk2.find(Vector(POSED[p_].mean(0)))[2] < _reach
+           or (_hreach2 > 0 and len(_hsk2) and _hk3.find(Vector(POSED[p_].mean(0)))[2] < _hreach2)
+           or _is_nape(POSED[p_].mean(0))]
+    _lp_nape = np.array([bool(_is_nape(POSED[p_].mean(0))) for p_ in _lp])
+    if _lp:
+        _lv = np.unique(np.concatenate([np.array(p_) for p_ in _lp]))
+        _lmap = {int(v): j for j, v in enumerate(_lv)}
+
+        def _vn(Pts):
+            n_ = np.zeros((len(_lv), 3))
+            for p_ in _lp:
+                q = Pts[p_]
+                fn = np.zeros(3)
+                for k in range(1, len(q) - 1):
+                    fn += np.cross(q[k] - q[0], q[k + 1] - q[0])
+                for v in p_:
+                    n_[_lmap[int(v)]] += fn
+            return n_ / np.maximum(np.linalg.norm(n_, axis=1, keepdims=True), 1e-9)
+        _nP, _nB = _vn(POSED), _vn(MA)
+        _rcode = [c_ for c_, n_ in PIECE.items() if n_ == "Robes"]
+        _rf = [FV[fi] for fi in np.nonzero(KEEPF & np.isin(LAB, _rcode))[0]]
+        _RB = BVHTree.FromPolygons([Vector(c) for c in P3], _rf)
+        # the lining stands where the skirt would: its stand-off off his skin is the robe's own where a ray along his
+        # skin's normal meets the robe, carried over the gap from the nearest such points, then evened (a lining at a
+        # fixed 2 cm lay deep inside the A-line skirt, and the robe's inside showed round it)
+        _off_max = float(arg("--lining-off", "0.09"))
+        _hitd = np.full(len(_lv), np.nan)
+        for j, v in enumerate(_lv):
+            o_ = POSED[v] + _nP[j] * 0.002
+            hit = _RB.ray_cast(Vector(o_), Vector(_nP[j]), 0.25)
+            if hit[0] is not None and hit[3] < _off_max + 0.03:
+                _hitd[j] = max(0.004, hit[3] - float(arg("--lining-under", "0.012")))
+        _hj = np.nonzero(~np.isnan(_hitd))[0]
+        _off = np.full(len(_lv), 0.022)
+        if len(_hj):
+            _hkd = kdtree.KDTree(len(_hj))
+            for i, j in enumerate(_hj):
+                _hkd.insert(Vector(POSED[_lv[j]]), i)
+            _hkd.balance()
+            for j in range(len(_lv)):
+                if not np.isnan(_hitd[j]):
+                    _off[j] = _hitd[j]
+                    continue
+                nn = _hkd.find_n(Vector(POSED[_lv[j]]), 8)
+                ww = np.array([1.0 / max(d_, 0.005) ** 2 for _, _, d_ in nn])
+                _off[j] = float((ww * np.array([_hitd[_hj[i]] for _, i, _ in nn])).sum() / ww.sum())
+        _ladj = [set() for _ in range(len(_lv))]
+        for p_ in _lp:
+            q = [_lmap[int(v)] for v in p_]
+            for k in range(len(q)):
+                _ladj[q[k]].add(q[k - 1])
+                _ladj[q[k - 1]].add(q[k])
+        _ladj = [np.array(sorted(a_), int) for a_ in _ladj]
+        for _ in range(int(arg("--lining-even", "12"))):
+            _off = 0.5 * _off + 0.5 * np.array([_off[a_].mean() if len(a_) else _off[j] for j, a_ in enumerate(_ladj)])
+        # never above the robe where the robe is (evened, it came through the skirt's folds in strips)
+        _hm = ~np.isnan(_hitd)
+        _off[_hm] = np.minimum(_off[_hm], _hitd[_hm])
+        _off = np.clip(_off, 0.004, _off_max)
+        _w = W[_lv].copy()
+        _o6 = np.argsort(-_w, axis=1)
+        _w[np.arange(len(_lv))[:, None], _o6[:, 6:]] = 0.0
+        _w /= np.maximum(_w.sum(1, keepdims=True), 1e-9)
+        LINING = {"faces": [[_lmap[int(v)] for v in p_] for p_ in _lp],
+                  "posed": POSED[_lv] + _nP * _off[:, None],
+                  "pbase": CO[_lv] + _nB * _off[:, None],
+                  "w": _w,
+                  "bd": {k: DELTA[k][_lv] for k in BD},
+                  "uv": np.zeros((len(_lv), 2))}
+        # the swatch: a window of the sheet's cloth with no seam or edge, of the colour of the skirt round the gap
+        _near_robe = np.array([fi for fi in np.nonzero(KEEPF & np.isin(LAB, _rcode))[0]
+                               if _hk2.find(Vector(FC[fi]))[2] < 0.06], int)
+        _tgt = np.median(VCA[np.concatenate([FV[fi] for fi in _near_robe])], axis=0) if len(_near_robe) else np.median(VCA, axis=0)
+        _A3 = APX[..., :3].astype(np.float64)
+        _ah, _aw = _A3.shape[:2]
+        _AL = _A3 @ np.array([0.3, 0.59, 0.11])
+
+        def _integ(x):
+            return np.pad(np.cumsum(np.cumsum(x, 0), 1), ((1, 0), (1, 0)))
+
+        def _box(I, S_, ys_, xs_):
+            return I[ys_ + S_, xs_ + S_] - I[ys_, xs_ + S_] - I[ys_ + S_, xs_] + I[ys_, xs_]
+        _IA = [_integ(_A3[..., k]) for k in range(3)]
+        _IL, _IL2, _IV = _integ(_AL), _integ(_AL * _AL), _integ((_A3.sum(2) > 0.03).astype(np.float64))
+        # the cloth's scale: 3D area over picture area of the robe faces round the gap
+        _a3 = _auv = 0.0
+        for fi in _near_robe:
+            _pl = fme.polygons[fi]
+            _u = UVL[list(_pl.loop_indices)] * np.array([_aw, _ah])
+            _q = P3[list(_pl.vertices)]
+            for k in range(1, len(_u) - 1):
+                _a3 += 0.5 * np.linalg.norm(np.cross(_q[k] - _q[0], _q[k + 1] - _q[0]))
+                _auv += 0.5 * abs(np.cross(_u[k] - _u[0], _u[k + 1] - _u[0]))
+        _mpp = math.sqrt(_a3 / _auv) if _auv > 0 else 0.0012
+        _nv = np.zeros(len(_lv), bool)
+        for p_, isn in zip(_lp, _lp_nape):
+            if isn:
+                _nv[[_lmap[int(v)] for v in p_]] = True
+        _near_mantle = np.array([fi for fi in np.nonzero(KEEPF & np.isin(LAB, _rcode))[0]
+                                 if _hk4.find(Vector(FC[fi]))[2] < 0.08], int) if len(NAPE_SEED) else np.zeros(0, int)
+        _tgt_n = np.median(VCA[np.concatenate([FV[fi] for fi in _near_mantle])], axis=0) if len(_near_mantle) else _tgt
+        _tgt_h = _tgt
+        for sgn, grp in ((-1.0, 0), (1.0, 0), (0.0, 1)):
+            _tgt = _tgt_n if grp else _tgt_h
+            _sel = np.nonzero(_nv)[0] if grp else np.nonzero((np.sign(LINING["posed"][:, 0]) == sgn) & ~_nv)[0]
+            if len(_sel) < 3:
+                continue
+            _q = LINING["posed"][_sel]
+            _c = _q.mean(0)
+            _ev = np.linalg.eigh(np.cov((_q - _c).T))[1]
+            _xy = (_q - _c) @ _ev[:, [2, 1]]
+            _S = int(min(max(np.ptp(_xy, axis=0).max() / _mpp + 8, 16), 600))
+            ys, xs = np.meshgrid(np.arange(0, _ah - _S - 1, 6), np.arange(0, _aw - _S - 1, 6), indexing="ij")
+            n_ = float(_S * _S)
+            _ok = _box(_IV, _S, ys, xs) >= n_ - 0.5
+            _mc = np.stack([_box(I, _S, ys, xs) / n_ for I in _IA], -1)
+            _ml = _box(_IL, _S, ys, xs) / n_
+            _sd = np.sqrt(np.maximum(_box(_IL2, _S, ys, xs) / n_ - _ml ** 2, 0))
+            _score = np.linalg.norm(_mc - _tgt, axis=-1) + float(arg("--swatch-flat", "0.6")) * _sd
+            _score[~_ok] = 1e9
+            _k = int(np.argmin(_score))
+            _cen = np.array([xs.flat[_k] + _S / 2.0, ys.flat[_k] + _S / 2.0])
+            LINING["uv"][_sel] = (_cen + _xy / _mpp) / np.array([_aw, _ah])
+        STATS["lining"] = {"faces": len(_lp), "verts": int(len(_lv)), "off_median": round(float(np.median(_off)), 4),
+                           "mm_per_px": round(_mpp * 1000, 2), "nape_faces": int(_lp_nape.sum()), "nape_seed": int(len(NAPE_SEED))}
+        print("FIT lining behind the neck: %d faces (round %d cut faces of the mantle's back)" % (int(_lp_nape.sum()), len(NAPE_SEED)))
+        print("FIT lining beside the hands: %d faces of his hip and thigh, lifted %.3f (median), swatch at %.2f mm/px" % (
+            len(_lp), float(np.median(_off)), _mpp * 1000))
+
+# ------------------------------------------------------------------ the hood rolled behind his neck
+# the sheet's hood lies bunched behind his neck up to the hat's brim and his hair falls over it. The generated mantle's
+# hood was fused with the figure's hair and the back brim and is cut away (above), so the mantle's top stood at the
+# collar a hand below the brim: from the side his bare neck showed with a gap behind it, from behind his neck showed
+# beside the hair's V. A roll of mantle cloth is laid round the back of his neck from inside the collar to just under
+# the brim: two-sided (Unreal draws one side), with folds, skinned like the collar, painted with a swatch of the mantle
+# (--no-hood-roll for none; --roll-* below)
+ROLL = None
+if "--no-hood-roll" not in sys.argv and "Robes" in WANT:
+    _rc = [c_ for c_, n_ in PIECE.items() if n_ == "Robes"]
+    _rv = np.nonzero(np.isin(VPIECE, _rc))[0]
+    _hv = np.nonzero(VPIECE == OHAT)[0]
+    _RP = PB[_rv]                                                   # the mantle in the bind pose, his sliders on
+    _HP = PBASE[_hv] * HAT_S + np.array([0.0, 0.0, HAT_DZ])        # the hat as seated on him
+    _nm = SKIN & (np.abs(MA[:, 0]) < 0.08) & (np.abs(MA[:, 2] - CHIN) < 0.012)
+    _ay = float(MA[_nm, 1].mean())                                  # his neck's upright axis (x 0, y _ay)
+    _SB = BVHTree.FromPolygons([Vector(c) for c in MA], SKIN_POLYS)
+
+    def _ang(P):
+        return np.arctan2(P[:, 0], P[:, 1] - _ay)                   # 0 = straight behind him
+    _aR, _dR = _ang(_RP), np.hypot(_RP[:, 0], _RP[:, 1] - _ay)
+    _aH, _dH = _ang(_HP), np.hypot(_HP[:, 0], _HP[:, 1] - _ay)
+
+    def _skin_out(z, th):
+        # the outermost skin (neck, shoulders) from the axis in this direction: a ray from outside inwards
+        dv = np.array([math.sin(th), math.cos(th), 0.0])
+        o = np.array([0.0, _ay, z]) + dv * 0.5
+        hit = _SB.ray_cast(Vector(o), Vector(-dv), 0.5)
+        return 0.5 - hit[3] if hit[0] is not None else 0.0
+    # (to 105 degrees, tapered over the last 28, its ends stood at the brim beside his ears and the locks from his temples
+    # ran along their tops, out level beside his face; the sheet's hood edge comes down from behind the ear)
+    _span = math.radians(float(arg("--roll-span", "95")))
+    _ths = np.radians(np.arange(-math.degrees(_span), math.degrees(_span) + 0.01, float(arg("--roll-step", "3"))))
+    _nt = len(_ths)
+    _rz, _rd, _hz = np.full(_nt, np.nan), np.full(_nt, np.nan), np.full(_nt, np.nan)
+    for i, th in enumerate(_ths):
+        sr = (np.abs(np.angle(np.exp(1j * (_aR - th)))) < math.radians(5)) & (_dR < 0.32) & (_RP[:, 2] > CHIN - 0.17) & (_RP[:, 2] < EYE_Z)
+        if sr.any():
+            k = int(np.argmax(_RP[sr, 2]))
+            _rz[i], _rd[i] = _RP[sr, 2][k], _dR[sr][k]
+    _ok = ~np.isnan(_rz)
+    _rz = np.interp(np.arange(_nt), np.nonzero(_ok)[0], _rz[_ok])
+    _rd = np.interp(np.arange(_nt), np.nonzero(_ok)[0], _rd[_ok])
+
+    def _even1(v, rounds):
+        for _ in range(rounds):
+            v = np.concatenate([[v[0]], 0.25 * v[:-2] + 0.5 * v[1:-1] + 0.25 * v[2:], [v[-1]]])
+        return v
+    # the mantle's top is ragged (teeth where the figure's hair was cut): its outline taken through a running median
+    _rz = _even1(np.array([np.median(_rz[max(0, i - 2):i + 3]) for i in range(_nt)]), 4)
+    _rd = _even1(np.array([np.median(_rd[max(0, i - 2):i + 3]) for i in range(_nt)]), 4)
+    # the mantle's outer surface round his back, column by column and height by height (the most outward cloth there)
+    _zg = np.arange(CHIN - 0.32, EYE_Z, 0.01)
+    _env = np.full((_nt, len(_zg)), np.nan)
+    for i, th in enumerate(_ths):
+        sc_ = (np.abs(np.angle(np.exp(1j * (_aR - th)))) < math.radians(5)) & (_dR < 0.40)
+        if not sc_.any():
+            continue
+        zz, dd = _RP[sc_, 2], _dR[sc_]
+        for h, zq in enumerate(_zg):
+            m_ = np.abs(zz - zq) < 0.012
+            if m_.any():
+                _env[i, h] = dd[m_].max()
+    for i in range(_nt):
+        ok_ = ~np.isnan(_env[i])
+        _env[i] = np.interp(_zg, _zg[ok_], _env[i, ok_]) if ok_.any() else 0.0
+    _env = np.array([np.median(_env[max(0, i - 2):i + 3], axis=0) for i in range(_nt)])
+    for _ in range(3):
+        _env[1:-1] = 0.5 * _env[1:-1] + 0.25 * (_env[:-2] + _env[2:])
+
+    def _env_at(i, z):
+        return float(np.interp(z, _zg, _env[i]))
+    # its bottom lies OVER the mantle (tucked inside it, the hair laid on the roll met the collar's edge as a 4 cm step
+    # and looped out 10-15 cm behind his back), lower in the middle like the sheet's hood, which hangs to his shoulder
+    # blades there (and covers the mantle's ragged V)
+    _drop = float(arg("--roll-drop", "0.10"))
+    _dw = np.clip(1.0 - np.abs(_ths) / math.radians(float(arg("--roll-drop-span", "60"))), 0, 1)
+    _dw = _dw * _dw * (3 - 2 * _dw)
+    _zb = _rz - float(arg("--roll-tuck", "0.04")) - _drop * _dw
+    _over = float(arg("--roll-over", "0.008"))
+    _db = np.array([_env_at(i, _zb[i]) + _over for i in range(_nt)])
+    # off the skin under the brim (his hair lies between). At 0.03 the roll hugged his neck under the brim and bulged out
+    # level below it, and the back hair laid over it ran out level behind him before it fell (a bar of hair from the side);
+    # the sheet's hood stands nearly upright under the brim's back with the hair hanging over it: 0.06
+    _gap_top = float(arg("--roll-top-gap", "0.06"))
+    _zt, _dt = np.zeros(_nt), np.zeros(_nt)
+    for i, th in enumerate(_ths):
+        sh = (np.abs(np.angle(np.exp(1j * (_aH - th)))) < math.radians(6)) & (_dH < 0.30)
+        z0 = float(_HP[sh, 2].min()) if sh.any() else _rz[i] + 0.08
+        d0 = _skin_out(z0 - 0.015, th) + _gap_top
+        sh2 = sh & (_dH > d0 - 0.04) & (_dH < d0 + 0.08)
+        z1 = float(_HP[sh2, 2].min()) if sh2.any() else z0
+        _zt[i] = min(z0, z1) - float(arg("--roll-under-brim", "0.015"))
+        _dt[i] = _skin_out(_zt[i], th) + _gap_top
+    _zt, _dt = _even1(_zt, 3), _even1(_dt, 3)
+    # towards his shoulders' fronts the roll comes down into the collar
+    _ta = np.clip((_span - np.abs(_ths)) / math.radians(float(arg("--roll-taper", "45"))), 0, 1)
+    _ta = _ta * _ta * (3 - 2 * _ta)
+    _zt = np.maximum(_zb + (_zt - _zb) * _ta, _zb + 0.01)
+    _dt = _db + (_dt - _db) * np.maximum(_ta, 0.05)
+    _ns = int(arg("--roll-rows", "14"))
+    _ss = np.linspace(0, 1, _ns)
+    _bul = float(arg("--roll-bulge", "0.022"))
+    _fa = float(arg("--roll-folds", "0.009"))
+    _gap_s = float(arg("--roll-skin-gap", "0.018"))
+    _dref = float(np.median(_db))
+    _P = np.zeros((_nt, _ns, 3))
+    _rng = np.random.default_rng(int(arg("--roll-seed", "5")))
+    _ph = _rng.uniform(0, 2 * math.pi, 3)
+    for i, th in enumerate(_ths):
+        dv = np.array([math.sin(th), math.cos(th), 0.0])
+        arc = _dref * th
+        for j, s in enumerate(_ss):
+            z = _zb[i] + (_zt[i] - _zb[i]) * s
+            d = _db[i] + (_dt[i] - _db[i]) * s + _bul * math.sin(math.pi * s) ** 0.8 * _ta[i]
+            a = _fa * (1 - s) + 0.35 * _fa
+            d += a * (0.6 * math.sin(2 * math.pi * arc / 0.075 + _ph[0] + 1.5 * s) + 0.4 * math.sin(2 * math.pi * arc / 0.043 + _ph[1] - 2.0 * s))
+            if z < _rz[i] + 0.02:
+                d = max(d, _env_at(i, z) + _over * 0.9)              # over the mantle where they overlap
+            d = max(d, _skin_out(z, th) + _gap_s)
+            _P[i, j] = np.array([0.0, _ay, z]) + dv * d
+    # faces, wound to face away from his neck; an inner layer a few mm in, wound the other way
+    _thick = float(arg("--roll-thick", "0.004"))
+    _Pin = _P.copy()
+    for i, th in enumerate(_ths):
+        _Pin[i, :, :2] -= np.array([math.sin(th), math.cos(th)]) * _thick
+    _pts = np.concatenate([_P.reshape(-1, 3), _Pin.reshape(-1, 3)])
+    _no = _nt * _ns
+
+    def _vid(i, j, inner=False):
+        return i * _ns + j + (_no if inner else 0)
+    _faces = []
+    for i in range(_nt - 1):
+        for j in range(_ns - 1):
+            q = [_vid(i, j), _vid(i + 1, j), _vid(i + 1, j + 1), _vid(i, j + 1)]
+            _faces.append(q)
+    _q = _pts[_faces[len(_faces) // 2]]
+    _fn = np.cross(_q[1] - _q[0], _q[3] - _q[0])
+    _mid = _q.mean(0)
+    _out = np.array([_mid[0], _mid[1] - _ay, 0.0])
+    if float(_fn @ _out) < 0:
+        _faces = [q[::-1] for q in _faces]
+    _faces += [[v + _no for v in q[::-1]] for q in list(_faces)]
+    # skinned like the skin under it (the head's share to the neck: a hood does not turn with the head), the bottom
+    # row blended into the collar's own weights, evened over the grid
+    _hb = [b for b in ("head", "neck_02") if b in BONES]
+    _nb1 = BONES.index("neck_01") if "neck_01" in BONES else None
+    _near = np.array([KD_BIND.find(Vector(p))[1] for p in _pts])
+    _w = W[_near].copy()
+    if _nb1 is not None:
+        for b in _hb:
+            _w[:, _nb1] += _w[:, BONES.index(b)]
+            _w[:, BONES.index(b)] = 0.0
+    _KR = kdtree.KDTree(len(_rv))
+    for i, v in enumerate(_rv):
+        _KR.insert(Vector(PB[v]), i)
+    _KR.balance()
+    _wr = WV[_rv[np.array([_KR.find(Vector(p))[1] for p in _pts])]]
+    _sv = np.tile(np.repeat(_ss[None, :], _nt, 0).reshape(-1), 2)
+    _bl = ((1 - _sv) ** 2)[:, None]
+    _w = _w * (1 - _bl) + _wr * _bl
+    _g = _w.reshape(2, _nt, _ns, -1)
+    for _ in range(int(arg("--roll-weight-rounds", "6"))):
+        _g2 = _g.copy()
+        _g2[:, 1:-1] = 0.5 * _g[:, 1:-1] + 0.25 * (_g[:, :-2] + _g[:, 2:])
+        _g2[:, :, 1:-1] = 0.5 * _g2[:, :, 1:-1] + 0.25 * (_g2[:, :, :-2] + _g2[:, :, 2:])
+        _g = _g2
+    _g[1] = _g[0]                                                    # both layers move as one
+    _w = _g.reshape(-1, _w.shape[1])
+    _o6 = np.argsort(-_w, axis=1)
+    _w[np.arange(len(_w))[:, None], _o6[:, 6:]] = 0.0
+    _w /= np.maximum(_w.sum(1, keepdims=True), 1e-9)
+    _ds = np.linalg.norm(_pts - MA[_near], axis=1)
+    _fall = 1.0 - 0.5 * smooth(0.08, 0.30, _ds)
+    _bd = {k: DELTA[k][_near] * _fall[:, None] for k in BD}
+    _pbase = _pts - sum((ASH.get(k, 0.0) * _bd[k] for k in _bd), np.zeros_like(_pts))
+    # the swatch: a strip of the sheet's mantle the colour of the mantle round his neck, as flat as can be, as tall as
+    # the roll; along the roll it is laid back and forth (mirrored at whole columns) so no seam shows
+    _nearm = np.nonzero(KEEPF & np.isin(LAB, _rc) & (FC[:, 2] > CHIN - 0.16) & (FC[:, 1] > _ay) & (np.abs(FC[:, 0]) < 0.25))[0]
+    # its tone: the darker side of the mantle round his neck (it slopes up to the light; the median read pale grey in
+    # Unreal beside the mantle's painted folds); --roll-tone-pct a,b: the band of the mantle's colours by brightness
+    _vc = VCA[np.concatenate([FV[fi] for fi in _nearm])] if len(_nearm) else VCA
+    _vl = _vc @ np.array([0.3, 0.59, 0.11])
+    _pa, _pb = [float(x) for x in arg("--roll-tone-pct", "15,35").split(",")]
+    _band = (_vl >= np.percentile(_vl, _pa)) & (_vl <= np.percentile(_vl, _pb))
+    _tgt = _vc[_band].mean(0) if _band.any() else np.median(_vc, axis=0)
+    _A3 = APX[..., :3].astype(np.float64)
+    _ah, _aw = _A3.shape[:2]
+    _AL = _A3 @ np.array([0.3, 0.59, 0.11])
+    _a3 = _auv = 0.0
+    for fi in _nearm[:400]:
+        _pl = fme.polygons[fi]
+        _u = UVL[list(_pl.loop_indices)] * np.array([_aw, _ah])
+        _q3 = P3[list(_pl.vertices)]
+        for k in range(1, len(_u) - 1):
+            _a3 += 0.5 * np.linalg.norm(np.cross(_q3[k] - _q3[0], _q3[k + 1] - _q3[0]))
+            _auv += 0.5 * abs(np.cross(_u[k] - _u[0], _u[k + 1] - _u[0]))
+    _mpp = math.sqrt(_a3 / _auv) if _auv > 0 else 0.0012
+    _vlen = np.zeros((_nt, _ns))
+    _vlen[:, 1:] = np.cumsum(np.linalg.norm(np.diff(_P, axis=1), axis=2), axis=1)
+    _vmax = float(_vlen.max())
+
+    def _integ(x):
+        return np.pad(np.cumsum(np.cumsum(x, 0), 1), ((1, 0), (1, 0)))
+    # the window must lie inside one island of the mantle's own cloth (a window across an island's edge brought its
+    # padding and a lit brown band onto the roll): the mantle's faces drawn into a mask, eroded a few pixels
+    _M = np.zeros((_ah, _aw))
+    for fi in np.nonzero(KEEPF & (LAB == MANTLE))[0]:
+        _pl = fme.polygons[fi]
+        _u = UVL[list(_pl.loop_indices)] * np.array([_aw, _ah])
+        for k in range(1, len(_u) - 1):
+            a_, b_, c_ = _u[0], _u[k], _u[k + 1]
+            x0_, y0_ = np.floor(np.minimum(np.minimum(a_, b_), c_)).astype(int)
+            x1_, y1_ = np.ceil(np.maximum(np.maximum(a_, b_), c_)).astype(int)
+            x0_, y0_, x1_, y1_ = max(x0_, 0), max(y0_, 0), min(x1_, _aw - 1), min(y1_, _ah - 1)
+            if x1_ < x0_ or y1_ < y0_:
+                continue
+            gx, gy = np.meshgrid(np.arange(x0_, x1_ + 1) + 0.5, np.arange(y0_, y1_ + 1) + 0.5)
+            den = (b_[1] - c_[1]) * (a_[0] - c_[0]) + (c_[0] - b_[0]) * (a_[1] - c_[1])
+            if abs(den) < 1e-12:
+                continue
+            l1 = ((b_[1] - c_[1]) * (gx - c_[0]) + (c_[0] - b_[0]) * (gy - c_[1])) / den
+            l2 = ((c_[1] - a_[1]) * (gx - c_[0]) + (a_[0] - c_[0]) * (gy - c_[1])) / den
+            ins = (l1 >= -1e-3) & (l2 >= -1e-3) & (1 - l1 - l2 >= -1e-3)
+            _M[y0_:y1_ + 1, x0_:x1_ + 1][ins] = 1.0
+    _er = int(arg("--roll-swatch-erode", "4"))
+    _IM = _integ(_M)
+    _k2 = 2 * _er + 1
+    _Me = np.zeros_like(_M)
+    _Me[_er:_ah - _er, _er:_aw - _er] = (_IM[_k2:, _k2:] - _IM[:-_k2, _k2:] - _IM[_k2:, :-_k2] + _IM[:-_k2, :-_k2]) >= _k2 * _k2 - 0.5
+    _IMe = _integ(_Me)
+    _IAk = [_integ(_A3[..., k]) for k in range(3)]
+    _IL, _IL2 = _integ(_AL), _integ(_AL * _AL)
+    _best = None
+    for _sc in [float(x) for x in arg("--roll-swatch-scales", "1.0,1.3,1.7,2.2").split(",")]:
+        _mpp_s = _mpp * _sc                                          # metres per pixel on the roll (larger = coarser weave)
+        _colpx = _dref * (_ths[1] - _ths[0]) / _mpp_s
+        _Sh = int(_vmax / _mpp_s) + 2
+        _ncol = max(4, int(round(float(arg("--roll-swatch-px", "170")) / _sc / _colpx)))
+        _Sw = int(_ncol * _colpx) + 2
+        if _Sh >= _ah - 2 or _Sw >= _aw - 2:
+            continue
+
+        def _rbox(I, ys_, xs_):
+            return I[ys_ + _Sh, xs_ + _Sw] - I[ys_, xs_ + _Sw] - I[ys_ + _Sh, xs_] + I[ys_, xs_]
+        ys, xs = np.meshgrid(np.arange(0, _ah - _Sh - 1, 3), np.arange(0, _aw - _Sw - 1, 3), indexing="ij")
+        _n2 = float(_Sh * _Sw)
+        _okw = _rbox(_IMe, ys, xs) >= float(arg("--roll-swatch-inside", "0.985")) * _n2
+        if not _okw.any():
+            continue
+        _mc = np.stack([_rbox(I, ys, xs) / _n2 for I in _IAk], -1)
+        _ml = _rbox(_IL, ys, xs) / _n2
+        _sd = np.sqrt(np.maximum(_rbox(_IL2, ys, xs) / _n2 - _ml ** 2, 0))
+        _score = np.linalg.norm(_mc - _tgt, axis=-1) + float(arg("--roll-swatch-flat", "1.2")) * _sd + 0.01 * (_sc - 1)
+        _score[~_okw] = 1e9
+        _k = int(np.argmin(_score))
+        if _best is None or _score.flat[_k] < _best[0]:
+            _best = (float(_score.flat[_k]), _sc, xs.flat[_k] + 1, ys.flat[_k] + 1, _Sw, _Sh, _colpx, _ncol, _mpp_s)
+    if _best is None:                                                # no island big enough: the old, unmasked choice
+        _best = (9.0, 1.0, 4, 4, 64, int(_vmax / _mpp) + 2, _dref * (_ths[1] - _ths[0]) / _mpp, 8, _mpp)
+    _sbest, _sc, _x0, _y0, _Sw, _Sh, _colpx, _ncol, _mpp_s = _best
+    _uv = np.zeros((_no, 2))
+    for i in range(_nt):
+        c = i % (2 * _ncol)
+        c = c if c <= _ncol else 2 * _ncol - c                      # back and forth
+        for j in range(_ns):
+            _uv[i * _ns + j] = ((_x0 + c * _colpx) / _aw, (_y0 + _vlen[i, j] / _mpp_s) / _ah)
+    _uv = np.concatenate([_uv, _uv])
+    ROLL = {"faces": _faces, "posed": skin(_pts, _w, MPOSE)[0], "pbase": _pbase, "w": _w, "bd": _bd, "uv": _uv}
+    STATS["hood_roll"] = {"columns": int(_nt), "rows": _ns, "faces": len(_faces), "axis_y": round(_ay, 4),
+                          "collar_z_mid": round(float(_rz[_nt // 2]), 4), "top_z_mid": round(float(_zt[_nt // 2]), 4),
+                          "bottom_d_mid": round(float(_db[_nt // 2]), 4), "top_d_mid": round(float(_dt[_nt // 2]), 4), "tone": [round(float(c), 3) for c in _tgt],
+                          "swatch": [int(_x0), int(_y0), int(_Sw), int(_Sh)], "swatch_scale": _sc, "swatch_score": round(_sbest, 4), "mm_per_px": round(_mpp_s * 1000, 2)}
+    print("FIT hood roll behind his neck: %d faces; behind him from the collar (z %.3f, %.3f out) to under the brim (z %.3f, %.3f out); swatch %s" % (
+        len(_faces), _zb[_nt // 2], _db[_nt // 2], _zt[_nt // 2], _dt[_nt // 2], STATS["hood_roll"]["swatch"]))
+    if LINING is None:
+        LINING = {"faces": [], "posed": np.zeros((0, 3)), "pbase": np.zeros((0, 3)), "w": np.zeros((0, NB)),
+                  "bd": {k: np.zeros((0, 3)) for k in BD}, "uv": np.zeros((0, 2))}
+    _off = len(LINING["pbase"])
+    LINING["faces"] = list(LINING["faces"]) + [[v + _off for v in q] for q in _faces]
+    for key in ("posed", "pbase", "w", "uv"):
+        LINING[key] = np.concatenate([LINING[key], ROLL[key]])
+    LINING["bd"] = {k: np.concatenate([LINING["bd"][k], ROLL["bd"][k]]) for k in LINING["bd"]}
 
 # ------------------------------------------------------------------ pieces
 if not OUT:
@@ -1950,6 +2988,32 @@ for code, pname in PIECE.items():
     bm.from_mesh(me2)
     bm.faces.ensure_lookup_table()
     keep = set(int(f) for f in faces)
+    # the skirt put back beside his hands is the figure's hand mesh laid flat: the half of it that faced the robe (the
+    # palm side) still faced into his leg, and Unreal draws one side only, so it showed as black holes (his dark legs
+    # behind) beside both hands. Every put-back face is turned to face away from his body as worn (--keep-hole-winding)
+    if "--keep-hole-winding" not in sys.argv:
+        _turn = []
+        for f_ in bm.faces:
+            fi = f_.index
+            if fi not in keep or not (HOLEF[fi] and COVER[fi]):
+                continue
+            _q = P3[FV[fi]]
+            _n = np.zeros(3)
+            for k in range(1, len(_q) - 1):
+                _n += np.cross(_q[k] - _q[0], _q[k + 1] - _q[0])
+            _c = _q.mean(0)
+            loc, nrm, _fi, dist = POSED_BVH.find_nearest(Vector(_c), 0.5)
+            if loc is None:
+                continue
+            _out = _c - np.array(loc)
+            if np.linalg.norm(_out) < 1e-5:
+                _out = np.array(nrm)
+            if float(_n @ _out) < 0:
+                _turn.append(f_)
+        if _turn:
+            bmesh.ops.reverse_faces(bm, faces=_turn)
+        STATS.setdefault("hole_faces_turned", {})[pname] = len(_turn)
+        print("FIT %s: %d put-back faces by the hands turned to face out" % (pname, len(_turn)))
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in keep], context="FACES")
     loose = [v for v in bm.verts if not v.link_faces]
     bmesh.ops.delete(bm, geom=loose, context="VERTS")
@@ -1979,6 +3043,22 @@ for code, pname in PIECE.items():
                             break
         STATS["hat_holes_filled"] = len(_nf)
         print("FIT hat: %d small holes filled" % len(_nf))
+    if pname == "Robes" and LINING is not None:
+        _srcl = bm.verts.layers.int.get("src")
+        _uvl2 = bm.loops.layers.uv.active
+        _nv = []
+        for j, co in enumerate(LINING["pbase"]):
+            v_ = bm.verts.new(Vector(co))
+            v_[_srcl] = -1 - j
+            _nv.append(v_)
+        for fl in LINING["faces"]:
+            try:
+                f_ = bm.faces.new([_nv[j] for j in fl])
+            except ValueError:
+                continue
+            if _uvl2 is not None:
+                for l_, j in zip(f_.loops, fl):
+                    l_[_uvl2].uv = Vector(LINING["uv"][j])
     bm.to_mesh(me2)
     bm.free()
     for a in [a.name for a in me2.color_attributes]:
@@ -1993,7 +3073,17 @@ for code, pname in PIECE.items():
     me2.attributes.remove(me2.attributes["src"])
     ob = bpy.data.objects.new(nm, me2)
     bpy.context.scene.collection.objects.link(ob)
-    w = WV[sv]
+    _lin = sv < 0
+    _svc = np.where(_lin, 0, sv)
+    w = WV[_svc].copy()
+    if _lin.any():
+        w[_lin] = LINING["w"][-1 - sv[_lin]]
+    if arg("--dump-posed", ""):
+        os.makedirs(arg("--dump-posed", ""), exist_ok=True)
+        np.savez(os.path.join(arg("--dump-posed", ""), nm + "_posed.npz"), p3=np.where(_lin[:, None], LINING["posed"][np.maximum(-1 - sv, 0)] if LINING is not None else 0.0, P3[_svc]),
+                 pbase=np.where(_lin[:, None], LINING["pbase"][np.maximum(-1 - sv, 0)] if LINING is not None else 0.0, PBASE[_svc]), src=sv,
+                 hole=np.isin(sv, np.unique(np.concatenate([FV[fi] for fi in np.nonzero(HOLEF & COVER)[0]])) if (HOLEF & COVER).any() else np.zeros(0, int)),
+                 ash=np.array([ASH.get(k, 0.0) for k in BD]), keys=np.array(list(BD)))
     for bi, bn in enumerate(BONES):
         idx = np.nonzero(w[:, bi] > 1e-4)[0]
         if len(idx):
@@ -2002,9 +3092,13 @@ for code, pname in PIECE.items():
                 vg.add([int(i)], float(w[i, bi]), "REPLACE")
     ob.shape_key_add(name="Basis")
     names = []
-    base = PBASE[sv]
+    base = PBASE[_svc].copy()
+    if _lin.any():
+        base[_lin] = LINING["pbase"][-1 - sv[_lin]]
     for k in BD:
-        Dk = BD[k][sv]
+        Dk = BD[k][_svc].copy()
+        if _lin.any():
+            Dk[_lin] = LINING["bd"][k][-1 - sv[_lin]]
         if np.abs(Dk).max() < 1e-5:
             continue
         kb = ob.shape_key_add(name=k)

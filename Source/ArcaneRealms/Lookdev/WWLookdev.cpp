@@ -16,6 +16,7 @@
 #include "Engine/World.h"
 #include "Game/WWAssets.h"
 #include "GroomAsset.h"
+#include "GroomBindingAsset.h"
 #include "GroomComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HighResScreenshot.h"
@@ -171,7 +172,8 @@ USkeletalMeshComponent* AWWLookdevFigure::WearNew(const FString& Folder, const F
 	return Part;
 }
 
-UGroomComponent* AWWLookdevFigure::WearGroom(const FString& Folder, const FString& Name, const FLinearColor& Colour, const FString& Note)
+UGroomComponent* AWWLookdevFigure::WearGroom(const FString& Folder, const FString& Name, const FLinearColor& Colour, const FString& Note,
+	float RootDark, float TipLight)
 {
 	UGroomAsset* Asset = LoadQuiet<UGroomAsset>(FString::Printf(TEXT("%s/%s/%s"), GWizardsDir, *Folder, *Name));
 	if (!Asset || !Body->GetSkeletalMeshAsset())
@@ -202,6 +204,8 @@ UGroomComponent* AWWLookdevFigure::WearGroom(const FString& Folder, const FStrin
 	{
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(M, G);
 		MID->SetVectorParameterValue(TEXT("HairColor"), Colour);
+		MID->SetScalarParameterValue(TEXT("RootDark"), RootDark);
+		MID->SetScalarParameterValue(TEXT("TipLight"), TipLight);
 		G->SetMaterial(0, MID);
 	}
 	G->RegisterComponent();
@@ -279,11 +283,18 @@ void AWWLookdevFigure::DressAshroad()
 	const bool bGroom = !FParse::Param(FCommandLine::Get(), TEXT("WWNoGroom"));
 	// Colours measured off the portrait against the v4b render (sRGB medians: hair beside the face 0.32 / 0.27 / 0.24 there,
 	// 0.43 / 0.41 / 0.38 here; beard 0.63 / 0.57 / 0.52 there, 0.71 / 0.67 / 0.62 here): darker, browner grey.
+	// The head hair darkens to its roots and lightens along its lengths: beside his face, near the roots and under the
+	// brim, it is the portrait's dark brown-grey; behind, his lengths are the sheet's lit silver-grey (sRGB 0.45 / 0.42 /
+	// 0.39 there, 0.35 / 0.31 / 0.27 in the v5a render with one brown tone for all of it).
+	// (lengths lit 1.3 times the tone were cream from behind, sRGB median 0.37 against the sheet's 0.29: 1.1; roots at 0.6 left a
+	// dark band under the brim where the sheet's hair is lit: 0.75)
 	// -WWGroomOld for the old colours.
 	const bool bOldGroom = FParse::Param(FCommandLine::Get(), TEXT("WWGroomOld"));
-	const FLinearColor HairTone = bOldGroom ? FLinearColor(0.25f, 0.23f, 0.21f) : FLinearColor(0.15f, 0.12f, 0.10f);
-	const FLinearColor BeardTone = bOldGroom ? FLinearColor(0.46f, 0.40f, 0.355f) : FLinearColor(0.36f, 0.29f, 0.245f);
-	UGroomComponent* HairStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Hair"), HairTone, TEXT("long wavy grey hair")) : nullptr;
+	const FLinearColor HairTone = bOldGroom ? FLinearColor(0.25f, 0.23f, 0.21f) : FLinearColor(0.175f, 0.155f, 0.138f);
+	// (beard at 0.36 / 0.29 / 0.245 rendered sRGB 149 / 131 / 116 beside the portrait's 160 / 144 / 133: lighter, less yellow)
+	const FLinearColor BeardTone = bOldGroom ? FLinearColor(0.46f, 0.40f, 0.355f) : FLinearColor(0.42f, 0.355f, 0.325f);
+	UGroomComponent* HairStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Hair"), HairTone, TEXT("long wavy grey hair"),
+		bOldGroom ? 0.8f : 0.75f, bOldGroom ? 1.f : 1.1f) : nullptr;
 	UGroomComponent* BeardStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Beard"), BeardTone, TEXT("full grey beard")) : nullptr;
 	USkeletalMeshComponent* OwnHair = HairStrands ? nullptr : WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Hair"), TEXT("long wavy grey hair"));
 	USkeletalMeshComponent* OwnBeard = BeardStrands ? WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Braid"), TEXT("one braid, a wooden bead and the loose ends"))
@@ -299,6 +310,35 @@ void AWWLookdevFigure::DressAshroad()
 	if (bOwnBody)
 	{
 		Body->SetMorphTarget(TEXT("AshroadFace"), 1.f);
+	}
+	// His long hair bound to his own body (GB_Ashroad_Hair, Content/Python/ww_wizards.py bind_groom): on the head bone alone
+	// the lengths lying over his hood swung out behind it whenever his head turned against his shoulders (a level bar of hair
+	// behind his neck in the walk). Bound, each strand point follows the skin near it. -WWGroomHead for the head bone.
+	if (HairStrands && bOwnBody && !FParse::Param(FCommandLine::Get(), TEXT("WWGroomHead")))
+	{
+		UGroomBindingAsset* Binding = LoadQuiet<UGroomBindingAsset>(FString::Printf(TEXT("%s/Ashroad/GB_Ashroad_Hair"), GWizardsDir));
+		if (Binding && Binding->GetTargetSkeletalMesh() == Body->GetSkeletalMeshAsset())
+		{
+			HairStrands->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, NAME_None);
+			// the strands are in the body's own space: no head offset (the -WWGroomFix turn is kept)
+			FRotator Fix = FRotator::ZeroRotator;
+			FString FixText;
+			if (FParse::Value(FCommandLine::Get(), TEXT("WWGroomFix="), FixText))
+			{
+				TArray<FString> V;
+				FixText.ParseIntoArray(V, TEXT(","));
+				if (V.Num() >= 3) { Fix = FRotator(FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2])); }
+			}
+			HairStrands->SetRelativeTransform(FTransform(Fix));
+			HairStrands->SetBindingAsset(Binding);
+			UE_LOG(LogArcane, Log, TEXT("Lookdev groom GR_Ashroad_Hair bound to %s (%d RBF points)"), *Body->GetSkeletalMeshAsset()->GetName(),
+				Binding->GetNumInterpolationPoints());
+			Parts.Add(TEXT("new: his hair bound to his skin (roots follow the scalp, lengths his back and shoulders)"));
+		}
+		else
+		{
+			UE_LOG(LogArcane, Warning, TEXT("Lookdev: no binding for his hair (%s): it stays on the head bone"), Binding ? TEXT("other body") : TEXT("not imported"));
+		}
 	}
 	// His skin: with his own body, his own skin picture (Tools/Character/face_paint.py: the face painted from the portrait,
 	// wrinkles, spots and ruddiness; the rest of the stock skin re-toned to it) and eyes (Tools/Character/eye_tint.py: pale
@@ -316,7 +356,9 @@ void AWWLookdevFigure::DressAshroad()
 				// the tone is in the picture
 				MID->SetTextureParameterValue(TEXT("SkinTexture"), OwnSkin);
 				if (OwnRelief) { MID->SetTextureParameterValue(TEXT("SkinNormal"), OwnRelief); }
-				float G = 1.f;
+				// (at 1 his face rendered as bright as his beard in the face stills, where the portrait's lit cheek is 0.68 of
+				// it in linear light: 0.8)
+				float G = 0.8f;
 				FParse::Value(FCommandLine::Get(), TEXT("WWSkinGain="), G);
 				MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(G, G, G));
 			}
@@ -335,8 +377,9 @@ void AWWLookdevFigure::DressAshroad()
 		else if (bOwnBody && Body->GetMaterialSlotNames().IsValidIndex(I) && Body->GetMaterialSlotNames()[I].ToString().Contains(TEXT("Lash")))
 		{
 			// an old man's lashes are pale and sparse: the stock near-black lashes read as mascara round his pale eyes
+			// (at 0.16 / 0.14 / 0.12 they were still a row of black spikes in the shade of his brow: grey like his brows)
 			UMaterialInstanceDynamic* LM = Body->CreateDynamicMaterialInstance(I);
-			if (LM) { LM->SetVectorParameterValue(TEXT("HairColor"), FLinearColor(0.16f, 0.14f, 0.12f)); }
+			if (LM) { LM->SetVectorParameterValue(TEXT("HairColor"), FLinearColor(0.62f, 0.57f, 0.52f)); }
 		}
 	}
 	if (OwnSkin) { Parts.Add(TEXT("added: his skin picture, the face painted from his portrait (wrinkles, spots, ruddy tone), the rest re-toned to match")); }
@@ -346,7 +389,7 @@ void AWWLookdevFigure::DressAshroad()
 	{
 		Parts.Insert(TEXT("added: his own copy of the body (hands mended at the knuckles; face morph toward the portrait: heavy brow ridge, open eyes under heavy lids, shorter nose, hollow temples)"), 1);
 	}
-	if (!OwnHair) { Parts.Add(TEXT("reused: hair Long, grey")); }
+	if (!OwnHair && !HairStrands) { Parts.Add(TEXT("reused: hair Long, grey")); }
 	if (!OwnBeard) { Parts.Add(TEXT("reused: beard Full, white")); }
 
 	// Clothes: the game's patterns, cut and coloured from the sheet.
@@ -699,6 +742,19 @@ void AWWLookdevDirector::BuildShots()
 		Still(TEXT("face_front"), 0.f, Eyes - 5.f, Eyes - 1.5f, 14.f, 48.f, 1440, 1800);
 		Still(TEXT("face_34"), 32.f, Eyes - 5.f, Eyes - 1.5f, 14.f, 50.f, 1440, 1800);
 		Still(TEXT("face_side"), 90.f, Eyes - 5.f, Eyes - 1.5f, 14.f, 50.f, 1440, 1800);
+		// His hair from behind, close: hat brim to shoulder blades (from the full turn the hair is a few hundred pixels).
+		Still(TEXT("head_back"), 180.f, Eyes - 14.f, Eyes - 4.f, 14.f, 62.f, 1440, 1800);
+	}
+	// -WWLookdevSet=hair: his hair from behind only (two stills), for trying the groom
+	if (Set == TEXT("hair"))
+	{
+		Still(TEXT("turn_back"), 180.f, 118.f, 125.f, 18.f, 252.f, 1200, 1600);
+		Still(TEXT("head_back"), 180.f, T(TEXT("eyes"), 161.f) - 14.f, T(TEXT("eyes"), 161.f) - 4.f, 14.f, 62.f, 1440, 1800);
+		Still(TEXT("full_rear34"), 145.f, 118.f, 150.f, 24.f, 245.f, 1200, 1600);
+		// and the hair beside his face and over his shoulders
+		Still(TEXT("face_34"), 32.f, T(TEXT("eyes"), 161.f) - 5.f, T(TEXT("eyes"), 161.f) - 1.5f, 14.f, 50.f, 1440, 1800);
+		Still(TEXT("face_side"), 90.f, T(TEXT("eyes"), 161.f) - 5.f, T(TEXT("eyes"), 161.f) - 1.5f, 14.f, 50.f, 1440, 1800);
+		Still(TEXT("turn_left"), 90.f, 118.f, 125.f, 18.f, 252.f, 1200, 1600);
 	}
 	if (bAll || Set == TEXT("motion"))
 	{

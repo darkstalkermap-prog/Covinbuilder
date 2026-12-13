@@ -50,8 +50,32 @@ def smooth_noise(n, k, scale):
     return np.stack([np.interp(t, np.arange(k), c[:, j]) for j in range(3)], 1)
 
 
+# the head hair's locks crisper than the beard's (the sheet's hair hangs in clean S-waved locks; with the beard's frizz
+# and a gather only near the tip it read as a frizzy mass from behind): --hair-frizz scales its frizz, --hair-gather-from
+# is where along the lock its hairs start drawing together, --hair-pt-step / --hair-pt-max sample it finer (3.5 cm waves)
+HAIR_FRIZZ = float(arg("--hair-frizz", "0.45"))
+HAIR_GATHER_FROM = float(arg("--hair-gather-from", "0.04"))
+HAIR_GATHER_LEN = float(arg("--hair-gather-len", "0.18"))
+HAIR_CLUMP = float(arg("--hair-clump", "0.68"))
+# the locks down his back thinner and sparser still (from behind, hundreds of full locks crossing to the V's point
+# matted into a fleece; the sheet shows separate ropes with the hood dark between them)
+# (at half density in every lock they still crossed ten deep and read as fleece, and each rope of 38 hairs was half
+# see-through): only --hair-back-keep of the back locks are drawn, each fuller (--hair-back-density of the front's
+# hairs per cm), round in section and its hairs a little thicker (--hair-back-radius, metres)
+HAIR_BACK_KEEP = float(arg("--hair-back-keep", "0.35"))
+HAIR_BACK_DENS = float(arg("--hair-back-density", "1.25"))
+HAIR_BACK_CLUMP = float(arg("--hair-back-clump", "0.80"))
+HAIR_BACK_RAD = float(arg("--hair-back-radius", "0.00006"))
+# and calmer: from behind, frizz and strays on every lock made a cotton-wool mass in Unreal (the sheet's locks are clean)
+HAIR_BACK_FRIZZ = float(arg("--hair-back-frizz", "0.2"))
+HAIR_BACK_STRAY = float(arg("--hair-back-stray", "0.01"))
+HAIR_PT_STEP = float(arg("--hair-pt-step", "0.004"))
+HAIR_PT_MAX = int(arg("--hair-pt-max", "140"))
+
+
 def strands_of(part):
     out_pts, out_rad = [], []
+    is_hair = part.endswith("_Hair")
     for ci in np.nonzero(names == part)[0]:
         a, n = starts[ci], lens[ci]
         pts, side, wid, kind = P[a:a + n], SD[a:a + n], WD[a:a + n], kinds[ci]
@@ -64,28 +88,47 @@ def strands_of(part):
         per_cm = {0: 22.0, 1: 18.0, 2: 10.0, 3: 5.0}[int(kind)] * DENS
         count = max(2, int(round(float(wid.mean()) * 100.0 * per_cm)))
         length = float(np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1)))
-        m = max(6, min(40, int(length / 0.008)))
+        crisp = is_hair and "--hair-old" not in argv
+        backlock = crisp and pts[-1, 1] > 0.05 and pts[-1, 2] < 1.52
+        if backlock:
+            if (ci * 0.6180339887) % 1.0 >= HAIR_BACK_KEEP:
+                continue
+            count = max(2, int(round(count * HAIR_BACK_DENS)))
+        m = max(6, min(HAIR_PT_MAX, int(length / HAIR_PT_STEP))) if crisp else max(6, min(40, int(length / 0.008)))
         t = np.linspace(0, 1, n)
         clump = {0: 0.55, 1: 0.65, 2: 0.75, 3: 0.3}[int(kind)]
         for s_ in range(count):
             u = rng.uniform(-0.5, 0.5)
             dpt = rng.normal(0, 0.22)
             keep = rng.uniform(0.72, 1.0) if kind < 3 else rng.uniform(0.5, 1.0)
-            # across the card, gathered towards the middle at the tip
-            gather = 1.0 - clump * np.clip((t - 0.35) / 0.65, 0, 1) ** 1.4
-            off = side * (u * wid * gather)[:, None] + nrm * (dpt * wid * 0.35 * gather)[:, None]
+            if crisp:
+                # a lock keeps its body: most hairs run nearly its whole length, a few end early
+                keep = rng.uniform(0.85, 1.0) if (kind < 3 and rng.random() < 0.8) else keep
+                # drawn into a rope a third of the card wide within the first fifth of its length (the sheet's locks are
+                # about a centimetre thick, their waves as deep: a gather only towards the tip left a fleece)
+                g0 = HAIR_GATHER_FROM
+                cl_ = (HAIR_BACK_CLUMP if backlock else HAIR_CLUMP) if kind < 2 else clump
+                gather = 1.0 - cl_ * np.clip((t - g0) / HAIR_GATHER_LEN, 0, 1) ** 0.8
+            else:
+                # across the card, gathered towards the middle at the tip
+                gather = 1.0 - clump * np.clip((t - 0.35) / 0.65, 0, 1) ** 1.4
+            if backlock:
+                dpt = rng.normal(0, 0.29)                 # as deep as wide: a rope, not a ribbon
+            off = side * (u * wid * gather)[:, None] + nrm * (dpt * wid * (1.0 if backlock else 0.35) * gather)[:, None]
             q = pts + off
             # frizz: each hair wanders a little off its lock, more towards the tip
-            fr = smooth_noise(n, max(3, n // 6), 0.0012 + 0.0016 * (kind >= 2)) * (0.3 + t[:, None])
+            fr = smooth_noise(n, max(3, int(length / 0.08)) if crisp else max(3, n // 6), 0.0012 + 0.0016 * (kind >= 2)) * (0.3 + t[:, None])
+            if crisp:
+                fr = fr * ((HAIR_BACK_FRIZZ if backlock else HAIR_FRIZZ) if kind < 2 else 0.8)
             q = q + fr
-            if rng.random() < 0.035:                      # a stray hair standing off the lock
+            if rng.random() < (HAIR_BACK_STRAY if backlock else 0.035):     # a stray hair standing off the lock
                 q = q + nrm * (rng.uniform(0.002, 0.008) * t ** 1.5)[:, None]
             cut = max(3, int(round(n * keep)))
             q, L = resample(q[:cut], max(5, int(m * keep)))
             out_pts.append(q)
             k_ = len(q)
             tt = np.linspace(0, 1, k_)
-            out_rad.append(0.000040 * (1.0 - 0.75 * tt ** 1.5))
+            out_rad.append((HAIR_BACK_RAD if backlock else 0.000040) * (1.0 - 0.75 * tt ** 1.5))
     return out_pts, out_rad
 
 

@@ -54,6 +54,7 @@
   `AshroadFace` = finer MakeHuman targets (CC0, from MPFB's data folder; mapped exactly: target units x 0.1029, axes x, -z, y) measured against the portrait
   at the same eye spacing: brow ridge forward, hollow temples, eyes as open as the portrait's (0.15 of their spacing) under hooded lids, a shorter nose with
   a broad tip, the mouth higher with its corners down, deep laugh lines; it takes back NoseLong and EyesSmall.
+  His lower lashes are left out of the FBX (an old man's are sparse; the human's lower row read as a comb of spikes under each eye; `--keep-lower-lashes`), as the card brows are.
 - His face skin is painted from the portrait: `blender -b <ashroad_body.blend> -P Tools/Character/face_dump.py -- <face.npz>` (skin triangles, UVs, his shape,
   landmarks), then `python Tools/Character/face_paint.py <face.npz> <portrait> SourceAssets/Character/Textures/T_Skin_OldCaucasianMale.png <Textures/T_Ashroad_Skin_D.png>
   --normal-in SourceAssets/Character/Textures/T_Skin_N.png --normal-out <Textures/T_Ashroad_Skin_N.png>`: a thin-plate spline through eyes, brows, nose tip,
@@ -62,20 +63,117 @@
   The relief map adds the portrait's wrinkles to the pore map (mostly the middle band; the fine band smeared onto a head read as cracked clay).
   Where the portrait shows no skin (its shaded side, a hair across it) the mirrored place on his other side is used; above the brows the
   hat-shadowed forehead is taken with looser colour rules; the painted part fades in over 18 texels; everything is made less saturated
-  (`--sat 0.78`: through the subsurface the portrait's tone read orange). Used with SkinTint 1 (`-WWSkinGain=` scales it). Eyes: `python Tools/Character/eye_tint.py
-  SourceAssets/Character/Textures/T_Eye_Grey.png <Textures/T_Ashroad_Eye_D.png>` (pale grey-blue, a dark ring, duller whites; the stock grey read teal).
+  (`--sat 0.78`: through the subsurface the portrait's tone read orange). Used with SkinTint 0.8 (at 1 his face was as bright as his beard; `-WWSkinGain=` sets it). Eyes: `python Tools/Character/eye_tint.py
+  SourceAssets/Character/Textures/T_Eye_Grey.png <Textures/T_Ashroad_Eye_D.png>` (pale grey-blue, a dark ring, duller whites; the stock grey read teal; the white darkens away from the iris (now `--corner 0.5` from
+  `--corner-from 1.35,2.2` iris radii, see the fourth pass; 0.28 from 1.6,3.0 before): the eye's corners fall outside the picture's painted ball, on its flat fill, a grey wedge once the lower lashes were gone).
 - Eyebrows are strands in the beard's groom (`build_brows` in build_ashroad.py, `--brows` per side, `--brow-wiry`), rooted where the body's card brows lie,
   as two arches with a gap over the nose that end over the eyes' outer corners (`--brow-gap`, `--brow-span`, `--brow-arch`; `--old-brows`: one bar to the temples).
   The moustache's mouth is found from the profile (the deepest notch between the lips; `--old-mouth` for the old third-of-the-way guess, 6 mm too low on his face);
   its middle hairs hang straight down over the lip, the outer ones sweep to the corners (`--mous-corners`: all to the corners, which left a parting).
-- Lookdev colours measured off the portrait: hair (0.15, 0.12, 0.10), beard (0.36, 0.29, 0.245) linear (`-WWGroomOld` for the old silver), lashes pale grey-brown.
+- Lookdev colours measured off the portrait: hair (0.175, 0.155, 0.138) dark at the root (`RootDark` 0.75) and lighter along its lengths (`TipLight` 1.1; 1.3 was cream from behind),
+  so it is the portrait's brown-grey beside his face and the sheet's silver-grey behind; beard (0.42, 0.355, 0.325) linear (`-WWGroomOld` for the old silver),
+  lashes light grey (0.62, 0.57, 0.52: darker, the lower ones were a row of black spikes in the brow's shade; the lower row is now left out of the body). `M_WW_HairStrands` varies each hair 0.84..1.18 (a wider spread read as salt-and-pepper frizz).
+- The back (fourth pass): the generated hat's back brim hung down like a wall; `fit_outfit.py` turns it up and draws it out per 10-degree slice behind
+  (`--back-brim-from 85`, `--back-brim-droop 30`, `--back-brim-len 0.12`, `--back-brim-hinge`; `--keep-back-wall` for the old). Cloth behind his head
+  between collar and brim (strips of the figure's hair, faces sharing points with the hat that the unfold drew into spikes, the collar's two corner flaps
+  above `--collar-cap 0.02` below the chin) is cut (`--keep-head-strips`),
+  and the figure's pale curls painted on the hood's back take the hood's colour (`--keep-hood-hair`); where they hung, down to about his hair's
+  point (`--hood-curl-reach 0.24` below the chin, `--hood-curl-halfw 0.17`), thin painted strands too (`--hood-curl-open 1`; opened by 3 texels
+  they were all left, pale curls round his hair's point; `--hood-curls-thick`), each texel filled from the darker mantle round it (a box blur,
+  twice, `--hood-fill-r 9`; one flat colour, `--hood-pale-flat`, made square blotches on the speckled cloth). The hair behind ends in a V between the shoulder
+  blades (`build_ashroad.py --hair-v-low 0.29 --hair-v-rise 0.09`; `--hair-old-back` for the old curtain), standing off the skull under the brim
+  (`--hair-squeeze 0.68,0.86,1.0,0.7`, `--hair-puff 0.035`: about 29 cm wide there, as the sheet), in crisp S-waved locks: wavelength and depth
+  per lock (`--hair-lam 0.062`, ends curling a little more `--hair-end-curl 0.3`, `--hair-amp 0.0042`, `--hair-wave-depth 0.15`, sampled at `--hair-wave-step 0.0045`; `--hair-old-waves`). The locks
+  down his back hang nearly straight, the V made by their lengths (`--hair-v-narrow 0.7,0.9`: drawn in to 0.35 of the root's x they crossed into a
+  tangle), in step with the locks rooted in the same 3 cm cell and out of step with the next (`--hair-back-phase-cell 0.03`; `--hair-back-own-phase`:
+  each its own, the overlapping waves crossed into a net from behind; `--hair-back-coherent`: all in step, a corrugated sheet), their paths evened below the brim (`--hair-back-relax 40`;
+  `--hair-back-crumple`) and laid off skin and cloth as a whole: moved straight out from the head's axis (mostly backwards behind his neck,
+  `--hair-drape-side 0.3`) by a running maximum of what each point needs,
+  evened over `--hair-drape-sig 0.025` m (`--hair-back-snap`: point by point with the median push `--hair-push-run 9`, which bunched the locks at the
+  collar's edge; `--hair-back-jumps`: no median, single points thrown 4-10 cm). Their waves turn about a level direction round the head
+  (`--hair-old-side`: tan x out, which flipped where a lock ran out over the collar and tied a loop in 328 of 440 back locks). While they grow
+  below the eyes they are pushed off skin and cloth the same way, not onto the nearest point (`--hair-back-snap` for that: the locks slid along the
+  collar's edge into one knot behind his neck and ran level across his back), turn at most about 30 degrees off the fall (`--hair-steer-cap 1.2`;
+  `--hair-steer-free`), and most of those rooted behind his ears fall in front of his shoulders with the front locks (`--hair-side-front 125,0.7`:
+  up to that angle from the front, that share; down his back they hung over his shoulders outside the collar). A lock that drifts out sideways ends
+  on the V by where it IS, not only by its root (`--hair-v-by-root` for the old: locks from the temples, swept back round the head and pushed out over
+  the collar's rim, hung over his shoulders, where the sheet's side views show hair only under the brim and inside the cowl). Seen from the side
+  the back hair stood out behind his neck like a ponytail: the clearances, the drape's running maximum and the waves added up to 6-7 cm off the
+  mantle, and past the collar's rim the locks reached 8 cm beyond its edge and the brim's. Now, last of all, between the brim and the rim no lock
+  stands further back than the rim's outer edge at its x (`--hair-rim-cap-up 0.12` above the rim; `--hair-no-rim-cap`), and below the rim each
+  point is moved level towards the head's axis until it is `--hair-lay 0.008` + `--hair-lay-layer 0.014` x its layer off the cloth (two passes
+  `--hair-lay-passes`, evened over `--hair-lay-sig 0.012` m, full `--hair-lay-ramp 0.025` below the rim, from `--hair-lay-up 0.035` above it;
+  `--hair-float` for none): 1.7 cm off the mantle (median) instead of 6.6. Moved along the cloth's normals instead, the locks slid into the
+  centre-back groove and knotted at the V's point; pushed off the cloth again afterwards, points under the rim's slight overhang were thrown up
+  over it (small up-going kinks in 14 of 361 locks): points the lay takes through the cloth come back out level (`--hair-lay-out-sig`).
+  The build prints how many laid points end behind the cloth's nearest face (about 5 %, beside its ragged edges). `--hair-settle <reach>`
+  (an earlier try, limited by a running minimum at the rim) did little.
+  `HAIR_LOCKS_DEBUG=<file.npy>` writes (card, azimuth, falls in front, root) per lock and the outfit's collision meshes beside it. And
+  `groom_export.py` draws the head hair's locks into ropes (`--hair-frizz 0.45`, `--hair-gather-from 0.04`, `--hair-gather-len 0.18`, `--hair-clump 0.68`;
+  down his back only `--hair-back-keep 0.35` of the locks, each fuller and round in section, `--hair-back-density 1.25`, `--hair-back-clump 0.80`,
+  hairs `--hair-back-radius 0.00006` m, calmer `--hair-back-frizz 0.2`, `--hair-back-stray 0.01`; `--hair-old`). `face_paint.py` paints the scalp under the
+  hair its root colour down to a long-haired man's hairline (`--scalp-line`, `--scalp-tint`, `--no-scalp-tint`) and shades the skin the hair lies over
+  (`--hair-ao <ashroad_strands.npz>`, `--hair-ao-r 0.035`, `--hair-ao-dark 0.8`, and the neck and shoulder tops between hair and collar `--hair-ao-back 0.75`);
+  the face's relief and paint keep their contrast along wrinkle lines only, so the cheeks no longer read as cracked clay (`--relief-coherence 0.85`,
+  `--relief-fine 0.25`, `--relief-rise 0.5`, `--albedo-net 0.5`; `--relief-coherence 0 --relief-rise 1 --albedo-net 0` for the old).
+- Beside the hands: the generator fused the figure's hands to the skirt. What of that lies clear of his own hand (`--hole-hand-clear 0.01`, `--hole-reach 0.10`)
+  is the figure's hand mesh, a closed surface: put back as a patch it crumpled (back and palm layers pressed together, half its faces facing his leg) and
+  showed in Unreal as black shards beside both hands, whatever it was laid on. It is now cut, and a LINING fills the gap: his own hip and thigh skin within
+  `--lining-reach 0.10` of it or `--lining-hand-reach 0.13` of his hand, standing where the skirt would (the robe's own stand-off along his skin's normal,
+  `--lining-under 0.012` below it, carried over the gap, evened `--lining-even 12` rounds, at most `--lining-off 0.09`), with his body's own weights and
+  morphs (so it moves with him exactly) and a swatch of the sheet's robe cloth of the colour round the gap (`--swatch-flat 0.6`). Round the gap, cloth
+  painted near black (the shadow between the figure's hand and its skirt, `--dark-shard 0.075` within `--dark-shard-reach 0.09`), scraps hanging by a
+  few faces (`--scrap-faces 40`, `--scrap-links 4`) and ragged tongues (`--gap-open 3`) are cut too (`--keep-dark-shards`), and the cut's outline is evened along itself (`--cut-even 8` rounds within `--cut-even-reach 0.12`; `--rough-cut`: the row of teeth the face-by-face cut leaves). `--hole-patch` puts the patches back
+  (then `--hole-both-layers`, `--hole-lay-leg`, `--hole-sheet`, `--hole-flat`, `--hole-arm-weights`, `--keep-hole-winding` choose the older handling).
+- Behind his neck: the patch kept where the figure's hair lay on its mantle was painted one flat colour (from behind, a dark brown board with the
+  mantle's ragged edge round it, which read as shards between the hair's locks). It takes a swatch of the mantle's cloth now, like the patches by the
+  hands, of the colour of the mantle round it (`--nape-tone-ring 0.04,0.12` m out; `--nape-tone-rim`: the darkest quarter of its rim, `--nape-tone-pct 25`,
+  which still carries the figure's brown hair shadows: light brown beside his hair), flat (`--nape-swatch-flat 1.0`; 0.6 picked a brown blotch,
+  1.5 a flat brown window), at most `--nape-swatch-px 110` wide with the weave stretched to
+  fit (a 230 px window had a band of another island across it), over the patch and `--nape-paint-rings 2` rings of the edge round it (`--nape-flat`
+  for the old). `--nape-lining` lines his upper back as beside the hands (tried; it lined only his nape, two flaps above the collar).
+  To check a fit as Unreal poses it: Blender with the pose FBX's action on the piece's armature and his slider morphs set (`--dump-posed <dir>` writes the
+  fit's own posed points to compare).
 - Fit clean-ups round the head and hands: the figure's long side hair under the brim is dark and was taken for mantle (two flaps beside his face): cut when
   upright beside the head with the hat above (`--keep-hair-flaps`); round each cut hand, cloth teeth and strips thinner than about four faces are dropped
   (`--hand-fringe`, `--fringe-open`); the hat's small holes are filled (`--keep-hat-holes`; his forehead showed through one as a peach spot), skin-coloured hat
   texels take the felt's colour, and the felt's painted light is drawn in further (`--hat-contrast 0.4`).
 - Hands: fingers gently bent and together (`--curl-scale 0.8`, `--close-index 14`, `--close-ring 12`, `--close-pinky 22`), the thumb aimed to lie along the
   index finger beside its middle joint (`--thumb-aim`, `--thumb-reach`, `--thumb-side`; turned in about the palm it closed an "OK" ring with the index).
-- Known: the hair still spreads over the mantle's shoulders; Manny's walk swings the arms wider than an old man would.
+- **The hood and the hair behind his neck** (fourth pass, continued). His fit command is now
+  `fit_outfit.py ... --collar-cap 0.05 --hat-seat 1.0,-0.015,0.040`: the collar's corner flaps are cut from 5 cm below the chin, and the hat sits
+  where it was found before the eye fix (the automatic seat search jumped to scale 1.075 when a body rebuild moved his eyes by 1 mm; the bigger, lower
+  hat covered his temples and hid the hair beside his face, so the face read as a mask). `fit_outfit.py` adds a HOOD ROLL, a soft bunched collar behind
+  his neck, from over the mantle's top up to under the brim, as the sheet's hood. Its settings:
+  - Shape: `--roll-span 95` degrees each side, tapered over `--roll-taper 45` (at 105 / 28 its ends stood at the brim beside his ears, and the temple
+    locks ran along their tops, out level beside his face). It stands `--roll-top-gap 0.06` off his skin under the brim. At 0.03 it hugged his neck
+    and bulged out level below the brim, so the hair laid over it ran out level behind him before it fell.
+  - Paint: a swatch of the mantle's cloth, toned to the 15-35 percentile band of the mantle's brightness round it (`--roll-tone-pct`). The median
+    read pale grey in Unreal.
+- Hair against the cloth (`build_ashroad.py`):
+  - Each cloth face's outside is decided after the cloth is split into triangles. `orient_out` read only a quad's first three corners, and a twisted
+    quad at the roll's hem kept one half facing his neck.
+  - Faces standing side-on to the skin (a fold's wall, `--hair-cloth-wall 0.2` = |cos| between the normal and the way out from the skin) are left out
+    of the hair's collision; they have no outside. One such wall at his left shoulder blade threw 40 back locks out into a loop 30 cm behind his neck
+    at brim height (a tail from the side). Now none loop, and 44 laid points end behind cloth instead of 136.
+  - Locks are left out when they come out from under the brim more than `--hair-emerge-max 0.21` m from the head's axis (0.175 also took the temple
+    locks), or pass more than `--hair-front-max 0.035` m in front of the nose tip between chin and brim (two wisps flew in front of his face).
+  - Locks behind the ears are held near the head under the brim (`--hair-brim-hold 0.03,0.04,1.0`), which cut the locks running out level beside his
+    face from 64 to 2.
+- **His hair is bound to his skin** in Unreal: the importer (`ww_wizards.py bind_groom`) makes `GB_Ashroad_Hair` with RBF interpolation on
+  (`enable_global_interpolation`, 600 points). The lookdev attaches the groom to the body instead of the head bone. On the head bone the lengths
+  lying over the hood swung out behind it whenever his head turned against his shoulders (a bar of hair behind his neck all through the walk).
+  Bound, the roots follow the scalp and the lengths his back. UE samples only the scalp unless a binding transfers from another mesh, so a copy of
+  the body (`SKM_Ashroad_BodyBind`) is its source; then the samples spread over the whole skin. `WW_GROOM_BIND=0` skips it on import;
+  `-WWGroomHead` puts the hair back on the head bone. No GPU skin cache is needed: `r.HairStrands.ManualSkinCache` is on by default in 5.8.
+  The beard stays on the head bone (it hangs from his chin).
+- Skin shading (`face_paint.py`): the back of the neck below the hairline is in the hair's shadow (`--nape-shadow 0.9`, passed by the install). The
+  sides and front of the neck between jaw and collar are in the shade of beard, brim and collar (`--neck-shadow 0.95`): a patch of pink neck showed
+  between beard and collar from three-quarter and from the side.
+- Eyes (`build_ashroad_body.py`): each eye is turned about its ball's centre to look out of the middle of its opening (`--gaze-up 0.0005`;
+  `--keep-gaze` for none). Before, the iris sat towards the outer corner and the upper lid covered its top. `eye_tint.py` darkens the white towards
+  the corners from `--corner-from 1.35,2.2` iris radii, at `--corner 0.5`.
+- Known: Manny's walk swings the arms wider than an old man would.
 
 ## The profession (no XP, no levels: you learn by knowing)
 - **Knowledge:** 80 textile topics, with fibres, weaves, dyes, mordants and cuts among them. A topic is learned by study, lessons bought in the shop, or doing the work. A recipe that works is written into the grimoire.
