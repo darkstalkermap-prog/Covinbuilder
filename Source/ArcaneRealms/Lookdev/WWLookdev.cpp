@@ -296,11 +296,32 @@ void AWWLookdevFigure::DressAshroad()
 	UGroomComponent* HairStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Hair"), HairTone, TEXT("long wavy grey hair"),
 		bOldGroom ? 0.8f : 0.75f, bOldGroom ? 1.f : 1.1f) : nullptr;
 	UGroomComponent* BeardStrands = bGroom ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Beard"), BeardTone, TEXT("full grey beard")) : nullptr;
+	// -WWBeardMix=darker,lighter: another mix of darker and lighter beard hairs than the material's 0.84..1.18 (0.70 made
+	// the beard no less even, and darkened his brows, which are strands of the beard's groom: they faded into the skin)
+	FString BeardMixText;
+	if (BeardStrands && FParse::Value(FCommandLine::Get(), TEXT("WWBeardMix="), BeardMixText))
+	{
+		float Darker = 0.84f, Lighter = 1.18f;
+		{
+			TArray<FString> V;
+			BeardMixText.ParseIntoArray(V, TEXT(","));
+			if (V.Num() >= 2) { Darker = FCString::Atof(*V[0]); Lighter = FCString::Atof(*V[1]); }
+		}
+		if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BeardStrands->GetMaterial(0)))
+		{
+			MID->SetScalarParameterValue(TEXT("Darker"), Darker);
+			MID->SetScalarParameterValue(TEXT("Lighter"), Lighter);
+		}
+	}
 	// His moustache, a groom of its own (Tools/Character/build_ashroad.py build_moustache): the portrait's is darker and warmer
 	// than the beard (sRGB 136 / 113 / 101 against 155 / 134 / 122 under the lip; in the beard's tone it rendered 171 / 155 / 146).
 	// -WWMoustacheTone=r,g,b,rootdark to try others.
-	FLinearColor MoustacheTone(0.27f, 0.205f, 0.175f);
-	float MoustacheRoot = 0.85f;      // (0.75: its roots under the nose read as a dark fringe on the skin)
+	// (0.34, 0.28, 0.25 rendered as bright as the beard, a cream band: the portrait's is a fifth darker than its beard)
+	// (0.27, 0.215, 0.19: once the beard was filled in, as light as the beard; the portrait's is a touch darker)
+	// (0.25, 0.20, 0.177: still 0.95 of the beard's brightness, the portrait's is 0.79; 0.215, 0.172, 0.152 was 0.88 of it,
+	// and with its own light, Ambient below, as bright as the beard)
+	FLinearColor MoustacheTone(0.195f, 0.156f, 0.138f);
+	float MoustacheRoot = 1.0f;       // (0.75: its roots under the nose read as a dark fringe on the skin; they lie in the nose's shadow)
 	FString MousText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("WWMoustacheTone="), MousText))
 	{
@@ -311,6 +332,35 @@ void AWWLookdevFigure::DressAshroad()
 	}
 	UGroomComponent* MoustacheStrands = BeardStrands ? WearGroom(TEXT("Ashroad"), TEXT("GR_Ashroad_Moustache"), MoustacheTone,
 		TEXT("grey moustache over the upper lip"), MoustacheRoot, 1.f) : nullptr;
+	// salt and pepper: the portrait's moustache mixes dark grey and near-white hairs (one even tone read as felt);
+	// -WWMoustacheMix=darker,lighter
+	if (MoustacheStrands)
+	{
+		float Darker = 0.55f, Lighter = 1.40f;
+		FString MixText;
+		if (FParse::Value(FCommandLine::Get(), TEXT("WWMoustacheMix="), MixText))
+		{
+			TArray<FString> V;
+			MixText.ParseIntoArray(V, TEXT(","));
+			if (V.Num() >= 2) { Darker = FCString::Atof(*V[0]); Lighter = FCString::Atof(*V[1]); }
+		}
+		if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(MoustacheStrands->GetMaterial(0)))
+		{
+			MID->SetScalarParameterValue(TEXT("Darker"), Darker);
+			MID->SetScalarParameterValue(TEXT("Lighter"), Lighter);
+			// pale hair passes light on through itself: at the material's 0.65 the hairs under his left nostril, in the
+			// nose's shadow, read as a sooty patch (30 % darker than their mirror). -WWMoustacheScatter=s
+			float Scatter = 0.85f;
+			FString ScText;
+			if (FParse::Value(FCommandLine::Get(), TEXT("WWMoustacheScatter="), ScText)) { Scatter = FCString::Atof(*ScText); }
+			MID->SetScalarParameterValue(TEXT("Scatter"), Scatter);
+			// and a little light of its own (the material's Ambient): in the nose's shade its hairs went a charcoal-blue
+			// smudge, lopsided under one nostril, where the portrait's are a warm grey. -WWMoustacheAmbient=a
+			float Ambient = 0.35f;
+			FParse::Value(FCommandLine::Get(), TEXT("WWMoustacheAmbient="), Ambient);
+			MID->SetScalarParameterValue(TEXT("Ambient"), Ambient);
+		}
+	}
 	USkeletalMeshComponent* OwnHair = HairStrands ? nullptr : WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Hair"), TEXT("long wavy grey hair"));
 	USkeletalMeshComponent* OwnBeard = BeardStrands ? WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Braid"), TEXT("one braid, a wooden bead and the loose ends"))
 		: WearNew(TEXT("Ashroad"), TEXT("SKM_Ashroad_Beard"), TEXT("silver beard with one braid and a wooden bead"));
@@ -322,6 +372,14 @@ void AWWLookdevFigure::DressAshroad()
 		if (BeardStrands) { BeardStrands->SetVisibility(false); }
 		if (MoustacheStrands) { MoustacheStrands->SetVisibility(false); }
 		if (OwnBeard) { OwnBeard->SetVisibility(false); }
+	}
+	// -WWOnlyMoustache: the moustache alone on his skin (beard, brows, braid and head hair hidden)
+	if (FParse::Param(FCommandLine::Get(), TEXT("WWOnlyMoustache")))
+	{
+		if (BeardStrands) { BeardStrands->SetVisibility(false); }
+		if (OwnBeard) { OwnBeard->SetVisibility(false); }
+		if (HairStrands) { HairStrands->SetVisibility(false); }
+		if (OwnHair) { OwnHair->SetVisibility(false); }
 	}
 	// -WWHideHair: his head hair hidden (to see the face's profile from the side)
 	if (FParse::Param(FCommandLine::Get(), TEXT("WWHideHair")))

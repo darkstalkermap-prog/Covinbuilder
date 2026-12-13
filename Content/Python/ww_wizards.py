@@ -342,6 +342,9 @@ def build_hair_strands_material(replace=False):
     _mel.connect_material_property(S("Roughness", 0.45), "", _MP.MP_ROUGHNESS)
     _mel.connect_material_property(S("Specular", 0.5), "", _MP.MP_SPECULAR)
     _mel.connect_material_property(S("Scatter", 0.65), "", _MP.MP_METALLIC)   # the hair model reads Metallic as scatter
+    # light the strands give back of their own colour (0: none): strand hair here gets no light bounced off the skin, so
+    # in the nose's shade a pale moustache went charcoal-blue where real grey hair stays a warm grey (set per groom)
+    _mel.connect_material_property(g.mul(col, S("Ambient", 0.0)), "", _MP.MP_EMISSIVE_COLOR)
     _mel.recompile_material(mat)
     _eal.save_loaded_asset(mat)
     return mat

@@ -22,7 +22,10 @@
 - Test scene: `UnrealEditor <uproject> "/Engine/Maps/Entry?game=/Script/ArcaneRealms.WWLookdevGameMode" -game -windowed -ResX=1600 -ResY=900 -WWLookdev=<out dir> -WWLookdevSet=stills|motion|outdoor|face|mouth|all`
   (studio stills, idle / walk clips, the gameplay camera outdoors, nose-to-chin close-ups; `Tools/Character/lookdev_crop.py` crops the stills and makes the clips).
   `-WWHideBeard` hides beard, moustache, brows and braid (to see lips and chin), `-WWHideHair` his head hair (the face's profile);
-  `-WWMoustacheTone=r,g,b[,rootdark]` tries another moustache colour.
+  `-WWMoustacheTone=r,g,b[,rootdark]` and `-WWMoustacheMix=darker,lighter` try another moustache colour, `-WWOnlyMoustache` shows the moustache alone,
+  `-WWBeardMix=darker,lighter` tries another mix of darker and lighter beard hairs (the material's 0.84..1.18 is used; 0.70 made the beard no less
+  even and faded his brows, which are strands of the beard's groom), `-WWMoustacheScatter=s` how much light passes through the moustache's hairs (0.85;
+  the material's 0.65 left the hairs under the nose dark).
 - **His outfit from the sheet** (second pass, replaces the game's patterns for him; `-WWOldOutfit` brings them back): Hunyuan3D-2mv made one
   outfit from the four panels of `ashroad_turnaround.png` (MACHINE-GENERATED, painted from the user's sheet; licence notes in `G:/GameDev/CLAUDE.md`),
   in `G:/GameDev/assets/generated/characters/ashroad_outfit_v01` with `albedo_from_reference.png` (the sheet's paint laid back onto it).
@@ -65,7 +68,14 @@
   The relief map adds the portrait's wrinkles to the pore map (mostly the middle band; the fine band smeared onto a head read as cracked clay).
   Where the portrait shows no skin (its shaded side, a hair across it) the mirrored place on his other side is used; above the brows the
   hat-shadowed forehead is taken with looser colour rules; the painted part fades in over 18 texels; everything is made less saturated
-  (`--sat 0.78`: through the subsurface the portrait's tone read orange). Used with SkinTint 0.8 (at 1 his face was as bright as his beard; `-WWSkinGain=` sets it). Eyes: `python Tools/Character/eye_tint.py
+  (`--sat 0.78`: through the subsurface the portrait's tone read orange). Round the mouth: the skin under the lower lip is muted (`--chin-mute z0,z1,halfx,sat,dark`,
+  default 1.514,1.552,0.036,0.55,0.66, and the lower lip's underside up to its red edge: painted with the lips' warmth it read as an orange-pink window in
+  the beard once the moustache stopped covering it; at dark 0.84 and 0.74 a pale bleached smear), the lips' parting (`--slit-mute mouth_z,halfx,band,sat,dark`,
+  default 1.5592,0.027,0.0035,0.45,0.55, faces not turned forward; darker, or with the lower lip's top, it was a grey smear along the lower lip) and the
+  inside of the mouth (`--mouth-dark z0,z1,halfx,dark`, default 1.535,1.568,0.034,0.10: texels more than 8 mm behind the face's front at the same height
+  and side. Its back wall, 11 cm behind the lips, glowed through the skin's subsurface term as a flat salmon-red sliver in the parting, a hard red line
+  through the moustache that no paint on the lips changed; 2 cm up and 6.5 cm out it also darkened the nostrils' insides and the cheek behind the
+  nose's wing). "0" turns any of them off. Used with SkinTint 0.8 (at 1 his face was as bright as his beard; `-WWSkinGain=` sets it). Eyes: `python Tools/Character/eye_tint.py
   SourceAssets/Character/Textures/T_Eye_Grey.png <Textures/T_Ashroad_Eye_D.png>` (pale grey-blue, a dark ring, duller whites; the stock grey read teal; the white darkens away from the iris (now `--corner 0.5` from
   `--corner-from 1.35,2.2` iris radii, see the fourth pass; 0.28 from 1.6,3.0 before): the eye's corners fall outside the picture's painted ball, on its flat fill, a grey wedge once the lower lashes were gone).
 - Eyebrows are strands in the beard's groom (`build_brows` in build_ashroad.py, `--brows` per side, `--brow-wiry`), rooted where the body's card brows lie,
@@ -73,18 +83,55 @@
   The moustache's mouth is found from the profile (the deepest notch between the lips; `--old-mouth` for the old third-of-the-way guess, 6 mm too low on his face).
 - The moustache (2026-12-13, at the user's word: "above his mouth ... thinner, look at the reference") is its own groom, `GR_Ashroad_Moustache`
   (`build_moustache` in build_ashroad.py; `--old-moustache` for the old one, a curtain from his mouth to under his chin). It grows on the upper lip only:
-  from just under the nose in the middle and a little below the nostrils at the sides (`--mous-side-drop`, `--mous-side-ramp`: roots under the nostrils lay
-  in the nose's shadow as dark stubble) down to the lip's red edge, which stays bare. The middle hairs end unevenly on the mouth's line, the outer ones
-  sweep past the corners into the beard. 290 roots by area plus 70 along its top edge (`--mous-count`, `--mous-top-count`, `--moustache-seed`). Each card's
-  points are laid on the skin by rays from the front (bridging the mouth's notch), narrow at the root. In groom_export it has less frizz and few strays
-  (`--mous-frizz`, `--mous-stray`). Colour: the portrait's moustache is darker and warmer than the beard (sRGB 136 / 113 / 101 against 155 / 134 / 122),
-  so the lookdev gives it (0.27, 0.205, 0.175), root 0.85.
+  from just under the nose, up to the nostrils as in the portrait (`--mous-side-drop` 1.2 mm, `--mous-side-ramp`; 3.2 mm left a bare strip under the nose),
+  its top falling along the cheek folds beyond the nose's wings (`--mous-arch`, 3 mm per cm; level, it was a trimmed hedge), down to the lip's red edge,
+  which stays bare. Its hairs fan out from a parting under the nose and sweep down and out (`--mous-sweep` 4.5 mm, less right by the parting,
+  which otherwise opened as a pink V; straight down, the top hairs stood in a row like a fence), combed together (`--mous-jitter` 1 mm of
+  random sideways lean per card; at 1.8 mm the locks crossed every way, a fuzzy bar) and waving (`--mous-wave` 1.4; 1.0 read as straight needles). 330 cards (`--mous-count`; 290 showed skin between locks). The middle hairs end unevenly on the mouth's line, the outer ones droop down beside the corners, 0.7 to
+  2.3 cm below them, into the beard (swept out sideways they ended level, a trimmed bar). Plus 300 roots along its top edge (`--mous-top-count`)
+  in the top 2.5 mm (`--mous-top-band`; 100 and 160 in 4 mm left the edge under the nose a sparse fringe of dark single hairs in the nose's shade, the
+  portrait's is dense right up to the nostrils with dark roots; `--moustache-seed`). The hairs by the corners hang over them (`--mous-out` 1.08,0.18:
+  at 1.14,0.30 they swept round the corners and the whole lower lip showed in a clean oval of hair), and each hair's tips come down onto the lip
+  (`--mous-tip-lie` 0.6 of the stand-off taken off over the last 30 %: standing off to the tips, the shaded upper lip showed as a black slot). Each card's points are laid on the skin by rays from the front (bridging the mouth's notch), its root 0.4 mm off
+  the skin and rising over the first half to 1.6 to 3.8 mm off the lip (`--mous-root-off`; `--mous-old-depth` for the old 1.2 mm root and up to 6.5 mm: rooted off
+  the skin, the starts of its hairs floated under the nose as dark cut bristles, and in profile it stood out nearly to the nose's tip), the clearance kept off the skin growing
+  likewise; the old note: 2 to 6.5 mm off the
+  lip, the bed smoothed along the hair; points are pushed off the skin straight forward only and never rise again (pushed to the nearest skin, tips over
+  the lips' slit hooked up or sideways: 59 hairs turned more than 70 degrees in 1.5 mm, now 1; `--mous-old-push`). Each card bows and waves its own way;
+  narrow at the root only where it runs sideways. In groom_export its hairs gather into locks from a fifth of the way down (`--mous-clump` 1.3), full frizz,
+  few strays (`--mous-frizz`, `--mous-stray`), and each starts up to 1.2 mm down its card (`--mous-root-trim`; all of a card's hairs began on one level line,
+  a fence of roots along its top edge; 4 mm and 2.5 mm left a bare strip under the nose), and every hair hangs from its root, never rising
+  (spread across a sideways card's width and frizzed, about one in 300 rose 1 to 2 mm toward the nostrils, bristles standing up; `--mous-rise` for the old).
+  Colour (0.195, 0.156, 0.138; 0.27, 0.215, 0.19 and 0.25, 0.20, 0.177 were as light as the filled-in beard, the portrait's is 0.79 of it) with a
+  little light of its own (the strand material's `Ambient`, emissive = colour x 0.35, `-WWMoustacheAmbient=`): strand hair gets no light bounced off
+  the skin, so in the nose's shade under one nostril the moustache went a lopsided charcoal-blue smudge (0.67 of the other side's brightness; 0.76
+  with it). It glows a little in the dark: set it per scene when he goes into the game (the lookdev sets tone and Ambient, nothing else does yet).
+  Each hair starts thin out of the skin (`--mous-root-taper` 0.25: full width from the first point made a row of blunt upright bristle tips under
+  the nose) and 14 % of the middle hairs hang on 2.5-5.5 mm over the lip line (`--mous-wisps`; ending all on it the lower edge was a trimmed felt
+  roll with a dark line under its whole width). No root darkening (its roots lie in the nose's shadow), each hair 0.55..1.40: the
+  portrait's moustache is a fifth darker than its beard with light and dark hairs mixed ((0.34, 0.28, 0.25) rendered as bright as the beard, a cream band).
 - Beard roots inside his mouth: the skin's mouth is open a crack and its inside (lip lining, gums, the mouth's floor, 5 to 8 cm behind the lips) passed
   the beard's region; strands rooted there grew up behind the lips and out over the lower lip, or beside the nose as upright tufts. Most of the
   `--beard-chin` roots had landed there. Any root more than 2 mm behind the front skin (2 cm in the lowest centimetre, by the chin's underside) is now
-  moved onto the chin straight in front of it, spread over the 2.3 cm under the lower lip (513 of them; `--skip-mouth-roots` drops them instead, which
-  thinned the beard until the robe's collar showed through under his chin; `--keep-mouth-roots` for the old). Chin strands near the mouth may not rise
-  above the point before them.
+  moved onto the chin straight in front of it, scattered over the 2.6 cm under the lower lip by their own random stream (`--chin-seed`; mapped by height
+  they made one straight row of roots, a picket fence) (513 of them; `--skip-mouth-roots` drops them instead, which thinned the beard until the robe's
+  collar showed through under his chin; `--keep-mouth-roots` for the old). Chin strands near the mouth may not rise above the point before them, and their
+  first points are smoothed (the push threw a second point a centimetre sideways off the mouth's corner and the strand turned square down; `--beard-kinks`).
+- The old moustache's 222 strands, which hung in front of the mouth into the beard's front lanes, are not dropped but rooted on the chin under the lower lip
+  (same random numbers and lanes; `--drop-old-moustache` drops them) and stand out 2.2 to 3.4 cm in front of the chin before they hang (`--chin-front` 2.2 cm; at 1.6 the profile under the lip was thinner than before;
+  `--chin-walk` lays them down the chin instead): left out, or down the chin's skin, the beard was a see-through veil in profile in front of the chin.
+  Beard hairs rooted under the lower lip also start up to 6 mm down their cards (`--lip-root-trim`, `--lip-zone`: a comb of roots with a level top).
+- The beard and the generated robe's collar: the collar stands 3 cm in front of his chin at the chin's foot (z 1.51), and the hanging beard went in through
+  its top edge, which showed through the beard as a dark level line from cheek to cheek (gone with `-WWOldOutfit`). Each beard strand in front of the neck (`--collar-x` 4.5 to 7.5 cm, fading:
+  pushed out at the jaw's sides too, the side strands stood out of the head hair as a bright straight clump in profile) is now pushed out in
+  front of the collar, level from the neck's axis, by as much as each point needs (`--collar-clear` 5 mm), spread smoothly along the strand (0.7 a point down,
+  0.45 up and not more than 2.5 cm above the first contact, peak rounded), after the corner smoothing, so the beard drapes over it (`--beard-through-collar` for
+  none, `--collar-snap` for the first way, each point to the cloth's nearest face: it threw points sideways at the rim, a zig-zag band across the beard and a
+  straight stray clump behind the jaw). Only the collar counts (cloth below the chin and in front of the neck's middle), and only points below its top edge:
+  with the whole cowl, points by the lips found the hood beside the cheek and folded back 5 cm. Below the chin
+  the beard's front lanes hang and do not tuck back under its widest ring (`--beard-tuck-max` 0.12 per unit of drop; `--beard-tuck` for the old).
+  groom_export counts a beard card's hairs by its width averaged along its length (by point, the cards whose root turn was cut into 2 mm steps lost 8 %;
+  `--beard-point-mean`). `--dump-cowl <npz>` writes the cloth the hair collides with, for checks.
 - Lookdev colours measured off the portrait: hair (0.175, 0.155, 0.138) dark at the root (`RootDark` 0.75) and lighter along its lengths (`TipLight` 1.1; 1.3 was cream from behind),
   so it is the portrait's brown-grey beside his face and the sheet's silver-grey behind; beard (0.42, 0.355, 0.325) linear (`-WWGroomOld` for the old silver),
   lashes light grey (0.62, 0.57, 0.52: darker, the lower ones were a row of black spikes in the brow's shade; the lower row is now left out of the body). `M_WW_HairStrands` varies each hair 0.84..1.18 (a wider spread read as salt-and-pepper frizz).

@@ -79,8 +79,19 @@ def strands_of(part):
     is_hair = part.endswith("_Hair")
     # a moustache is combed and short: less frizz and few strays (strays stood up out of its top edge as fuzz)
     is_mous = part.endswith("_Moustache")
-    mous_frizz = float(arg("--mous-frizz", "0.55")) if is_mous else 1.0
-    mous_stray = float(arg("--mous-stray", "0.008")) if is_mous else 0.035
+    # (at 0.55 frizz its hairs were straight and parallel, a push-broom: the portrait's are wiry)
+    mous_frizz = float(arg("--mous-frizz", "1.0")) if is_mous else 1.0
+    mous_stray = float(arg("--mous-stray", "0.015")) if is_mous else 0.035
+    # its hairs gather into locks from a third of the way down (the portrait: wavy grey locks with dark gaps between them;
+    # loose hairs (0.45) read as a flat brush of felt)
+    mous_clump = float(arg("--mous-clump", "1.3")) if is_mous else 1.0
+    # hairs started at random points a little way down their card: every hair of a card began on one level line, and the
+    # moustache's top edge (and the beard's under the lower lip) was a fence of roots; their own random stream
+    trim_rng = np.random.default_rng(11)
+    trim_mous = float(arg("--mous-root-trim", "0.0012")) if is_mous else 0.0
+    mous_taper = float(arg("--mous-root-taper", "0.25"))
+    lip_zone = [float(v) for v in arg("--lip-zone", "1.519,1.552,0.05").split(",")]
+    trim_lip = float(arg("--lip-root-trim", "0.006")) if part.endswith("_Beard") else 0.0
     for ci in np.nonzero(names == part)[0]:
         a, n = starts[ci], lens[ci]
         pts, side, wid, kind = P[a:a + n], SD[a:a + n], WD[a:a + n], kinds[ci]
@@ -91,7 +102,14 @@ def strands_of(part):
         nrm = np.cross(side, tan)
         nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
         per_cm = {0: 22.0, 1: 18.0, 2: 10.0, 3: 5.0}[int(kind)] * DENS
-        count = max(2, int(round(float(wid.mean()) * 100.0 * per_cm)))
+        wmean = float(wid.mean())
+        if part.endswith("_Beard") and "--beard-point-mean" not in argv:
+            # its width averaged along its length, not over its points: a card whose root turn was cut into 2 mm steps has
+            # many narrow points by the root, and averaged by point it got 8 % fewer hairs (the beard by the mouth thinned)
+            sl = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+            if sl.sum() > 0:
+                wmean = float(np.sum(0.5 * (wid[1:] + wid[:-1]) * sl) / sl.sum())
+        count = max(2, int(round(wmean * 100.0 * per_cm)))
         length = float(np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1)))
         crisp = is_hair and "--hair-old" not in argv
         backlock = crisp and pts[-1, 1] > 0.05 and pts[-1, 2] < 1.52
@@ -104,6 +122,9 @@ def strands_of(part):
             m = max(m, min(16, int(length / 0.0025)))     # short hairs (moustache, brows) a point every 2.5 mm: 6 points bent them in corners
         t = np.linspace(0, 1, n)
         clump = {0: 0.55, 1: 0.65, 2: 0.75, 3: 0.3}[int(kind)]
+        trim = trim_mous
+        if trim_lip > 0 and abs(pts[0, 0]) < lip_zone[2] and lip_zone[0] < pts[0, 2] < lip_zone[1] and pts[0, 1] < -0.09:
+            trim = trim_lip
         for s_ in range(count):
             u = rng.uniform(-0.5, 0.5)
             dpt = rng.normal(0, 0.22)
@@ -118,7 +139,8 @@ def strands_of(part):
                 gather = 1.0 - cl_ * np.clip((t - g0) / HAIR_GATHER_LEN, 0, 1) ** 0.8
             else:
                 # across the card, gathered towards the middle at the tip
-                gather = 1.0 - clump * np.clip((t - 0.35) / 0.65, 0, 1) ** 1.4
+                g_from = 0.2 if is_mous else 0.35
+                gather = 1.0 - min(0.92, clump * mous_clump) * np.clip((t - g_from) / (1 - g_from), 0, 1) ** (1.0 if is_mous else 1.4)
             if backlock:
                 dpt = rng.normal(0, 0.29)                 # as deep as wide: a rope, not a ribbon
             off = side * (u * wid * gather)[:, None] + nrm * (dpt * wid * (1.0 if backlock else 0.35) * gather)[:, None]
@@ -130,12 +152,27 @@ def strands_of(part):
             q = q + fr * mous_frizz
             if rng.random() < (HAIR_BACK_STRAY if backlock else mous_stray):     # a stray hair standing off the lock
                 q = q + nrm * (rng.uniform(0.002, 0.008) * t ** 1.5)[:, None]
+            if is_mous and "--mous-rise" not in argv:
+                # a moustache hair hangs from its root: spread across its card's width (a card running sideways stands its
+                # width up the lip) and frizzed, a few rose 1 to 2 mm toward the nostrils, a fringe of bristles standing up
+                q[:, 2] = np.minimum.accumulate(q[:, 2])
             cut = max(3, int(round(n * keep)))
+            if trim > 0 and trim_rng.random() < 0.8:
+                qf, Lf = resample(q[:cut], max(12, 4 * int(m * keep)))
+                cl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(qf, axis=0), axis=1))])
+                k0 = int(np.searchsorted(cl, trim_rng.uniform(0, trim) * min(1.0, Lf / 0.02)))
+                q = qf[min(k0, len(qf) - 4):]
+                cut = len(q)
             q, L = resample(q[:cut], max(5, int(m * keep)))
             out_pts.append(q)
             k_ = len(q)
             tt = np.linspace(0, 1, k_)
-            out_rad.append((HAIR_BACK_RAD if backlock else 0.000040) * (1.0 - 0.75 * tt ** 1.5))
+            rad = (HAIR_BACK_RAD if backlock else 0.000040) * (1.0 - 0.75 * tt ** 1.5)
+            if is_mous and mous_taper > 0:
+                # a moustache hair grows thin out of the skin: at full width from its first point, the top edge's hairs
+                # ended in a row of blunt upright bristle tips under the nose
+                rad = rad * (0.2 + 0.8 * np.clip(tt / mous_taper, 0, 1) ** 0.7)
+            out_rad.append(rad)
     return out_pts, out_rad
 
 

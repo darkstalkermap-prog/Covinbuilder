@@ -391,6 +391,75 @@ if _an > 0:
     _k = 1.0 - _an * (1.0 - gaussian_filter(_coh, 2.0)) * gaussian_filter(_used.astype(float) * np.clip(blend, 0, 1), 2.0)
     OUTL = OUTL * np.exp(_hp * (_k - 1.0))[..., None]
     print("PAINT face detail: net cut by up to %.2f (coherence median %.2f)" % (_an, float(np.median(_coh[_used]))))
+# round the mouth, once the moustache stopped hanging over it: under the lower lip the portrait's skin is a muted brown
+# half hidden by sparse hair, but painted with the lips' warmth it read through the subsurface as an orange-pink window
+# in the beard (saturation 0.45 against the portrait's 0.25); and the lips' inner walls, which show along the parting,
+# kept the stock skin's crimson and drew a hard red line through the moustache. --chin-mute z0,z1,halfx,sat,dark (under
+# the lip), --slit-mute mouth_z,halfx,band,sat,dark (the parting's walls: not facing forward); "0" for none
+_cm = arg("--chin-mute", "1.514,1.552,0.036,0.55,0.66")    # (dark 0.84, then 0.74, read as a pale bleached smear)
+if _cm and _cm != "0":
+    z0_, z1_, hx_, cs_, cd_ = (float(v) for v in _cm.split(","))
+    _wz = np.clip((U[..., 2] - z0_) / 0.006, 0, 1) * np.clip((z1_ - U[..., 2]) / 0.003, 0, 1)
+    # and the lower lip's underside up to its red edge (facing down, it caught the light as a pale streak under the lip)
+    _nz = NN[..., 2] / np.maximum(np.linalg.norm(NN, axis=2), 1e-9)
+    _wz = np.maximum(_wz, np.clip((z1_ + 0.0025 - U[..., 2]) / 0.001, 0, 1) * np.clip((U[..., 2] - z1_ + 0.004) / 0.002, 0, 1)
+                     * np.clip((-0.2 - _nz) / 0.15, 0, 1))
+    _wx = np.clip((hx_ - np.abs(U[..., 0])) / (0.35 * hx_), 0, 1)
+    _wc = np.where(HIT & (U[..., 1] < -0.10) & (-NN[..., 1] > 0.2), _wz * _wx, 0.0)
+    _wc = np.clip(gaussian_filter(_wc, 2.0), 0, 1)
+    _Lc = (OUTL @ lum3)[..., None]
+    _mut = (_Lc + cs_ * (OUTL - _Lc)) * cd_
+    OUTL = OUTL * (1 - _wc[..., None]) + _mut * _wc[..., None]
+    print("PAINT under the lower lip: %d texels muted" % int((_wc > 0.5).sum()))
+_sm = arg("--slit-mute", "1.5592,0.027,0.0035,0.45,0.55")
+if _sm and _sm != "0":
+    mz_, hx_, bd_, ss_, sd_ = (float(v) for v in _sm.split(","))
+    _nl = np.maximum(np.linalg.norm(NN, axis=2), 1e-9)
+    _fw = -NN[..., 1] / _nl
+    # the walls of the parting (not facing forward), and the mouth behind it: anything deeper than the lips' front
+    # (the parting showed a flat crimson stripe, the stock skin's mouth, in the three-quarter view)
+    _deep = np.clip((U[..., 1] - (-0.150 + 30.0 * U[..., 0] ** 2 + 0.004)) / 0.004, 0, 1)
+    _ws = np.clip((bd_ - np.abs(U[..., 2] - mz_)) / (0.5 * bd_), 0, 1) * np.clip((hx_ - np.abs(U[..., 0])) / 0.004, 0, 1) \
+        * np.maximum(np.clip((0.75 - _fw) / 0.35, 0, 1), _deep)
+    _wd = np.clip((0.012 - np.abs(U[..., 2] - mz_)) / 0.004, 0, 1) * np.clip((0.032 - np.abs(U[..., 0])) / 0.006, 0, 1) * _deep
+    _ws = np.maximum(_ws, _wd)
+    _ws = np.where(HIT & (U[..., 1] < -0.04), _ws, 0.0)
+    _ws = np.clip(gaussian_filter(_ws, 1.2), 0, 1)
+    _Ls = (OUTL @ lum3)[..., None]
+    _mut = (_Ls + ss_ * (OUTL - _Ls)) * sd_
+    OUTL = OUTL * (1 - _ws[..., None]) + _mut * _ws[..., None]
+    print("PAINT the lips' parting: %d texels muted" % int((_ws > 0.5).sum()))
+# the inside of his mouth, dark (--mouth-dark z0,z1,halfx,dark; "0" for none): through the subsurface its back wall,
+# 11 cm behind the lips, glowed as a flat salmon-red sliver in the parting (no light reaches it; the subsurface term
+# carries its colour regardless). Inside = more than 8 mm behind the face's front at the same height and side.
+# (2 cm up and down and 6.5 cm out it also took the nostrils' insides and the cheek behind the nose's wing: dark smudges;
+# 1 cm up and down left the back wall seen through the parting from a little above, 2 cm below the lips)
+_md = arg("--mouth-dark", "1.535,1.568,0.034,0.10")
+if _md and _md != "0":
+    mz0_, mz1_, hx_, dk_ = (float(v) for v in _md.split(","))
+    mz_, hz_ = 0.5 * (mz0_ + mz1_), 0.5 * (mz1_ - mz0_)
+    _band = HIT & (np.abs(U[..., 2] - mz_) < hz_ + 0.004) & (np.abs(U[..., 0]) < hx_ + 0.004) & (U[..., 1] < 0.0)
+    _nl2 = np.maximum(np.linalg.norm(NN, axis=2), 1e-9)
+    _fr = _band & (-NN[..., 1] / _nl2 > 0.3) & (U[..., 1] < -0.06)
+    _bx = np.floor(U[..., 0] / 0.002).astype(int)
+    _bz = np.floor(U[..., 2] / 0.002).astype(int)
+    _front = {}
+    for _x, _z, _y in zip(_bx[_fr], _bz[_fr], U[..., 1][_fr]):
+        _k = (_x, _z)
+        if _y < _front.get(_k, 9.0):
+            _front[_k] = _y
+    _iy, _ix = np.nonzero(_band)
+    _wm = np.zeros(_band.shape)
+    for _a, _b in zip(_iy, _ix):
+        # the front nearest in the bins round it (a deep bin of its own has no front face)
+        _f = min((_front.get((_bx[_a, _b] + i, _bz[_a, _b] + j), 9.0) for i in (-1, 0, 1) for j in (-1, 0, 1)))
+        if _f < 1.0:
+            _wm[_a, _b] = np.clip((U[_a, _b, 1] - _f - 0.008) / 0.004, 0, 1) \
+                * np.clip((hz_ + 0.004 - abs(U[_a, _b, 2] - mz_)) / 0.004, 0, 1) * np.clip((hx_ + 0.004 - abs(U[_a, _b, 0])) / 0.004, 0, 1)
+    _wm = np.clip(gaussian_filter(_wm, 1.5), 0, 1)
+    _Lm = (OUTL @ lum3)[..., None]
+    OUTL = OUTL * (1 - _wm[..., None]) + (_Lm + 0.3 * (OUTL - _Lm)) * dk_ * _wm[..., None]
+    print("PAINT the mouth's inside: %d texels darkened" % int((_wm > 0.5).sum()))
 # less saturated all over (--sat): through the skin's subsurface the portrait's tone read orange in Unreal
 _sat = float(arg("--sat", "0.78"))
 _L = (OUTL @ lum3)[..., None]

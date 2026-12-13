@@ -180,6 +180,7 @@ class Surface(object):
 
 SKIN_S = Surface(MA, SKIN_POLYS, False)
 COWL_S = None
+COWL_CO, COWL_F = None, None                               # the cloth the hair collides with (for the beard's collar)
 
 
 def orient_out_base(co, faces):
@@ -299,6 +300,41 @@ def raycast_front(x, z, surf_list):
         if loc is not None:
             best = min(best, loc[1])
     return best
+
+
+def push_forward(p, clr):
+    """Off the skin by moving straight forward (-y), not to the nearest skin: over the lips' slit the nearest skin is
+    the lower lip's top or the slit's walls, and a push along their normals threw a hair's tip up or sideways."""
+    p = np.array(p, float)
+    for _ in range(6):
+        loc, nrm, fi, d = SKIN_S.bvh.find_nearest(Vector(p), 0.3)
+        if loc is None:
+            return p
+        side = float(np.dot(p - np.array(loc), np.array(nrm)))
+        if side >= clr:
+            return p
+        p[1] -= (clr - side) + 0.0002
+    return p
+
+
+def smooth_clear(pts, rounds, clr, forward=False):
+    """Smooth a short strand (its ends kept) and push it back off the skin, a few times: the push moves a point to the
+    nearest skin, which across a crease flips side to side; each round's smoothing takes out what the push put in."""
+    pts = np.array(pts, float)
+    cl = np.broadcast_to(np.asarray(clr, float), (len(pts),))      # one clearance, or one per point
+    for _ in range(rounds):
+        q = pts.copy()
+        q[1:-1] = 0.25 * pts[:-2] + 0.5 * pts[1:-1] + 0.25 * pts[2:]
+        for k in range(1, len(q)):
+            q[k] = push_forward(q[k], cl[k]) if forward else SKIN_S.push(q[k], cl[k])
+        pts = q
+    q = pts.copy()
+    q[1:-1] = 0.25 * pts[:-2] + 0.5 * pts[1:-1] + 0.25 * pts[2:]
+    for k in range(1, len(q)):
+        loc, nrm, fi, d = SKIN_S.bvh.find_nearest(Vector(q[k]), 0.3)
+        if loc is not None and float(np.dot(q[k] - np.array(loc), np.array(nrm))) < cl[k] * 0.5:
+            q[k] = pts[k]                                  # the last smoothing only where it stays clear of the skin
+    return q
 
 
 def skin_front_y(x, z):
@@ -1369,6 +1405,62 @@ def build_beard():
     # skin there vanished into the chin (bare skin under the lower lip); --beard-lift raises every strand that much
     LIFT = 0.0 if "--old-beard" in sys.argv else float(arg("--beard-lift", "0.008"))
 
+    # the generated robe's collar stands in front of his chin's foot: the beard hangs over it, pushed out level from the
+    # neck's axis (the middle of his neck 8 cm under the chin), never through its top edge
+    _nk = SKIN & (np.abs(MA[:, 0]) < 0.03) & (np.abs(MA[:, 2] - (CHIN_Z - 0.08)) < 0.01)
+    NECK_Y = 0.5 * (float(MA[_nk, 1].min()) + float(MA[_nk, 1].max())) if _nk.any() else 0.0
+    COLLAR_CLR = float(arg("--collar-clear", "0.005"))
+    # only the collar: the cloth below his chin and in front of his neck's middle (with the whole cowl, points by the lips
+    # found the hood's side beside the cheek, and pushed along it never cleared it: strands folded back 5 cm)
+    COLLAR_BVH = None
+    if COWL_CO is not None:
+        _cf = [f_ for f_ in COWL_F if COWL_CO[f_, 2].mean() < CHIN_Z + 0.02 and COWL_CO[f_, 1].mean() < NECK_Y
+               and abs(COWL_CO[f_, 0].mean()) < 0.14]
+        if _cf:
+            COLLAR_BVH = BVHTree.FromPolygons([Vector(c) for c in COWL_CO], _cf)
+            # its top edge by x: a point above it cannot be inside it (points 3 cm over the rim, nearest to it diagonally,
+            # counted as behind the collar and were thrown 4 cm out)
+            _cv = np.unique(np.concatenate([np.array(f_) for f_ in _cf]))
+            _cx, _cz = COWL_CO[_cv, 0], COWL_CO[_cv, 2]
+            COLLAR_XS = np.arange(-0.14, 0.1401, 0.005)
+            COLLAR_TOP = np.array([_cz[np.abs(_cx - x_) < 0.006].max() if (np.abs(_cx - x_) < 0.006).any() else -9.0
+                                   for x_ in COLLAR_XS])
+
+    def collar_dir(q):
+        v = np.array([q[0], q[1] - NECK_Y, 0.0])
+        nv = float(np.linalg.norm(v))
+        return v / nv if nv > 1e-6 else np.array([0.0, -1.0, 0.0])
+
+    COLLAR_X = [float(v) for v in arg("--collar-x", "0.045,0.075").split(",")]
+
+    def collar_front(q):
+        return float(np.clip((COLLAR_X[1] - abs(q[0])) / max(COLLAR_X[1] - COLLAR_X[0], 1e-6), 0.0, 1.0))
+
+    def collar_need(q):
+        """How far q must move out from the neck's axis to stand COLLAR_CLR in front of the collar (0 when clear)."""
+        if COLLAR_BVH is None or q[2] > float(np.interp(q[0], COLLAR_XS, COLLAR_TOP)) + 0.002:
+            return 0.0
+        dv, tot = collar_dir(q), 0.0
+        p_ = np.array(q, float)
+        for _ in range(8):
+            loc, nrm, fi, dd = COLLAR_BVH.find_nearest(Vector(p_), 0.08)
+            if loc is None:
+                return tot
+            v_ = p_ - np.array(loc)
+            side = float(np.dot(v_, np.array(nrm)))
+            if side >= COLLAR_CLR or side < -0.06:
+                return tot                          # clear, or well under the cloth (not ours)
+            if dd > 1e-5 and abs(side) / dd < 0.55:
+                return tot                          # beside the cloth's edge, not over it
+            if float(np.dot(dv, np.array(nrm))) < 0.3:
+                return tot                          # out from the neck runs along this cloth: it would never clear it
+            step = (COLLAR_CLR - side) + 0.0005
+            p_ = p_ + dv * step
+            tot += step
+            if tot > 0.05:
+                return 0.05
+        return tot
+
     def face_walk(p0, n0, d, stop_z, max_len=0.12):
         """From the root down the skin (combed by gravity) until under the jaw or below stop_z."""
         pts = [p0 + n0 * 0.0015]
@@ -1402,7 +1494,17 @@ def build_beard():
     made = 0
     NEW_MOUS = "--old-moustache" not in sys.argv and "--old-beard" not in sys.argv
     SKIP_INNER = "--keep-mouth-roots" not in sys.argv and "--old-beard" not in sys.argv
-    old_mous = inner_left = moved_in = 0
+    old_mous = inner_left = moved_in = mous_moved = collar_moved = 0
+    # where roots moved onto the chin land: their own random stream, so the beard and the brows keep theirs
+    cr = np.random.default_rng(int(arg("--chin-seed", "43")))
+    MOVE_MOUS = NEW_MOUS and "--drop-old-moustache" not in sys.argv
+
+    def chin_root(xq, zq):
+        """The skin straight in front at (xq, zq), if the beard may grow there (None if not)."""
+        loc, nrm_, fi_, dd_ = BVH_SKIN.ray_cast(Vector((float(xq), -0.6, float(zq))), Vector((0, 1, 0)), 1.2)
+        if loc is None or not region(np.array(loc), np.array(nrm_)):
+            return None
+        return np.array(loc, float), unit(np.array(nrm_, float))
     for i in range(N):
         p0, n0, vid = roots[i], normals[i], vids[i]
         d = rng.random() ** 0.8
@@ -1419,17 +1521,30 @@ def build_beard():
         else:
             inner = False
         if inner and "--skip-mouth-roots" not in sys.argv:
-            # moved onto his chin instead, straight in front, spread over the 2.3 cm under the lower lip: most of the
-            # --beard-chin roots meant for the skin under the lower lip had landed on its inside, and with them left out
-            # the robe's collar showed through the thinned beard below his chin as a jagged dark line
-            zq = MOUTH_Z - 0.009 - (MOUTH_Z + 0.02 - float(p0[2])) * 0.35
-            loc, nrm_, fi_, dd_ = BVH_SKIN.ray_cast(Vector((float(p0[0]), -0.6, zq)), Vector((0, 1, 0)), 1.2)
-            if loc is not None and region(np.array(loc), np.array(nrm_)):
-                p0 = np.array(loc, float)
-                n0 = unit(np.array(nrm_, float))
+            # moved onto his chin instead, straight in front, scattered over the 2.6 cm under the lower lip (mapped by
+            # height they made one straight row of roots under the lip, a picket fence): most of the --beard-chin roots
+            # meant for the skin under the lower lip had landed on its inside, and with them left out the robe's collar
+            # showed through the thinned beard below his chin as a jagged dark line
+            # (fewer near the top: crowded under the lower lip they were a comb of upright bristles with a level top; the
+            # portrait shows skin under the lip with a few hairs falling from it)
+            got = chin_root(p0[0], MOUTH_Z - 0.0095 - 0.026 * cr.random() ** 0.75)
+            if got is not None:
+                p0, n0 = got
                 vid = nearest_idx(KDA_SKIN, p0)
                 inner = False
                 moved_in += 1
+        # the old moustache's strands hung down in front of the mouth into the beard's front lanes: they are what made
+        # the beard full in profile in front of his lips and chin. Rooted on the chin under the lower lip instead (same
+        # random numbers, same lanes), they make that front without hiding the mouth
+        chin_from_mous = False
+        if mous and MOVE_MOUS:
+            got = chin_root(float(np.clip(p0[0] * 1.15 + cr.normal(0, 0.003), -0.04, 0.04)),
+                            MOUTH_Z - 0.0085 - 0.020 * cr.random() ** 1.2)
+            if got is not None:
+                p0, n0 = got
+                vid = nearest_idx(KDA_SKIN, p0)
+                chin_from_mous = True
+                mous_moved += 1
         # near the top edge on the cheeks the beard thins out and its locks narrow (wide locks rooted on one line
         # made square blocks with hard corners on his cheeks)
         edge = 1.0 if "--old-beard" in sys.argv else smooth(0.0, float(arg("--beard-feather", "0.018")), z_top(p0) - p0[2])
@@ -1451,6 +1566,21 @@ def build_beard():
             z_end = CHIN_Z - rng.uniform(0.02, 0.08)
             kind = 2 if rng.random() < 0.55 else 1
             width = rng.uniform(0.010, 0.016)
+            if chin_from_mous:
+                # out in front of his chin from under the lower lip, then down into its front lane: the old moustache hung 1 to
+                # 1.6 cm in front of the mouth and the chin and was the beard's front in profile (down the chin's skin instead, the
+                # beard was a see-through veil from the side, and where the strands left the chin's underside they made a level
+                # shelf across the beard with the robe's collar showing through under it)
+                z0_ = float(p0[2])
+                fys = [skin_front_y(float(p0[0]), zz) for zz in np.linspace(z0_ - 0.003, CHIN_Z - 0.004, 6)]
+                fys = [f for f in fys if f is not None]
+                front = (min(fys) if fys else float(p0[1])) - float(arg("--chin-front", "0.022")) - 0.012 * cr.random()
+                c1 = np.array([float(p0[0]) * 1.08, front, z0_ - 0.010 - 0.006 * cr.random()])
+                ctrl = np.array([float(p0[0]) * 1.03, float(p0[1]) - 0.011, z0_ - 0.002])
+                tt = np.linspace(0, 1, 8)[:, None]
+                head_part = (1 - tt) ** 2 * (p0 + n0 * 0.0015) + 2 * (1 - tt) * tt * ctrl + tt ** 2 * c1
+                if "--chin-walk" in sys.argv:
+                    head_part = face_walk(p0, n0, d, TOPJ)
         else:
             head_part = face_walk(p0, n0, d, TOPJ)
             u = float(np.clip(p0[0] / 0.074, -1, 1)) * 0.96 + rng.normal(0, 0.04)
@@ -1474,6 +1604,15 @@ def build_beard():
         pts = np.concatenate([head_part, np.array(hang)])
         pts = relax(pts, 2, 0.3)
         pts, length = resample(pts, 0.009)
+        # below his chin the front of the beard hangs, it does not tuck back in: following the shaped volume's front back
+        # under its widest ring (4.5 cm under the chin) the front lanes made a ledge with a shadow under it, a level line
+        # across the whole beard once the old moustache no longer hung over its middle (--beard-tuck for the old)
+        if "--beard-tuck" not in sys.argv and d > 0.45:
+            for k in range(1, len(pts)):
+                if pts[k, 2] < CHIN_Z + 0.005:
+                    lim = pts[k - 1, 1] + float(arg("--beard-tuck-max", "0.12")) * max(0.0, pts[k - 1, 2] - pts[k, 2])
+                    if pts[k, 1] > lim:
+                        pts[k, 1] = lim
         n = len(pts)
         s_ = np.linspace(0, length, n)
         phi = lock_phase(np.array([u * 0.1, d * 0.05, 0.0]), 0.012) + rng.normal(0, 0.6)
@@ -1490,9 +1629,84 @@ def build_beard():
         # under the lower lip the nearest skin to a point pushed a centimetre out is the lip itself: pushed off it, the
         # strand rose from its root up over the lower lip (seen once the moustache stopped hiding the lip): no higher
         # than the point before it
-        if SKIP_INNER and not mous and abs(p0[0]) < 0.05 and MOUTH_Z - 0.025 < p0[2] < MOUTH_Z + 0.006:
+        if SKIP_INNER and (chin_from_mous or not mous) and abs(p0[0]) < 0.05 and MOUTH_Z - 0.025 < p0[2] < MOUTH_Z + 0.006:
             for k in range(1, n):
                 pts[k, 2] = min(pts[k, 2], pts[k - 1, 2] - 0.0003)
+        # beside the mouth the push threw a strand's second point a centimetre sideways off the corner's crease and the
+        # strand turned square down from there (kinks seen at the corners): its first points smoothed out
+        if SKIP_INNER and abs(p0[0]) < 0.065 and MOUTH_Z - 0.05 < p0[2] < MOUTH_Z + 0.02 and "--beard-kinks" not in sys.argv:
+            head_n = min(n, 7)
+            pts[:head_n] = smooth_clear(pts[:head_n + 1], 3, 0.0025 + LIFT + 0.004 * d)[:head_n] if head_n < n else \
+                smooth_clear(pts, 3, 0.0025 + LIFT + 0.004 * d)
+            # a root deep in the mouth's corner crease leaves it sideways and then turns down: with 9 mm between points the
+            # turn was one hard corner (a V where the beard crossed the moustache's end); its first corners cut, in 2 mm steps
+            if n > 4:
+                hp = pts[:4]
+                for _ in range(2):
+                    q_ = [hp[0]]
+                    for a_, b_ in zip(hp[:-1], hp[1:]):
+                        q_ += [0.75 * a_ + 0.25 * b_, 0.25 * a_ + 0.75 * b_]
+                    q_.append(hp[-1])
+                    hp = np.array(q_)
+                # (cutting the corner may take it into the crease's wall: even steps, smoothed and pushed forward off it)
+                hp, _ = resample(hp, 0.002)
+                hp = smooth_clear(hp, 4, 0.0015, forward=True)
+                pts = np.concatenate([hp, pts[4:]])
+                n = len(pts)
+                s_ = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+                length = float(s_[-1])
+                out = np.array([unit(np.array([q[0] * 1.6, -1.0, 0.0])) for q in pts])
+        # the generated robe's collar stands 3 cm in front of his chin at the chin's foot, and the hanging beard went in
+        # through its top edge (the edge showed through the beard as a dark level line from cheek to cheek): pushed out in
+        # front of it, and the 4 cm above eased forward to meet it, so the beard drapes over the collar (after the corner
+        # smoothing above: draped first, the smoothing of a strand's first points bent it where they met the draped rest)
+        if COWL_S is not None and "--beard-through-collar" not in sys.argv:
+            if "--collar-snap" in sys.argv:            # (the first way: each point to the collar's nearest face; it threw
+                first = None                           # points sideways at the collar's rim: a zig-zag band and a stray clump)
+                for k in range(1, n):
+                    q_ = COWL_S.push(pts[k], 0.005)
+                    if float(np.linalg.norm(q_ - pts[k])) > 1e-6:
+                        pts[k] = q_
+                        first = k if first is None else first
+                if first is not None:
+                    collar_moved += 1
+                    for k in range(n - 2, 0, -1):
+                        if pts[k, 2] > pts[first, 2] + 0.04:
+                            break
+                        lim = pts[k + 1, 1] + 0.6 * max(0.0, pts[k, 2] - pts[k + 1, 2])
+                        if pts[k, 1] > lim:
+                            pts[k, 1] = lim
+            else:
+                # out from the neck's axis, level, by as much as each point needs, spread smoothly along the strand
+                # (half a decay per point, up and down) so that it drapes over the collar's edge without a kink
+                # (the front only: pushed out at the jaw's sides too, the side strands stood 2 to 4 cm out of the head
+                # hair as a bright straight clump in profile; there the collar is under the hair)
+                need = np.array([collar_need(pts[k]) * collar_front(pts[k]) for k in range(n)])
+                need[0] = 0.0
+                if need.max() > 1e-5:
+                    collar_moved += 1
+                    hit = np.nonzero(need > 1e-5)[0]
+                    ztop = float(pts[hit[0], 2])
+                    # down the strand it carries on (0.7 a point, 9 mm apart); up it fades fast (0.45) and not more than
+                    # 2.5 cm above where the collar is first met: spread 4 cm up, it bent the strands by the mouth's corners
+                    up_ok = np.clip((ztop + 0.025 - pts[:, 2]) / 0.010, 0, 1)
+                    for _ in range(10):
+                        sp = need.copy()
+                        sp[1:] = np.maximum(sp[1:], 0.7 * need[:-1])
+                        sp[:-1] = np.maximum(sp[:-1], 0.45 * need[1:] * up_ok[:-1])
+                        need = sp
+                    for _ in range(3):                  # its peak rounded (a tent of two decays bent the strand at the top)
+                        sm = need.copy()
+                        sm[1:-1] = (need[:-2] + 2 * need[1:-1] + need[2:]) / 4
+                        need = np.maximum(sm, 0.0)
+                    need[0] = 0.0
+                    for k in range(1, n):
+                        pts[k] = pts[k] + collar_dir(pts[k]) * need[k]
+                        extra = collar_need(pts[k]) * collar_front(pts[k])     # what the rounding took off, put back
+                        if extra > 0:
+                            pts[k] = pts[k] + collar_dir(pts[k]) * extra
+        s_ = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        length = float(s_[-1])
         widths = width * (0.45 + 0.55 * smooth(0.0, 0.04, s_)) * (1 - 0.35 * smooth(0.6, 1.0, s_ / max(length, 1e-6)))
         wts = np.zeros((n, NB))
         dels = {k: np.zeros((n, 3)) for k in ALLK}
@@ -1504,7 +1718,7 @@ def build_beard():
             for m in ALLK:
                 dels[m][k] = DALL[m][vid] * (1 - b2) + DALL[m][near] * b2
         tw = rng.normal(0, 0.25)
-        if mous and NEW_MOUS:
+        if mous and NEW_MOUS and not chin_from_mous:
             # the old moustache, a curtain from his mouth to under his chin, is left out (build_moustache below makes
             # the portrait's); its random numbers were drawn all the same: the beard and the brows keep their stream
             old_mous += 1
@@ -1515,8 +1729,8 @@ def build_beard():
         card(part, "M_Beard", pts, out, widths, kind, wts, dels, twist=tw)
         beard_pts.append(pts)
         made += 1
-    print("beard strands made", made, "(old moustache left out: %d, rooted inside the mouth: %d left out, %d moved onto the chin)"
-          % (old_mous, inner_left, moved_in))
+    print("beard strands made", made, "(old moustache: %d moved onto the chin, %d left out; rooted inside the mouth: %d moved onto "
+          "the chin, %d left out; %d draped over the collar)" % (mous_moved, old_mous, moved_in, inner_left, collar_moved))
     allp = np.concatenate(beard_pts)
 
     # the braid: from the middle of the beard's front, three strands plaited down to the bead
@@ -1636,13 +1850,15 @@ def build_moustache(part, z_top):
     XMAX = float(arg("--mous-xmax", "0.036"))              # where the cheek's beard begins (the old moustache's edge)
     print("MOUSTACHE under the nose %.4f, lip's edge %.4f, mouth %.4f, corners %.3f" % (SUB, MOUTH_Z + LIP_UP, MOUTH_Z, CORNER_X))
 
-    SIDE_DROP = float(arg("--mous-side-drop", "0.0032"))
-    SIDE_FROM, SIDE_TO = (float(v) for v in arg("--mous-side-ramp", "0.003,0.011").split(","))
+    SIDE_DROP = float(arg("--mous-side-drop", "0.0012"))
+    SIDE_FROM, SIDE_TO = (float(v) for v in arg("--mous-side-ramp", "0.004,0.014").split(","))
+    ARCH = float(arg("--mous-arch", "0.30"))
     def top(c):
         # up to the nose in the middle (the philtrum), a little below the nostrils at the sides, as in the portrait: hairs
         # rooted right under the nostrils lay in the nose's shadow and read as dark stubble on the skin's own shade there
         ax = abs(c[0])
-        t_ = SUB - 0.0008 - SIDE_DROP * float(smooth(SIDE_FROM, SIDE_TO, ax))
+        # and down along the cheek folds beyond the nose's wings (level across, it was a trimmed hedge from cheek to cheek)
+        t_ = SUB - 0.0008 - SIDE_DROP * float(smooth(SIDE_FROM, SIDE_TO, ax)) - ARCH * max(0.0, ax - 0.017)
         return t_ if ax < 0.019 else min(t_, z_top(c))
 
     def mregion(c, n):
@@ -1659,12 +1875,25 @@ def build_moustache(part, z_top):
             return False                                   # the gums and the lip's inside, behind the lip
         return HEADW[nearest_idx(KDA_SKIN, c)] >= 0.5
 
-    NM = int(arg("--mous-count", "290"))
+    SWEEP = float(arg("--mous-sweep", "0.0045"))
+    OUT0, OUT1 = (float(v) for v in arg("--mous-out", "1.08,0.18").split(","))
+    TIP_LIE = float(arg("--mous-tip-lie", "0.6"))
+    WISPS = float(arg("--mous-wisps", "0.14"))
+    wr = np.random.default_rng(int(arg("--moustache-seed", "31")) + 7)
+    # its roots lie on the skin and its hairs rise off it gently (rooted 1.2 mm off the skin and rising at once, the top
+    # row's hairs and the starts of the root-trimmed ones floated in front of the lip: dark cut bristles standing up under
+    # the nose); 1.6 to 3.8 mm off the lip at most (at 6.4 mm it stood out in profile nearly to the nose's tip)
+    OLD_DEPTH = "--mous-old-depth" in sys.argv
+    ROOT_OFF = 0.0012 if OLD_DEPTH else float(arg("--mous-root-off", "0.0004"))
+    NM = int(arg("--mous-count", "330"))                  # (290: the skin showed pink between its locks)
     roots, normals, vids = sample_skin(mregion, NM, mr)
     # and more along its top edge, under the nose (spread by area alone, the top was a sparse fringe of roots there)
-    NT = int(arg("--mous-top-count", "70"))
+    # (100 in the top 4 mm: the edge under the nose a sparse fringe of single hairs; the portrait's moustache is dense right
+    # up to the nostrils, its roots dark in the nose's shade; 160 in 4 mm, its top 3 mm still read as a few dark bristles)
+    NT = int(arg("--mous-top-count", "300"))
+    TB = float(arg("--mous-top-band", "0.0025"))
     if NT > 0:
-        _r, _n, _v = sample_skin(lambda c, n: mregion(c, n) and c[2] > top(c) - 0.004, NT, mr)
+        _r, _n, _v = sample_skin(lambda c, n: mregion(c, n) and c[2] > top(c) - TB, NT, mr)
         roots, normals, vids = np.concatenate([roots, _r]), np.concatenate([normals, _n]), np.concatenate([vids, _v])
         NM = len(roots)
     made = 0
@@ -1677,13 +1906,29 @@ def build_moustache(part, z_top):
         r1 = mr.random()
         d = mr.random()
         zc = MOUTH_Z + 0.002 - 0.0055 * r1                 # the middle hairs end on the mouth's line, unevenly
-        zs_ = CORNER_Z - 0.004 - 0.014 * r1                # the outer ones 0.5 to 1.8 cm below the corner
+        # a few hang on over the lip line in wisps (all ending on it, the lower edge was a trimmed felt roll with a dark
+        # line under its whole width; the portrait's breaks the lips' seam); their own random stream
+        if wr.random() < WISPS:
+            zc -= 0.0025 + 0.003 * wr.random()
+        # the outer ones droop down beside the mouth's corners into the beard, 0.7 to 2.3 cm below them (the portrait;
+        # swept out sideways they ended level at the corners, a trimmed bar)
+        zs_ = CORNER_Z - 0.007 - 0.016 * r1
         zt = min(zc * (1 - w) + zs_ * w, z0 - 0.004)
         if a <= 1.0:
-            xt = sx * (abs(x0) * (1.10 + 0.45 * a) + 0.0015 + 0.004 * w)     # fanned out from the middle, as in the portrait
+            # fanned out from a parting under the nose, as in the portrait (nearly straight down, the top hairs stood in a row
+            # like a fence)
+            # (the middle ones sweep out from the parting by --mous-sweep: the portrait's are combed down and out, ours
+            # nearly straight down read as a brush)
+            # (less right by the parting: swept out from there, they left a pink V down the middle of the lip)
+            # (by 1.14 + 0.30 a out, the hairs by the corners swept round them: the corners and the whole lower lip showed in a
+            # clean oval of hair; the portrait's hang over the corners)
+            xt = sx * (abs(x0) * (OUT0 + OUT1 * a) + 0.0022 + SWEEP * (1 - w) * (0.3 + 0.7 * float(smooth(0.0, 0.007, abs(x0))))
+                       + 0.0025 * w)
         else:
-            xt = sx * (abs(x0) + 0.003 + 0.004 * mr.random())
-        xt += mr.normal(0, 0.0018)                         # not combed straight: each lock a little its own way
+            xt = sx * (abs(x0) + 0.0015 + 0.003 * mr.random())
+        # not combed straight: each lock a little its own way (by 1.8 mm its locks crossed at random, a fuzzy bar; the
+        # portrait's are combed down and out together)
+        xt += mr.normal(0, float(arg("--mous-jitter", "0.0010")))
         P0, P3 = np.array([x0, z0]), np.array([xt, zt])
         P1 = np.array([x0 + 0.25 * (xt - x0), z0 - 0.40 * (z0 - zt)])
         P2 = np.array([x0 + 0.95 * (xt - x0), zt + 0.30 * (z0 - zt)])
@@ -1703,30 +1948,64 @@ def build_moustache(part, z_top):
         # a hair lies over the lip, it does not follow the mouth's notch: the front-most skin within 3.5 mm along it
         sl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(xz, axis=0), axis=1))])
         yb = np.array([hits[np.abs(sl - sl[k]) < 0.0035, 1].min() for k in range(len(tt))])
-        off = 0.0012 + (0.0018 + 0.0026 * d) * smooth(0.0, 0.5, tt)
+        # smoothed along the hair (where it crossed the lips' seam the bed jumped and the tips kinked into Vs), never
+        # behind the skin under it
+        ybs = yb.copy()
+        for _ in range(3):
+            ybs[1:-1] = (ybs[:-2] + 2 * ybs[1:-1] + ybs[2:]) / 4
+        yb = np.minimum(ybs, yb)
+        # (2 to 6.5 mm off the lip: in profile at 1 to 4.4 mm it hardly showed in front of the lip, at 7.5 it jutted like a broom)
+        if OLD_DEPTH:
+            off = 0.0012 + (0.0022 + 0.0030 * d) * smooth(0.0, 0.5, tt)
+        else:
+            off = ROOT_OFF + (0.0012 + 0.0022 * d) * smooth(0.10, 0.55, tt)
+            # its tips come down onto the lip (standing 1.6 to 3.8 mm off it to the tips, the shaded upper lip showed under them
+            # as a black slot over the mouth, 4 times the portrait's thin lip line)
+            off = off * (1.0 - TIP_LIE * smooth(0.70, 1.0, tt))
         nb = nrms * 0.6 + np.array([0.0, -1.0, 0.0]) * 0.4
         nb /= np.maximum(np.linalg.norm(nb, axis=1, keepdims=True), 1e-9)
         pts = np.stack([xz[:, 0], yb, xz[:, 1]], 1) + nb * off[:, None]
-        pts[0] = p0 + n0 * 0.0012
+        pts[0] = p0 + n0 * ROOT_OFF
         pts = relax(pts, 2, 0.3)
+        old_push = "--mous-old-push" in sys.argv
+        # the clearance kept off the skin grows from the root's over the first quarter of the hair
+        clr_t = (lambda q: np.full(len(q), 0.0010)) if OLD_DEPTH else \
+            (lambda q: ROOT_OFF + (0.0010 - ROOT_OFF) * smooth(0.04, 0.25, np.linspace(0, 1, len(q))))
+        cl0 = clr_t(pts)
         for k in range(1, len(pts)):
-            pts[k] = SKIN_S.push(pts[k], 0.0010)
+            pts[k] = SKIN_S.push(pts[k], cl0[k]) if old_push else push_forward(pts[k], cl0[k])
+            if not old_push:
+                pts[k, 2] = min(pts[k, 2], pts[k - 1, 2])     # a hair hangs: its tip never turns back up
         pts, length = resample(pts, 0.0015)
         n = len(pts)
         if n < 3:
             continue
+        # over the lips' seam the nearest skin flips between upper lip, lower lip and the slit's walls, and the push
+        # above threw neighbouring points opposite ways (hooks and Vs at the tips, 59 hairs turning more than 70 degrees
+        # in 1.5 mm): smoothed and pushed again, a few times, only outward
+        pts = smooth_clear(pts, 4, clr_t(pts), forward=not old_push)
+        if not old_push:
+            for k in range(1, len(pts)):
+                pts[k, 2] = min(pts[k, 2], pts[k - 1, 2])
         s_ = np.linspace(0, 1, n)
         out = np.array([unit(np.array([q[0] * 1.6, -1.0, 0.0])) for q in pts])
         tan = np.gradient(pts, axis=0)
         tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
         side = np.cross(tan, out)
         side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
-        pts = pts + side * (0.0006 * mr.normal() * np.sin(np.pi * s_))[:, None]
+        # wavy locks, not combed straight: a bow and a wave of its own, so that neighbouring locks cross (the portrait's
+        # moustache is wavy grey locks with dark gaps between them, not a brush of parallel hairs)
+        WV = float(arg("--mous-wave", "1.4"))             # (1.0: the locks read as straight needles)
+        pts = pts + side * ((0.0013 * WV * mr.normal()) * np.sin(np.pi * s_)
+                            + (0.0010 * WV * mr.normal()) * np.sin(2 * np.pi * s_ + mr.uniform(0, 6.283)))[:, None]
         kind = 1 if mr.random() < 0.7 else 2
         width = mr.uniform(0.004, 0.007)
-        # narrow at the root (its hairs spread over the card's width: wide at the root, the top locks' hairs began on the
-        # underside of his nose and stood up as fuzz along the moustache's top edge)
-        widths = width * (0.3 + 0.7 * smooth(0.0, 0.3, s_)) * (1 - 0.4 * smooth(0.6, 1.0, s_))
+        # its hairs spread over the card's width from the root, so that they grow from many roots, not from one point (a
+        # card narrowed to a point at its root made a spike: a row of them read as dark fence posts along its top edge);
+        # narrow at the root only where the card runs sideways, whose width then stands up the lip onto the nose's underside
+        t0 = unit(pts[min(3, n - 1)] - pts[0])
+        root = 0.3 + 0.7 * float(smooth(0.55, 0.85, abs(t0[2])))
+        widths = width * (root + (1 - root) * smooth(0.0, 0.3, s_)) * (1 - 0.4 * smooth(0.6, 1.0, s_))
         wts = np.tile(bone_w(head=1.0), (n, 1))
         dels = {m: np.tile(DALL[m][vid], (n, 1)) for m in ALLK}
         # its strands a groom of their own (GR_Ashroad_Moustache): the portrait's moustache is a darker, warmer grey than
@@ -2117,6 +2396,7 @@ if "Cloak" in WANT:
 cowl_g, cowl_dd = build_cowl()
 cco, cfaces = cowl_in_ash(cowl_g, cowl_dd)
 COWL_S = Surface(cco, cfaces, True)
+COWL_CO, COWL_F = np.array(cco, float), [list(f_) for f_ in cfaces]
 if "--sheet-outfit" in sys.argv:
     # the outfit generated from his sheet (Tools/Character/fit_outfit.py) is what he wears now: hair and beard lie on
     # its mantle and stay under its hat (grown against the old cowl and robe, they fanned out over the shoulders and
@@ -2161,7 +2441,10 @@ if "--sheet-outfit" in sys.argv:
         print("SHEET OUTFIT: %d of %d cloth triangles stand side-on to the skin, left out of the hair's collision" % (len(_rf2) - len(_keep), len(_rf2)))
         _rf2 = _keep
     COWL_S = Surface(_rco2, _rf2, True)
+    COWL_CO, COWL_F = np.array(_rco2, float), [list(f_) for f_ in _rf2]
     ROBE_S = COWL_S
+    if "--dump-cowl" in sys.argv:                          # (for checks: the cloth the hair collides with, in Ashroad space)
+        np.savez(arg("--dump-cowl", ""), co=np.array(_rco2), f=np.array([list(f_)[:3] for f_ in _rf2]))
     # the collar's rim behind his neck: below it the back locks lie on the mantle (lay_on_mantle)
     _rb = (_rco2[:, 1] > HEAD_C[1] + 0.04) & (np.abs(_rco2[:, 0] - HEAD_C[0]) < 0.08) & (_rco2[:, 2] < EYE_Z)
     BACK_RIM_Z = float(_rco2[_rb, 2].max()) if _rb.any() else None

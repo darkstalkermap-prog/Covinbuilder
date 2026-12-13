@@ -21,7 +21,7 @@ class UMaterialInterface;
  * the game's own world. Started with
  *
  *     UnrealEditor.exe ArcaneRealms.uproject /Engine/Maps/Entry?game=/Script/ArcaneRealms.WWLookdevGameMode -game
- *         -WWLookdev=<folder> [-WWLookdevFigure=Ashroad] [-WWLookdevSet=all|stills|motion|outdoor|face|mouth] [-WWHideBeard] [-WWHideHair]
+ *         -WWLookdev=<folder> [-WWLookdevFigure=Ashroad] [-WWLookdevSet=all|stills|motion|outdoor|face|mouth] [-WWHideBeard] [-WWHideHair] [-WWOnlyMoustache] [-WWBeardMix=darker,lighter] [-WWMoustacheScatter=s] [-WWMoustacheAmbient=a]
  *
  * (or the map /Game/ArcaneRealms/Tests/L_Lookdev, which sets this game mode). The director builds a grey photo studio
  * like the reference sheets, dresses the figure, photographs a fixed list of views (high-resolution stills, then frame
