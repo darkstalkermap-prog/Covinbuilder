@@ -534,6 +534,7 @@ BACK_RIM_Z = None
 RIM_X = RIM_Y = None
 FRONT_DROPPED = [0]                    # locks left out: they ran out in front of his face
 EMERGE_DROPPED = [0]                   # locks left out: they came out from under the hat far from his head
+AIR_DROPPED = [0]                      # locks left out: they ran out sideways in the air above his chin
 LAY_STATS = [0, 0]                     # back-lock points laid on the mantle, of them behind the cloth's nearest face
 
 
@@ -1238,6 +1239,14 @@ def build_hair():
         if _em > 0 and math.hypot(pts[0][0] - HEAD_C[0], pts[0][1] - HEAD_C[1]) > _em and pts[0][2] > EYE_Z - 0.12:
             EMERGE_DROPPED[0] += 1
             continue
+        # a lock that came out close to his head under the brim's side but then ran on, level, in the air above his chin
+        # (a wisp 27 cm out beside his mouth in the front view, past the hair's mass at about 20 cm; --hair-air-max
+        # <m sideways from the head's axis>, 0 for no limit)
+        _am = float(arg("--hair-air-max", "0.235"))
+        if _am > 0 and np.any((np.abs(pts[:, 0] - HEAD_C[0]) > _am) & (pts[:, 2] > CHIN_Z)):
+            AIR_DROPPED[0] += 1
+            rng.normal(0, 0.35)                # the card's twist, drawn all the same: the locks after it keep their random stream
+            continue
         wts = np.zeros((n, NB))
         dels = {k: np.zeros((n, 3)) for k in ALLK}
         for k in range(n):
@@ -1251,6 +1260,8 @@ def build_hair():
     print("hair strands", made)
     if EMERGE_DROPPED[0]:
         print("HAIR locks left out (out from under the brim more than %s m from his head's axis): %d" % (arg("--hair-emerge-max", "0.21"), EMERGE_DROPPED[0]))
+    if AIR_DROPPED[0]:
+        print("HAIR locks left out (out sideways in the air above his chin, more than %s m from his head's axis): %d" % (arg("--hair-air-max", "0.235"), AIR_DROPPED[0]))
     if FRONT_DROPPED[0]:
         print("HAIR locks left out (in front of his face, more than %s m before the nose tip): %d" % (arg("--hair-front-max", "0.035"), FRONT_DROPPED[0]))
     if LAY_STATS[0]:

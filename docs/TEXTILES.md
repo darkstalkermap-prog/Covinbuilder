@@ -160,6 +160,9 @@
     locks), or pass more than `--hair-front-max 0.035` m in front of the nose tip between chin and brim (two wisps flew in front of his face).
   - Locks behind the ears are held near the head under the brim (`--hair-brim-hold 0.03,0.04,1.0`), which cut the locks running out level beside his
     face from 64 to 2.
+  - A lock that runs out sideways in the air above his chin, more than `--hair-air-max 0.235` m from the head's axis, is left
+    out (one lock came out close under the brim's side and ran on level to 27 cm out beside his mouth). Its card's random draw is still
+    made, so the locks after it are unchanged.
 - **His hair is bound to his skin** in Unreal: the importer (`ww_wizards.py bind_groom`) makes `GB_Ashroad_Hair` with RBF interpolation on
   (`enable_global_interpolation`, 600 points). The lookdev attaches the groom to the body instead of the head bone. On the head bone the lengths
   lying over the hood swung out behind it whenever his head turned against his shoulders (a bar of hair behind his neck all through the walk).
