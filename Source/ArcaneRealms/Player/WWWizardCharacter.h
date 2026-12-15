@@ -127,6 +127,8 @@ private:
 	UStaticMeshComponent* MakeBodyPart(const TCHAR* Name);
 	/** Turns the camera round to face the wizard while a wardrobe, mirror or design panel is open. */
 	void UpdateStudioView(APlayerController* PC, float DeltaSeconds);
+	/** The studio view's side has a wall in the camera's way: turn to the nearest side with room. */
+	void FindStudioRoom(APlayerController* PC);
 	/** R at a spinning wheel, loom, dye vat, tailor's table or shop counter. */
 	bool HandleStations(APlayerController* PC, const FWWSpellContext& Context);
 	/** R on a player-made puzzle piece: pull a lever, open a door, speak at a lectern; with Enchant, its settings. */

@@ -1,0 +1,4 @@
+# Unreal assets go through Git LFS. Only the named wizard Ashroad's files are committed (docs/TEXTILES.md, "Named wizards");
+# all other imported Content stays out of the repository and is made on each PC by the import scripts.
+*.uasset filter=lfs diff=lfs merge=lfs -text
+*.umap filter=lfs diff=lfs merge=lfs -text

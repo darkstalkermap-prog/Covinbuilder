@@ -111,6 +111,19 @@ def main():
     out.extend(rows)
     w("")
 
+    w("## Characters made for the game")
+    w("")
+    for item in man.get("characters", []):
+        w("### %s" % item["name"])
+        w("")
+        w("- Files: `%s`" % item["folder"])
+        w("- In the repository: %s" % item["in_repository"])
+        for part in item["parts"]:
+            w("- %s" % part)
+        w("- Licence notes: %s" % item["licence_notes"])
+        w("- Details: %s" % item["details"])
+        w("")
+
     w("## Needs manual installation")
     w("")
     for item in man["manual"]:

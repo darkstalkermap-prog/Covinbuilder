@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Core/WWTextiles.h"
+#include "Game/WWTypes.h"
 #include "Textiles/WWDresser.h"
 #include <vector>
 #include "WWWardrobeComponent.generated.h"
@@ -48,15 +49,24 @@ public:
 	UWWWardrobeComponent();
 
 	void Setup(UWWDresserComponent* InDresser, UWWKnowledgeComponent* InKnowledge);
-	/** A first wardrobe: plain clothes, a travelling robe and hat, a little money and wool; a man's look or a woman's. */
-	void NewWardrobe(bool bWoman = false);
+	/**
+	 * A first wardrobe: plain clothes, a travelling robe and hat, a little money and wool; a man's look or a woman's. Ashroad
+	 * wears his own mantle and robes, hat and boots (made from his sheet) over dark wool trousers, with a spare linen tunic and belt.
+	 */
+	void NewWardrobe(EWWWho Who = EWWWho::Man);
 	/**
 	 * The look a new wizard starts with. A man: short hair, a full beard, broad shoulders, a square jaw (from behind, in a
 	 * robe, long hair had made him look like a woman). A woman: the female body and skin, a fuller chest, long hair, no beard.
+	 * Ashroad: his own (UWWDresserComponent::NamedLook).
 	 */
-	static FWWLook StartingLook(bool bWoman);
+	static FWWLook StartingLook(EWWWho Who);
 	/** True if the look is a woman's (the body form slider past half way). */
 	static bool IsWomanLook(const FWWLook& Look) { return Look.Get(0) >= 0.5f; }
+	/** The named wizard this is (NAME_None: one of the player's own making). Saved with the world. */
+	FName GetWizard() const { return Wizard; }
+	/** Who this wizard is, as the new-world page names it: a named wizard, else a man or a woman by the look. */
+	EWWWho GetWho() const;
+	static FName WizardName(EWWWho Who);
 	void Capture(UWWSaveGame* Save) const;
 	/** False if the save has no wardrobe (made before textiles): keeps a new one. */
 	bool Restore(const UWWSaveGame* Save);
@@ -151,6 +161,7 @@ private:
 
 	WWTextiles::FInventory Inv;
 	FWWLook Look;
+	FName Wizard;
 	int32 Worn[WWTextiles::SlotCount];
 	std::vector<WWTextiles::FGarment> Designs;
 	std::vector<WWTextiles::FMotif> Motifs;

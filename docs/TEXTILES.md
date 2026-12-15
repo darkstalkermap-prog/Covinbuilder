@@ -8,7 +8,28 @@
 - **Garments** (`Tools/Character/build_garments.py`): eleven skinned meshes that follow the body's pose (leader pose) and carry the same body morphs, plus their own cut morphs (length, fullness, sleeves, hood up or down, brim, crumple). The cloth material takes the fabric's colours, weave, motif and sheen at runtime.
 - **Limits, stated plainly:** there is no real cloth simulation. Robes and cloaks bend with the bones and do not swing. Chaos Cloth could be added per garment later, but it costs frame time on every NPC. Garments are sized to the body by morphs, not refitted.
 
-## Named wizards (test scene only; awaiting approval before they enter the game)
+## Named wizards
+- **In the game (2026-12-14):** Ashroad is a third choice on the title's New world page ("A man", "A woman", "Ashroad"; shown only when his files
+  are installed: `UWWDresserComponent::HasNamedFiles`). `UWWWardrobeComponent::NewWardrobe(EWWWho::Ashroad)` gives him his look (`UWWDresserComponent::NamedLook`:
+  the values the test scene settled on) and wardrobe: his mantle and robes, crooked hat and boots (patterns `AshroadRobes`, `AshroadHat`, `AshroadBoots`,
+  `FPatternDef::Wearer` = "Ashroad": own pieces, worn like any clothes, but never sewn, sold or offered in the shop) over dark wool trousers, a spare linen
+  tunic and belt. `UWWDresserComponent::WearNamed` puts on his own body, skin, eyes, `AshroadFace` morph, strand hair (bound to his skin), beard,
+  moustache, brows and braid; the game's other hair, beard and skin choices in the mirror (P) take the place of his and "his own" brings them back
+  (his brows stay under any beard: they are their own groom, `GR_Ashroad_Brows`, split from the beard's cards by `groom_export.py`, roots above
+  `--brows-above` 1.60 m; `--brows-in-beard` for the old single groom; the split keeps every hair as it was). First person hides all of him.
+  His robes, hat and boots teach the travelling robe, pointed hat and boots at the sewing table (the same knowledge). Where his files are missing (a
+  checkout without Git LFS holds pointers of a hundred-odd bytes: `HasNamedFiles` says no and the New world page does not offer him), a save made
+  as him still loads: the shared body with long hair and a full beard in his colours, and his clothes' everyday patterns in their cloth, stand in;
+  the save keeps him, and he comes back once his files are there. The save keeps who he is (`UWWSaveGame::Wizard`; old saves load as before). `-WWWizard=Ashroad` starts the game as him.
+  The test scene (below) dresses him through the same `WearNamed`, so its pictures are what the game shows.
+  Playtests: `ashroad` (New world as him, weave, walk, wardrobe swap, mirror, first person, save) and `ashroadload` (he comes back); `menus` clicks him too.
+- **His files in the repository:** his imported `.uasset` files (`Content/ArcaneRealms/Characters/Wizards/Ashroad`, `Wizards/Poses`, `Wizards/Textures`,
+  `Materials/Character/MI_Ashroad_*` and the four shared materials `M_WW_HairCard`, `M_WW_ClothWorn`, `M_WW_Painted`, `M_WW_HairStrands`) are committed
+  through **Git LFS** (`.gitattributes`), the one exception to "imported Content is never committed", at the owner's word. A fresh clone still needs the
+  game's other imported files before he shows: the Third Person pack's `SK_Mannequin` and animations, the human import (`SKM_Human_Body`, `MI_WW_Skin`,
+  `MI_WW_Eye`, `MI_WW_Lashes`) and the garment import (`SKM_Garment_Trousers`, `Garments/Textures/T_Weave_*`). Without the shared human the Ashroad
+  button is not offered; without the weave textures his cloth is plain.
+  Machine-generated: his mantle, robes, hat and boots (see "His outfit from the sheet" below; the Credits screen says so).
 - **Ashroad**, the first of ten designs (references in `G:/GameDev/assets/inbox/wizards`). Body, skeleton, skin, eyes, boots, belt, under-robe (Dress)
   and robe (CeremonialRobe) are the game's own, set by `UWWDresserComponent` with his body sliders. Made for him, each a separate swappable
   skinned mesh on the same skeleton: hair, beard (braid, wooden bead, tassel), crooked felt hat, sleeveless over-gown (`Cloak` slot), cowl, belt gear.
@@ -24,12 +45,12 @@
   `-WWHideBeard` hides beard, moustache, brows and braid (to see lips and chin), `-WWHideHair` his head hair (the face's profile);
   `-WWMoustacheTone=r,g,b[,rootdark]` and `-WWMoustacheMix=darker,lighter` try another moustache colour, `-WWOnlyMoustache` shows the moustache alone,
   `-WWBeardMix=darker,lighter` tries another mix of darker and lighter beard hairs (the material's 0.84..1.18 is used; 0.70 made the beard no less
-  even and faded his brows, which are strands of the beard's groom), `-WWMoustacheScatter=s` how much light passes through the moustache's hairs (0.85;
+  even and faded his brows, then strands of the beard's groom; they are their own groom now and the switch leaves them alone), `-WWMoustacheScatter=s` how much light passes through the moustache's hairs (0.85;
   the material's 0.65 left the hairs under the nose dark).
 - **His outfit from the sheet** (second pass, replaces the game's patterns for him; `-WWOldOutfit` brings them back): Hunyuan3D-2mv made one
   outfit from the four panels of `ashroad_turnaround.png` (MACHINE-GENERATED, painted from the user's sheet; Tencent Hunyuan 3D 2.0 Community License: outputs shown in public must be
   marked as machine-generated, may not be used or distributed in the EU, the UK or South Korea, and may not train other AI models;
-  the generated pieces are not in this repository. When he goes into the game, the Credits screen (`UI/WWMenuWidget.cpp`) needs a line for them.
+  the imported pieces are in this repository through Git LFS, and the Credits screen (`UI/WWMenuWidget.cpp`) names them as machine-generated.
   A package cooked on a PC that has imported him DOES carry his pieces: `/Game/ArcaneRealms` is always cooked, and the shared character
   materials (`M_WW_Painted`, `M_WW_ClothWorn`, `M_WW_HairCard`, `MI_Ashroad_*`) reference his textures, so a never-cook rule on
   `Characters/Wizards` alone fails the cook),
@@ -83,7 +104,8 @@
   nose's wing). "0" turns any of them off. Used with SkinTint 0.8 (at 1 his face was as bright as his beard; `-WWSkinGain=` sets it). Eyes: `python Tools/Character/eye_tint.py
   SourceAssets/Character/Textures/T_Eye_Grey.png <Textures/T_Ashroad_Eye_D.png>` (pale grey-blue, a dark ring, duller whites; the stock grey read teal; the white darkens away from the iris (now `--corner 0.5` from
   `--corner-from 1.35,2.2` iris radii, see the fourth pass; 0.28 from 1.6,3.0 before): the eye's corners fall outside the picture's painted ball, on its flat fill, a grey wedge once the lower lashes were gone).
-- Eyebrows are strands in the beard's groom (`build_brows` in build_ashroad.py, `--brows` per side, `--brow-wiry`), rooted where the body's card brows lie,
+- Eyebrows are grown with the beard's cards (`build_brows` in build_ashroad.py, `--brows` per side, `--brow-wiry`) and written as their own groom,
+  `GR_Ashroad_Brows`, by groom_export.py (`--brows-in-beard`: in the beard's groom, as before); rooted where the body's card brows lie,
   as two arches with a gap over the nose that end over the eyes' outer corners (`--brow-gap`, `--brow-span`, `--brow-arch`; `--old-brows`: one bar to the temples).
   The moustache's mouth is found from the profile (the deepest notch between the lips; `--old-mouth` for the old third-of-the-way guess, 6 mm too low on his face).
 - The moustache (2026-12-13, at the user's word: "above his mouth ... thinner, look at the reference") is its own groom, `GR_Ashroad_Moustache`

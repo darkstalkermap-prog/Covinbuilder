@@ -6,7 +6,9 @@ build_ashroad.py saves the line, sideways direction, width and kind of every car
 in his own body's space, metres, bind pose). Here each card becomes a lock of real strands: spread across the card's
 width and a little in depth, gathered towards the lock's middle at the tip (clumping), each with its own length, slight
 frizz and stray hairs. Written as Alembic curves in centimetres (GR_<Name>_Hair.abc, GR_<Name>_Beard.abc, without the
-braid, bead and tassel ends, which stay meshes; GR_<Name>_Moustache when the moustache's cards are named apart), for Unreal's
+braid, bead and tassel ends, which stay meshes; GR_<Name>_Moustache when the moustache's cards are named apart;
+GR_<Name>_Brows: the beard's cards rooted above --brows-above metres, the brows, a groom of their own so the game can
+hide his beard for another without taking his brows; --brows-in-beard keeps them in the beard), for Unreal's
 Alembic groom importer. The groom rides on the head bone
 (the lookdev attaches it rigidly; positions are already where his head is in the bind pose).
 
@@ -92,6 +94,7 @@ def strands_of(part):
     mous_taper = float(arg("--mous-root-taper", "0.25"))
     lip_zone = [float(v) for v in arg("--lip-zone", "1.519,1.552,0.05").split(",")]
     trim_lip = float(arg("--lip-root-trim", "0.006")) if part.endswith("_Beard") else 0.0
+    out_card = []
     for ci in np.nonzero(names == part)[0]:
         a, n = starts[ci], lens[ci]
         pts, side, wid, kind = P[a:a + n], SD[a:a + n], WD[a:a + n], kinds[ci]
@@ -173,11 +176,16 @@ def strands_of(part):
                 # ended in a row of blunt upright bristle tips under the nose
                 rad = rad * (0.2 + 0.8 * np.clip(tt / mous_taper, 0, 1) ** 0.7)
             out_rad.append(rad)
-    return out_pts, out_rad
+            out_card.append(ci)
+    return out_pts, out_rad, out_card
 
 
 def write(part, label):
-    pts, rad = strands_of(part)
+    pts, rad, _ = strands_of(part)
+    write_curves(label, pts, rad)
+
+
+def write_curves(label, pts, rad):
     if not pts:
         print("GROOM", label, "no strands")
         return
@@ -203,5 +211,14 @@ def write(part, label):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.unit_settings.scale_length = 0.01
 write("SKM_%s_Hair" % NAME, "GR_%s_Hair" % NAME)
-write("SKM_%s_Beard" % NAME, "GR_%s_Beard" % NAME)
+if "--brows-in-beard" in argv:
+    write("SKM_%s_Beard" % NAME, "GR_%s_Beard" % NAME)
+else:
+    # the brows are made in the same pass as the beard (the same random numbers: the beard's hairs come out as before)
+    # and sorted by their card's root: the beard grows no higher than the nose, the brows above the eyes
+    above = float(arg("--brows-above", "1.60"))
+    pts, rad, card = strands_of("SKM_%s_Beard" % NAME)
+    brow = [P[starts[c], 2] > above for c in card]
+    write_curves("GR_%s_Beard" % NAME, [p for p, b in zip(pts, brow) if not b], [r for r, b in zip(rad, brow) if not b])
+    write_curves("GR_%s_Brows" % NAME, [p for p, b in zip(pts, brow) if b], [r for r, b in zip(rad, brow) if b])
 write("SKM_%s_Moustache" % NAME, "GR_%s_Moustache" % NAME)     # Ashroad's moustache: its own groom, its own colour

@@ -11,6 +11,7 @@ class USkeletalMesh;
 class USkeletalMeshComponent;
 class UMaterialInstanceDynamic;
 class UTexture2D;
+class UGroomComponent;
 
 /**
  * How a person looks: skin, eyes, hair and the shape of body and face. Every slider drives one or two
@@ -57,6 +58,19 @@ struct FWWLook
 	bool FromText(const FString& Text);
 };
 
+/** How a named wizard's own body and hair go on. The game uses the defaults; the look-development scene tries the others. */
+struct FWWNamedOptions
+{
+	/** Strand hair, beard and moustache; false: his hair and beard as cards. */
+	bool bStrands = true;
+	/** His long hair bound to his skin (its lengths follow his back and shoulders); false: rigid on the head bone. */
+	bool bBindHair = true;
+	/** His own copy of the human body (his face morph, mended hands, his painted face); false: the body everyone shares. */
+	bool bOwnBody = true;
+	/** A turn for the strands (the importer's axes, in look development). */
+	FRotator GroomFix = FRotator::ZeroRotator;
+};
+
 /** One garment as worn: the cloth and cut, plus where its picture comes from (the wearer's own motifs). */
 struct FWWWorn
 {
@@ -84,6 +98,24 @@ public:
 	bool HasHuman() const { return bHuman; }
 	USkeletalMeshComponent* GetBody() const { return Body; }
 
+	// Named wizards (Ashroad, docs/TEXTILES.md): a character of his own, with his body, face, skin, eyes, hair and beard.
+	static bool IsNamedWizard(FName Who);
+	/** True if his files are installed (his body, not a Git LFS pointer) and the shared human he is built on; checked without loading. */
+	static bool HasNamedFiles(FName Who);
+	/** His own look: the body sliders, skin and eyes; Hair and Beard are -1, his own hair and beard stand for them. False if unknown. */
+	static bool NamedLook(FName Who, FWWLook& Out);
+	/**
+	 * Puts on a named wizard's own body, hair, beard and moustache; NAME_None takes them off (back to the body everyone shares).
+	 * Call before ApplyLook. From then on ApplyLook keeps his face morph, his painted skin and eyes (while the look's skin and
+	 * eyes are his), and shows his own hair and beard while the look chooses none. False if his files are not installed.
+	 */
+	bool WearNamed(FName Who, const FWWNamedOptions& Options = FWWNamedOptions());
+	FName GetNamed() const { return Named; }
+	/** His strands: 0 hair, 1 beard, 2 moustache, 3 brows; null when not worn. */
+	UGroomComponent* GetNamedGroom(int32 Index) const { return NamedGrooms.IsValidIndex(Index) ? NamedGrooms[Index].Get() : nullptr; }
+	/** His meshes worn with the hair: the braid (and without strands, his hair and beard cards). */
+	const TArray<TObjectPtr<USkeletalMeshComponent>>& GetNamedParts() const { return NamedParts; }
+
 	void ApplyLook(const FWWLook& Look);
 	/** Wears the garment in its pattern's slot (or takes off what is there when null). */
 	void Wear(int32 Slot, const WWTextiles::FGarment* Garment, const std::vector<WWTextiles::FMotif>* CustomMotifs = nullptr);
@@ -102,6 +134,11 @@ public:
 private:
 	USkeletalMeshComponent* MakePart(const TCHAR* Name);
 	void UpdateHairVisibility();
+	/** Takes a named wizard's own body, hair and beard off (back to the human body when his was on). */
+	void TakeOffNamed();
+	/** His face morph, painted skin, eyes and pale lashes, put back after the look's own (ApplyLook resets them). */
+	void ApplyNamed(const FWWLook& Look, float ToneScale);
+	UGroomComponent* MakeGroom(const FString& Dir, const TCHAR* Name, const FLinearColor& Colour, float RootDark, float TipLight, const FRotator& Fix);
 	/** Sets a hat on the head as the body's shape left it (hats are rigid on the head bone and carry no body morphs). */
 	void FitHeadwear();
 
@@ -116,12 +153,23 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HairMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BeardMaterial;
 	UPROPERTY() TMap<FString, TObjectPtr<UTexture2D>> Motifs;
+	/** The body everyone shares (Init), put back when a named wizard's own body comes off. */
+	UPROPERTY() TObjectPtr<USkeletalMesh> HumanMesh;
+	UPROPERTY() TArray<TObjectPtr<UGroomComponent>> NamedGrooms;
+	/** A named wizard asked for whose files are missing: the game's own hair, beard and everyday clothes stand in for his. */
+	FName NamedMissing;
+	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> NamedParts;
+	FName Named;
+	bool bNamedBody = false;
+	/** Without strands: which of NamedParts are his hair and his beard cards (the braid goes with the beard). */
+	int32 NamedHairPart = INDEX_NONE;
 
 	bool bHuman = false;
 	bool bDressFormBody = false;
 	bool bNoSee = false;
 	bool bHoodUp = false;
 	bool bWantsHair = true;
+	bool bWantsBeard = false;
 	FString HairName, BeardName;
 	/** How the body's shape moved and sized the top of the head (cm, ratio): a hat follows. */
 	float HeadDrop = 0.f;

@@ -218,7 +218,10 @@ void AWWWizardCharacter::BeginPlay()
 	StaffOrb->SetMaterial(0, WWAssets::MakeTint(this, FLinearColor(0.4f, 0.7f, 1.f), 0.2f, 8.f));
 
 	Wardrobe->Setup(bHuman ? Dresser.Get() : nullptr, Knowledge);
-	Wardrobe->NewWardrobe();
+	// -WWWizard=Ashroad starts as him (the playtests and the frame-time captures; a save brings back whoever it holds).
+	FString StartAs;
+	FParse::Value(FCommandLine::Get(), TEXT("WWWizard="), StartAs);
+	Wardrobe->NewWardrobe(StartAs.Equals(TEXT("Ashroad"), ESearchCase::IgnoreCase) ? EWWWho::Ashroad : EWWWho::Man);
 	Satchel->Setup(Knowledge, Spellbook, Wardrobe);
 	Satchel->NewSatchel();
 
@@ -761,6 +764,7 @@ void AWWWizardCharacter::UpdateStudioView(APlayerController* PC, float DeltaSeco
 			// Choosing a man or a woman: close, three-quarters on, from just under the eyes.
 			Frame(185.f, -62.f, 122.f, 132.f, 155.f);
 		}
+		FindStudioRoom(PC);
 	}
 	else if (!bWant && bStudio)
 	{
@@ -784,6 +788,49 @@ void AWWWizardCharacter::UpdateStudioView(APlayerController* PC, float DeltaSeco
 			PC->SetControlRotation(R);
 		}
 	}
+}
+
+void AWWWizardCharacter::FindStudioRoom(APlayerController* PC)
+{
+	// The studio view turns to the wizard's front; with a wall there the arm stops at his face and the picture is all hat
+	// and hair. Look round, nearest side first, for a side the camera has room on (swept as the boom's own probe sweeps).
+	UWorld* World = GetWorld();
+	if (!World || !PC || !CameraBoom)
+	{
+		return;
+	}
+	const FRotator Wanted = PC->GetControlRotation();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(WWStudioRoom), false, this);
+	const FCollisionShape Probe = FCollisionShape::MakeSphere(CameraBoom->ProbeSize);
+	const FVector Pivot = CameraBoom->GetComponentLocation() + CameraBoom->TargetOffset;
+	auto Room = [&](float Yaw)
+	{
+		const FRotator R(Wanted.Pitch, Yaw, 0.f);
+		const FVector End = Pivot - R.Vector() * CameraBoom->TargetArmLength + FRotationMatrix(R).TransformVector(CameraBoom->SocketOffset);
+		FHitResult Hit;
+		return World->SweepSingleByChannel(Hit, Pivot, End, FQuat::Identity, CameraBoom->ProbeChannel, Probe, Params) ? Hit.Time : 1.f;
+	};
+	const float Enough = 0.8f;
+	float Best = Room(Wanted.Yaw);
+	if (Best >= Enough)
+	{
+		return;
+	}
+	float BestYaw = Wanted.Yaw;
+	for (const float Step : { 30.f, -30.f, 60.f, -60.f, 90.f, -90.f, 120.f, -120.f, 150.f, -150.f, 180.f })
+	{
+		const float Here = Room(Wanted.Yaw + Step);
+		if (Here > Best + 0.05f)
+		{
+			Best = Here;
+			BestYaw = Wanted.Yaw + Step;
+		}
+		if (Here >= Enough)
+		{
+			break;
+		}
+	}
+	PC->SetControlRotation(FRotator(Wanted.Pitch, BestYaw, Wanted.Roll));
 }
 
 bool AWWWizardCharacter::IsAnyPanelOpen() const
@@ -882,8 +929,8 @@ void AWWWizardCharacter::BeginAnew(const TArray<FName>& Known)
 	LastNewWizardKnowledge = Known;
 	Knowledge->BeginAnew(Known);
 	Satchel->NewSatchel();
-	// A new wizard of the same kind: a woman stays a woman.
-	Wardrobe->NewWardrobe(UWWWardrobeComponent::IsWomanLook(Wardrobe->GetLook()));
+	// A new wizard of the same kind: a woman stays a woman, Ashroad stays himself.
+	Wardrobe->NewWardrobe(Wardrobe->GetWho());
 	UE_LOG(LogArcane, Log, TEXT("A new wizard begins, knowing %d ideas."), Known.Num());
 }
 
@@ -1145,7 +1192,7 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 			{
 				if (WeakThis.IsValid()) { WeakThis->LeaveGame(bSave); }
 			};
-			MenuScreen->OnPreviewLook = [WeakThis](bool bWoman)
+			MenuScreen->OnPreviewLook = [WeakThis](EWWWho Who)
 			{
 				if (!WeakThis.IsValid()) { return; }
 				if (!WeakThis->LookBackup)
@@ -1154,7 +1201,7 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 					WeakThis->Wardrobe->Capture(WeakThis->LookBackup);
 					WeakThis->LookBackup->bHasTextiles = true;
 				}
-				WeakThis->Wardrobe->NewWardrobe(bWoman);
+				WeakThis->Wardrobe->NewWardrobe(Who);
 			};
 			MenuScreen->OnCancelLook = [WeakThis]()
 			{
@@ -1164,11 +1211,11 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 					WeakThis->LookBackup = nullptr;
 				}
 			};
-			MenuScreen->OnWeave = [WeakThis, Resync](int32 Seed, bool bWoman)
+			MenuScreen->OnWeave = [WeakThis, Resync](int32 Seed, EWWWho Who)
 			{
 				AWWGameMode* Mode = WeakThis.IsValid() ? AWWGameMode::Get(WeakThis.Get()) : nullptr;
 				if (!Mode) { return; }
-				// A new wizard with the usual first ideas, a man or a woman as chosen.
+				// A new wizard with the usual first ideas, a man, a woman or Ashroad as chosen.
 				TArray<FName> Known;
 				for (int32 I = 0; I < WWKnowledge::GNumTopics; ++I)
 				{
@@ -1177,7 +1224,7 @@ void AWWWizardCharacter::SyncScreens(APlayerController* PC)
 				WeakThis->LookBackup = nullptr;
 				WeakThis->bTitleOpen = false;
 				Mode->NewWorld(Seed, &Known);
-				WeakThis->Wardrobe->NewWardrobe(bWoman);
+				WeakThis->Wardrobe->NewWardrobe(Who);
 				Resync();
 			};
 		}

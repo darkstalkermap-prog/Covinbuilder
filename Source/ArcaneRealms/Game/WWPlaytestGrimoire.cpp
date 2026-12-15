@@ -151,6 +151,12 @@ namespace
 
 // ------------------------------------------------------------------------------------------------ Slate input
 
+bool AWWPlaytest::UiPlaced(UWidget* Widget)
+{
+	FVector2D P;
+	return PointOn(Widget, FVector2D(0.5, 0.5), P);
+}
+
 bool AWWPlaytest::UiClick(UWidget* Widget, const FVector2D& At)
 {
 	FVector2D P;
@@ -279,6 +285,14 @@ void AWWPlaytest::TickGrimoire(float DeltaSeconds)
 		{
 			if (UiClick(G->GetChapterButton(TEXT("recipes")))) { Step(1); }
 			else if (PhaseClock > 2.0) { Fail(TEXT("no \"Things I can make\" chapter to click")); }
+		}
+		else if (SubStep == 1 && SubClock > 1.5 && !bWasForeground && G->GetSelectedKey() != TEXT("recipes"))
+		{
+			// Seen once in a battery: with another program in front, a click lit the chapter under the pointer but did not
+			// open it. Only then, once more (a click that fails with the window in front still fails the check).
+			Note(TEXT("the click came with the game window in the background and opened nothing: clicking once more"));
+			if (UiClick(G->GetChapterButton(TEXT("recipes")))) { Step(2); }
+			else { Fail(TEXT("no \"Things I can make\" chapter to click")); }
 		}
 		else if (SubClock > 1.5)
 		{

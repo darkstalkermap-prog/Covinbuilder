@@ -25,7 +25,7 @@ follows from what they understand. See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.
 
 | Area | What works in code today |
 |---|---|
-| Wizard | Walk, sprint, jump, fly, blink-teleport, first/third-person camera |
+| Wizard | Walk, sprint, jump, fly, blink-teleport, first/third-person camera; play as a man, a woman or Ashroad, an old wandering wizard (New world page; his files come through Git LFS: `git lfs pull`) |
 | World | 512 m × 512 m generated landscape: central meadow, forest, mountain rim, a river and a lake |
 | Sky | Dynamic sun, moon, atmosphere, volumetric clouds and fog with a running day/night cycle (Lumen) |
 | Shape the Land | Raise, lower, flatten, smooth. Dig below the waterline and it fills: that is how you make lakes and rivers. Delve: a stair down to a torchlit room under the ground (three sizes). Sculpt: raise a block of stone and carve, add to and smooth it into any shape ([`docs/BUILDING.md`](docs/BUILDING.md)) |
@@ -60,7 +60,7 @@ that supports DirectX 12.
 
 Plugins used (all ship with the engine, already enabled in the `.uproject`): Procedural Mesh Component,
 Python Editor Script Plugin, Editor Scripting Utilities, Hair Strands and Alembic Hair Importer (strand hair for
-the named-wizard test scene, `docs/TEXTILES.md`).
+Ashroad, the named wizard, `docs/TEXTILES.md`).
 
 ## Controls
 
@@ -92,7 +92,7 @@ the named-wizard test scene, `docs/TEXTILES.md`).
 | Esc | Close a panel; otherwise the pause menu (the world stops): Resume, Save, Settings, save and go to the title, save and quit, quit without saving. On the pause menu Enter saves and quits |
 
 The game opens on a **title screen** with the world already alive behind it: Continue (or Begin, in a fresh world),
-New world (choose a man or a woman and a seed), Settings, Credits and Quit. **Settings** (also on the pause menu)
+New world (choose a man, a woman or Ashroad, and a seed), Settings, Credits and Quit. **Settings** (also on the pause menu)
 take effect at once and are kept for next time: Display (graphics quality, full screen / borderless / window,
 resolution, vertical sync, frame limit, field of view), Sound (master volume and the six mixer channels) and
 Controls (mouse speed, inverted mouse, the key list). `-WWNoTitle` starts straight in the world.
@@ -103,7 +103,8 @@ open; a door bound by an enchantment stays shut (R says why).
 
 ## Realistic assets
 
-The repository does not contain large art files. One script downloads them and the editor imports them.
+The repository does not contain large art files (the one exception: Ashroad's imported files, about 215 MB through Git LFS,
+`git lfs pull`). One script downloads them and the editor imports them.
 
 1. Install Python 3 if you do not have it, then in the project folder run:
 

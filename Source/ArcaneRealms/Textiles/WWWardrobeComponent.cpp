@@ -55,6 +55,19 @@ namespace
 		}
 		return S;
 	}
+
+	/** Studying this garment teaches the pattern: one cut from it, or a named wizard's own piece that stands for it (his robes
+	 *  for the travelling robe: the same knowledge). */
+	bool TeachesPattern(const WWTextiles::FGarment& G, int32 Pattern)
+	{
+		using namespace WWTextiles;
+		if (G.Pattern == Pattern)
+		{
+			return true;
+		}
+		return G.Pattern >= 0 && G.Pattern < PatternCount && Pattern >= 0 && Pattern < PatternCount
+			&& FCStringAnsi::Strcmp(GPatterns[G.Pattern].Knowledge, GPatterns[Pattern].Knowledge) == 0;
+	}
 }
 
 UWWWardrobeComponent::UWWWardrobeComponent()
@@ -129,10 +142,25 @@ void UWWWardrobeComponent::Setup(UWWDresserComponent* InDresser, UWWKnowledgeCom
 	Knowledge = InKnowledge;
 }
 
-FWWLook UWWWardrobeComponent::StartingLook(bool bWoman)
+FName UWWWardrobeComponent::WizardName(EWWWho Who)
+{
+	return Who == EWWWho::Ashroad ? FName(TEXT("Ashroad")) : NAME_None;
+}
+
+EWWWho UWWWardrobeComponent::GetWho() const
+{
+	if (Wizard == WizardName(EWWWho::Ashroad)) { return EWWWho::Ashroad; }
+	return IsWomanLook(Look) ? EWWWho::Woman : EWWWho::Man;
+}
+
+FWWLook UWWWardrobeComponent::StartingLook(EWWWho Who)
 {
 	FWWLook L;
-	if (bWoman)
+	if (UWWDresserComponent::NamedLook(WizardName(Who), L))
+	{
+		return L;
+	}
+	if (Who == EWWWho::Woman)
 	{
 		L.Skin = 0;               // young_caucasian_female
 		L.Eyes = 5;               // blue
@@ -169,8 +197,10 @@ FWWLook UWWWardrobeComponent::StartingLook(bool bWoman)
 	return L;
 }
 
-void UWWWardrobeComponent::NewWardrobe(bool bWoman)
+void UWWWardrobeComponent::NewWardrobe(EWWWho Who)
 {
+	const bool bWoman = Who == EWWWho::Woman;
+	Wizard = WizardName(Who);
 	Inv = FInventory();
 	Inv.Coins = 6000;
 	Inv.Raw[Wool] = 4;
@@ -185,6 +215,36 @@ void UWWWardrobeComponent::NewWardrobe(bool bWoman)
 
 	const FColour Midnight{ 0.012f, 0.016f, 0.06f };
 	const FFabric Leather = [] { FFabric F = PlainCloth(Wool, PlainWeave, FColour{ 0.07f, 0.04f, 0.022f }, 1.f); F.Density = EDensity::Dense; return F; }();
+	if (!Wizard.IsNone())
+	{
+		// Ashroad's own clothes, generated from his sheet and painted with it (docs/TEXTILES.md); their cloth only names a colour
+		// for the wardrobe's swatch. Under the robes the game's dark wool trousers gathered into his boots (a long stride shows
+		// legs, not bare skin). A spare linen tunic and belt, not worn.
+		const FColour Charcoal{ 0.050f, 0.048f, 0.045f };
+		const FFabric HisLeather = [] { FFabric F = PlainCloth(Wool, PlainWeave, FColour{ 0.10f, 0.060f, 0.036f }, 1.f); F.Density = EDensity::Dense; return F; }();
+		Inv.Garments.push_back(ReadyMade(AshroadRobes, PlainCloth(Wool, Twill, Charcoal, 6.f), "Ashroad's mantle and robes", "Ashroad"));
+		Inv.Garments.push_back(ReadyMade(AshroadHat, PlainCloth(Wool, PlainWeave, Charcoal, 2.f), "Ashroad's crooked hat", "Ashroad"));
+		Inv.Garments.push_back(ReadyMade(AshroadBoots, HisLeather, "Ashroad's boots", "Ashroad"));
+		FGarment Under = ReadyMade(Trousers, PlainCloth(Wool, PlainWeave, FColour{ 0.075f, 0.070f, 0.062f }, 3.f), "Dark wool trousers", "Ashroad");
+		Under.Params[0] = 0.45f;   // width
+		Under.Params[1] = 1.f;     // gathered into the boots
+		Under.Wear = 0.7f;
+		Inv.Garments.push_back(Under);
+		for (int32 I = 0; I < static_cast<int32>(Inv.Garments.size()); ++I)
+		{
+			Worn[GPatterns[Inv.Garments[I].Pattern].Slot] = I;
+		}
+		Inv.Garments.push_back(ReadyMade(Tunic, PlainCloth(Flax, PlainWeave, FColour{ 0.62f, 0.56f, 0.44f }, 4.f), "Linen tunic", "Ashroad"));
+		Inv.Garments.push_back(ReadyMade(Belt, Leather, "Belt", "A cobbler"));
+		Look = StartingLook(Who);
+		if (Dresser)
+		{
+			Dresser->WearNamed(Wizard);
+			Dresser->ApplyLook(Look);
+		}
+		RefreshBody();
+		return;
+	}
 	Inv.Garments.push_back(ReadyMade(Tunic, PlainCloth(Flax, PlainWeave, FColour{ 0.62f, 0.56f, 0.44f }, 4.f), "Linen tunic", "Your mother"));
 	Inv.Garments.push_back(ReadyMade(Trousers, PlainCloth(Wool, Twill, FColour{ 0.06f, 0.04f, 0.025f }, 3.f), "Brown trousers", "Your mother"));
 	Inv.Garments.push_back(ReadyMade(Boots, Leather, "Old boots", "A cobbler"));
@@ -206,8 +266,12 @@ void UWWWardrobeComponent::NewWardrobe(bool bWoman)
 		Worn[GPatterns[Inv.Garments[I].Pattern].Slot] = I;
 	}
 
-	Look = StartingLook(bWoman);
-	if (Dresser) { Dresser->ApplyLook(Look); }
+	Look = StartingLook(Who);
+	if (Dresser)
+	{
+		Dresser->WearNamed(NAME_None);
+		Dresser->ApplyLook(Look);
+	}
 	RefreshBody();
 }
 
@@ -215,6 +279,7 @@ void UWWWardrobeComponent::Capture(UWWSaveGame* Save) const
 {
 	Save->Inventory = ToF(InventoryToText(Inv));
 	Save->Look = Look.ToText();
+	Save->Wizard = Wizard.IsNone() ? FString() : Wizard.ToString();
 	Save->Worn.Reset();
 	for (int32 W : Worn) { Save->Worn.Add(W); }
 	Save->Designs.Reset();
@@ -244,7 +309,13 @@ bool UWWWardrobeComponent::Restore(const UWWSaveGame* Save)
 	Motifs.clear();
 	for (const FString& T : Save->Motifs) { FMotif M; if (MotifFromText(ToS(T), M)) { Motifs.push_back(M); } }
 	Recipes = Save->Recipes;
-	if (Dresser) { Dresser->ApplyLook(Look); }
+	// A named wizard comes back as himself (saves made before named wizards have none).
+	Wizard = UWWDresserComponent::IsNamedWizard(FName(*Save->Wizard)) ? FName(*Save->Wizard) : NAME_None;
+	if (Dresser)
+	{
+		Dresser->WearNamed(Wizard);
+		Dresser->ApplyLook(Look);
+	}
 	RefreshBody();
 	return true;
 }
@@ -691,9 +762,10 @@ void UWWWardrobeComponent::BuildRows(TArray<FWWPanelRow>& Out, FString& Title, F
 		Add(RLookSkin, TEXT("Skin"), GSkinWords[FMath::Clamp(Look.Skin, 0, 6)]);
 		Add(RLookTone, TEXT("Skin tone"), Bar(Look.Tone, true) + (Look.Tone < 0.f ? TEXT("  deeper") : Look.Tone > 0.f ? TEXT("  lighter") : TEXT("")));
 		Add(RLookEyes, TEXT("Eyes"), FWWLook::EyeNames()[Look.Eyes].ToLower());
-		Add(RLookHair, TEXT("Hair"), Look.Hair < 0 ? FString(TEXT("none")) : FWWLook::HairNames()[Look.Hair].ToLower());
+		const FString NoneWord = Wizard.IsNone() ? FString(TEXT("none")) : FString(TEXT("his own"));
+		Add(RLookHair, TEXT("Hair"), Look.Hair < 0 ? NoneWord : FWWLook::HairNames()[Look.Hair].ToLower());
 		Add(RLookHairCol, TEXT("Hair colour"), FWWLook::HairColours()[Look.HairColour].Name);
-		Add(RLookBeard, TEXT("Beard"), Look.Beard < 0 ? FString(TEXT("none")) : FWWLook::BeardNames()[Look.Beard].ToLower());
+		Add(RLookBeard, TEXT("Beard"), Look.Beard < 0 ? NoneWord : FWWLook::BeardNames()[Look.Beard].ToLower());
 		Add(RLookBeardCol, TEXT("Beard colour"), FWWLook::HairColours()[Look.BeardColour].Name);
 		const TArray<FWWLook::FSlider>& Sliders = FWWLook::Sliders();
 		for (int32 I = 0; I < Sliders.Num(); ++I)
@@ -827,7 +899,7 @@ void UWWWardrobeComponent::BuildRows(TArray<FWWPanelRow>& Out, FString& Title, F
 		const FPatternDef& P = GPatterns[Design.Pattern];
 		Add(RSewDesign, TEXT("Start from"), DesignSlot < 0 ? FString(TEXT("a new design (Left/Right: your saved designs, Enter: load)")) : ToF(Designs[DesignSlot].Name));
 		bool bOwnOne = false;
-		for (const FGarment& G : Inv.Garments) { bOwnOne = bOwnOne || G.Pattern == Design.Pattern; }
+		for (const FGarment& G : Inv.Garments) { bOwnOne = bOwnOne || TeachesPattern(G, Design.Pattern); }
 		const bool bKnowsPattern = Knows(P.Knowledge);
 		FWWPanelRow& PR = Add(RSewPattern, TEXT("Pattern"), FString::Printf(TEXT("%s%s"), ANSI_TO_TCHAR(P.Name),
 			bKnowsPattern ? TEXT("") : bOwnOne ? TEXT("  - Enter: study yours to learn it") : TEXT("  - not learned")));
@@ -1025,7 +1097,7 @@ void UWWWardrobeComponent::BuildRows(TArray<FWWPanelRow>& Out, FString& Title, F
 		Heading(TEXT("Your clothes (not worn)"));
 		for (int32 I = 0; I < static_cast<int32>(Inv.Garments.size()); ++I)
 		{
-			if (IsWorn(I)) { continue; }
+			if (IsWorn(I) || IsOwnPiece(Inv.Garments[I].Pattern)) { continue; }
 			Swatch(Add(RBoutStock, ToF(Inv.Garments[I].Name), TEXT("Enter: put on sale"), I), FabricProps(Inv.Garments[I].Main).Colour, Inv.Garments[I].TrimColour);
 		}
 		break;
@@ -1110,7 +1182,7 @@ void UWWWardrobeComponent::Adjust(const FWWPanelRow& R, int32 Dir)
 		for (int32 Step = 0; Step < PatternCount; ++Step)
 		{
 			const int32 Next = Wrap(Design.Pattern + Dir * (Step + 1), PatternCount);
-			if (UWWDresserComponent::GarmentMesh(Next))
+			if (!IsOwnPiece(Next) && UWWDresserComponent::GarmentMesh(Next))
 			{
 				ResetDesign(Next);
 				break;
@@ -1276,7 +1348,7 @@ void UWWWardrobeComponent::Activate(const FWWPanelRow& R)
 		if (!Knows(P.Knowledge))
 		{
 			bool bOwn = false;
-			for (const FGarment& G : Inv.Garments) { bOwn = bOwn || G.Pattern == Design.Pattern; }
+			for (const FGarment& G : Inv.Garments) { bOwn = bOwn || TeachesPattern(G, Design.Pattern); }
 			if (bOwn)
 			{
 				// Taking a garment's seams apart in the mind: how each piece was cut and joined.
@@ -1331,10 +1403,10 @@ void UWWWardrobeComponent::Activate(const FWWPanelRow& R)
 		{
 			const FEnchantmentDef& E = GEnchantments[Enchant];
 			const std::string Block = EnchantBlocker(DesignPreview(), 1u << Enchant);
-			AWWWizardCharacter* Wizard = Cast<AWWWizardCharacter>(GetOwner());
+			AWWWizardCharacter* Caster = Cast<AWWWizardCharacter>(GetOwner());
 			if (!Knows(E.Knowledge)) { Say(FString::Printf(TEXT("You do not know the %s enchantment."), *FString(ANSI_TO_TCHAR(E.Name)).ToLower())); break; }
 			if (!Block.empty()) { Say(TEXT("The enchantment will not take: ") + ToF(Block)); break; }
-			if (!Wizard || !Wizard->GetSpellbook()->ConsumeMana(40.f)) { Say(TEXT("You need 40 mana to weave the enchantment into it.")); break; }
+			if (!Caster || !Caster->GetSpellbook()->ConsumeMana(40.f)) { Say(TEXT("You need 40 mana to weave the enchantment into it.")); break; }
 			Spell = 1u << Enchant;
 		}
 		D.Name = ToS(FString::Printf(TEXT("%s %s"), *ColourWord(FabricProps(D.Main).Colour), *FString(ANSI_TO_TCHAR(P.Name)).ToLower()));

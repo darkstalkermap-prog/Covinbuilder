@@ -1,17 +1,29 @@
 // Arcane Realms: The Worldweaver
 #include "Textiles/WWDresser.h"
 
+#include "ArcaneRealms.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Game/WWAssets.h"
+#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
+#include "GroomComponent.h"
+#include "HAL/FileManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 
 namespace
 {
 	const TCHAR* GHumanDir = TEXT("/Game/ArcaneRealms/Characters/Human");
 	const TCHAR* GGarmentDir = TEXT("/Game/ArcaneRealms/Characters/Garments");
+	const TCHAR* GWizardsDir = TEXT("/Game/ArcaneRealms/Characters/Wizards");
+	const TCHAR* GCharMatDir = TEXT("/Game/ArcaneRealms/Materials/Character");
+	const FName GAshroad(TEXT("Ashroad"));
+	// His look's skin and eyes (old caucasian male, grey): while the look keeps them, his own painted skin and eyes stand in.
+	const int32 GAshroadSkin = 3;
+	const int32 GAshroadEyes = 2;
 
 	template <typename T>
 	T* LoadAsset(const FString& Path)
@@ -183,7 +195,10 @@ USkeletalMesh* UWWDresserComponent::GarmentMesh(int32 Pattern)
 			return Found->Get();
 		}
 	}
-	USkeletalMesh* Mesh = LoadAsset<USkeletalMesh>(FString::Printf(TEXT("%s/SKM_Garment_%s"), GGarmentDir, ANSI_TO_TCHAR(WWTextiles::GPatterns[Pattern].Mesh)));
+	const WWTextiles::FPatternDef& P = WWTextiles::GPatterns[Pattern];
+	USkeletalMesh* Mesh = WWTextiles::IsOwnPiece(Pattern)
+		? LoadAsset<USkeletalMesh>(FString::Printf(TEXT("%s/%s/SKM_%s"), GWizardsDir, ANSI_TO_TCHAR(P.Wearer), ANSI_TO_TCHAR(P.Mesh)))
+		: LoadAsset<USkeletalMesh>(FString::Printf(TEXT("%s/SKM_Garment_%s"), GGarmentDir, ANSI_TO_TCHAR(P.Mesh)));
 	Cache.Add(Pattern, Mesh);
 	return Mesh;
 }
@@ -212,6 +227,7 @@ bool UWWDresserComponent::Init(USkeletalMeshComponent* InBody, bool bDressForm)
 		return false;
 	}
 	bHuman = true;
+	HumanMesh = Human;
 	Body->SetSkeletalMeshAsset(Human);
 	BindMaterials();
 	return true;
@@ -223,10 +239,295 @@ bool UWWDresserComponent::UseBody(USkeletalMesh* Mesh)
 	{
 		return false;
 	}
-	Body->SetSkeletalMeshAsset(Mesh);
+	if (Body->GetSkeletalMeshAsset() != Mesh)
+	{
+		Body->SetSkeletalMeshAsset(Mesh);
+		// Everything worn follows the new body's bones from now on.
+		auto Follow = [this](USkeletalMeshComponent* C) { if (C) { C->SetLeaderPoseComponent(Body, true); } };
+		Follow(Hair);
+		Follow(Beard);
+		for (USkeletalMeshComponent* G : Garments) { Follow(G); }
+		for (USkeletalMeshComponent* P : NamedParts) { Follow(P); }
+	}
 	Body->EmptyOverrideMaterials();
 	BindMaterials();
 	return true;
+}
+
+// ------------------------------------------------------------------ named wizards
+
+bool UWWDresserComponent::IsNamedWizard(FName Who)
+{
+	return Who == GAshroad;
+}
+
+bool UWWDresserComponent::HasNamedFiles(FName Who)
+{
+	FString File;
+	if (!IsNamedWizard(Who) || !FPackageName::DoesPackageExist(FString::Printf(TEXT("%s/%s/SKM_%s_Body"), GWizardsDir, *Who.ToString(), *Who.ToString()), &File))
+	{
+		return false;
+	}
+	// His files come through Git LFS: a checkout without it holds a pointer of a hundred-odd bytes in place of each. (A cooked game
+	// keeps its packages in its own store, where there is no file to measure: there, being there is enough.)
+	if (!FPlatformProperties::RequiresCookedData() && IFileManager::Get().FileSize(*File) <= 4096)
+	{
+		return false;
+	}
+	// He is built on the game's shared human (its body, skeleton and animations are imported, not committed): without it no one
+	// can be dressed, so he is not offered either.
+	return FPackageName::DoesPackageExist(FString::Printf(TEXT("%s/SKM_Human_Body"), GHumanDir));
+}
+
+bool UWWDresserComponent::NamedLook(FName Who, FWWLook& L)
+{
+	if (Who != GAshroad)
+	{
+		return false;
+	}
+	// Ashroad, from his portrait and sheet: the game's own sliders and painted skin (his own picture stands in for it).
+	L = FWWLook();
+	L.Skin = GAshroadSkin;   // old_caucasian_male
+	L.Tone = 0.f;
+	L.Eyes = GAshroadEyes;   // grey
+	L.Hair = -1;             // his own long wavy grey hair
+	L.HairColour = 8;        // grey (for any hair chosen in the mirror)
+	L.Beard = -1;            // his own braided beard and moustache
+	L.BeardColour = 9;       // white
+	L.Values[1] = 1.0f;      // age: old
+	L.Values[2] = -0.45f;    // weight: lean
+	L.Values[3] = -0.15f;    // muscle: a little soft
+	L.Values[4] = 0.25f;     // long limbs
+	L.Values[6] = 1.0f;      // weathered face
+	L.Values[7] = 0.15f;     // head shape: squarer
+	L.Values[8] = 0.5f;      // long face
+	L.Values[9] = -0.1f;     // nose a little narrow
+	L.Values[10] = 0.35f;    // nose long
+	L.Values[11] = 0.3f;     // nose bridge: hooked
+	L.Values[12] = 0.15f;    // chin
+	L.Values[13] = -0.1f;    // jaw a little narrow
+	L.Values[14] = 0.5f;     // cheekbones high
+	L.Values[15] = -0.55f;   // cheeks hollow
+	L.Values[16] = -0.1f;    // eyes
+	L.Values[17] = -0.1f;    // brows low
+	L.Values[18] = -0.45f;   // lips thin
+	L.Values[20] = 0.15f;    // ears
+	return true;
+}
+
+UGroomComponent* UWWDresserComponent::MakeGroom(const FString& Dir, const TCHAR* Name, const FLinearColor& Colour, float RootDark, float TipLight, const FRotator& Fix)
+{
+	UGroomAsset* Asset = LoadAsset<UGroomAsset>(FString::Printf(TEXT("%s/%s"), *Dir, Name));
+	if (!Asset || !HumanMesh)
+	{
+		return nullptr;
+	}
+	UGroomComponent* G = NewObject<UGroomComponent>(GetOwner(), MakeUniqueObjectName(GetOwner(), UGroomComponent::StaticClass(), Name));
+	G->SetupAttachment(Body, TEXT("head"));
+	// The strands were written where his head is in the bind pose (the body's own space): undo the head bone's place so they
+	// sit there in the bind pose and turn with the head from it.
+	const FReferenceSkeleton& Ref = HumanMesh->GetRefSkeleton();
+	FTransform HeadCS = FTransform::Identity;
+	for (int32 B = Ref.FindBoneIndex(TEXT("head")); B != INDEX_NONE; B = Ref.GetParentIndex(B))
+	{
+		HeadCS = HeadCS * Ref.GetRefBonePose()[B];
+	}
+	G->SetRelativeTransform(FTransform(Fix) * HeadCS.Inverse());
+	G->SetGroomAsset(Asset);
+	if (UMaterialInterface* M = LoadAsset<UMaterialInterface>(FString::Printf(TEXT("%s/M_WW_HairStrands"), GCharMatDir)))
+	{
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(M, G);
+		MID->SetVectorParameterValue(TEXT("HairColor"), Colour);
+		MID->SetScalarParameterValue(TEXT("RootDark"), RootDark);
+		MID->SetScalarParameterValue(TEXT("TipLight"), TipLight);
+		G->SetMaterial(0, MID);
+	}
+	G->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	G->SetOwnerNoSee(bNoSee);
+	G->RegisterComponent();
+	GetOwner()->AddInstanceComponent(G);
+	return G;
+}
+
+bool UWWDresserComponent::WearNamed(FName Who, const FWWNamedOptions& O)
+{
+	if (!bHuman || !Body)
+	{
+		return false;
+	}
+	NamedMissing = NAME_None;
+	if (Who == Named)
+	{
+		return true;
+	}
+	TakeOffNamed();
+	if (Who.IsNone())
+	{
+		return true;
+	}
+	if (Who != GAshroad)
+	{
+		return false;
+	}
+	const FString Dir = FString::Printf(TEXT("%s/Ashroad"), GWizardsDir);
+	// His own copy of the human body (Tools/Character/build_ashroad_body.py): the body's morphs with the hands mended and one
+	// more morph, AshroadFace (the portrait's face beyond the sliders); no card brows (his are strands, GR_Ashroad_Brows).
+	if (O.bOwnBody)
+	{
+		USkeletalMesh* Own = LoadAsset<USkeletalMesh>(Dir + TEXT("/SKM_Ashroad_Body"));
+		if (!Own)
+		{
+			// Dressed as near him as the game's own pieces go (ApplyLook and Wear stand in for his hair, beard and clothes).
+			UE_LOG(LogArcane, Warning, TEXT("Ashroad's files are not installed (%s/SKM_Ashroad_Body): the shared body stands in for him."), *Dir);
+			NamedMissing = Who;
+			return false;
+		}
+		UseBody(Own);
+		bNamedBody = true;
+	}
+	Named = Who;
+
+	// Strand hair and beard (the braid, bead and tassel stay a mesh). Colours measured off the portrait and the sheet: the head
+	// hair darkens to its roots and lightens along its lengths; the beard lighter and less yellow; the moustache darker and
+	// warmer than the beard, a mix of dark and near-white hairs that passes light through and has a little light of its own
+	// (in the nose's shade it was a charcoal smudge). docs/TEXTILES.md has how each value was found.
+	UGroomComponent* HairStrands = O.bStrands ? MakeGroom(Dir, TEXT("GR_Ashroad_Hair"), FLinearColor(0.175f, 0.155f, 0.138f), 0.75f, 1.1f, O.GroomFix) : nullptr;
+	UGroomComponent* BeardStrands = O.bStrands ? MakeGroom(Dir, TEXT("GR_Ashroad_Beard"), FLinearColor(0.42f, 0.355f, 0.325f), 0.8f, 1.f, O.GroomFix) : nullptr;
+	UGroomComponent* MoustacheStrands = BeardStrands ? MakeGroom(Dir, TEXT("GR_Ashroad_Moustache"), FLinearColor(0.195f, 0.156f, 0.138f), 1.f, 1.f, O.GroomFix) : nullptr;
+	if (MoustacheStrands)
+	{
+		if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(MoustacheStrands->GetMaterial(0)))
+		{
+			MID->SetScalarParameterValue(TEXT("Darker"), 0.55f);
+			MID->SetScalarParameterValue(TEXT("Lighter"), 1.40f);
+			MID->SetScalarParameterValue(TEXT("Scatter"), 0.85f);
+			MID->SetScalarParameterValue(TEXT("Ambient"), 0.35f);
+		}
+	}
+	// His brows: strands of their own (GR_Ashroad_Brows; once part of the beard's groom), the beard's colour. They stay when
+	// the mirror gives him another beard (his body has no card brows to stand in for them).
+	UGroomComponent* BrowStrands = BeardStrands ? MakeGroom(Dir, TEXT("GR_Ashroad_Brows"), FLinearColor(0.42f, 0.355f, 0.325f), 0.8f, 1.f, O.GroomFix) : nullptr;
+	NamedGrooms = { HairStrands, BeardStrands, MoustacheStrands, BrowStrands };
+	// His long hair bound to his own body (GB_Ashroad_Hair, Content/Python/ww_wizards.py bind_groom): on the head bone alone the
+	// lengths over his hood swung out behind it whenever his head turned against his shoulders. Bound, each strand point
+	// follows the skin near it.
+	if (HairStrands && bNamedBody && O.bBindHair)
+	{
+		UGroomBindingAsset* Binding = LoadAsset<UGroomBindingAsset>(Dir + TEXT("/GB_Ashroad_Hair"));
+		if (Binding && Binding->GetTargetSkeletalMesh() == Body->GetSkeletalMeshAsset())
+		{
+			HairStrands->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, NAME_None);
+			// the strands are in the body's own space: no head offset
+			HairStrands->SetRelativeTransform(FTransform(O.GroomFix));
+			HairStrands->SetBindingAsset(Binding);
+		}
+		else
+		{
+			UE_LOG(LogArcane, Warning, TEXT("No binding for Ashroad's hair (%s): it stays on the head bone."), Binding ? TEXT("other body") : TEXT("not imported"));
+		}
+	}
+	auto Wear = [this, &Dir](const TCHAR* Mesh)
+	{
+		USkeletalMesh* Asset = LoadAsset<USkeletalMesh>(FString::Printf(TEXT("%s/%s"), *Dir, Mesh));
+		if (!Asset)
+		{
+			return;
+		}
+		USkeletalMeshComponent* Part = MakePart(Mesh);
+		Part->SetSkeletalMeshAsset(Asset);
+		Part->SetLeaderPoseComponent(Body);
+		NamedParts.Add(Part);
+	};
+	if (!HairStrands)
+	{
+		Wear(TEXT("SKM_Ashroad_Hair"));
+		NamedHairPart = NamedParts.Num() - 1;
+	}
+	Wear(BeardStrands ? TEXT("SKM_Ashroad_Braid") : TEXT("SKM_Ashroad_Beard"));
+	UE_LOG(LogArcane, Log, TEXT("Ashroad put on: %s body, %d strand grooms, %d pieces."), bNamedBody ? TEXT("his own") : TEXT("the shared"),
+		(HairStrands ? 1 : 0) + (BeardStrands ? 1 : 0) + (MoustacheStrands ? 1 : 0), NamedParts.Num());
+	return true;
+}
+
+void UWWDresserComponent::TakeOffNamed()
+{
+	for (UGroomComponent* G : NamedGrooms)
+	{
+		if (G) { G->DestroyComponent(); }
+	}
+	for (USkeletalMeshComponent* P : NamedParts)
+	{
+		if (P) { P->DestroyComponent(); }
+	}
+	NamedGrooms.Reset();
+	NamedParts.Reset();
+	NamedHairPart = INDEX_NONE;
+	Named = NAME_None;
+	if (bNamedBody)
+	{
+		bNamedBody = false;
+		UseBody(HumanMesh);
+	}
+}
+
+void UWWDresserComponent::ApplyNamed(const FWWLook& Look, float ToneScale)
+{
+	if (Named.IsNone())
+	{
+		return;
+	}
+	const FString Dir = FString::Printf(TEXT("%s/%s"), GWizardsDir, *Named.ToString());
+	if (bNamedBody)
+	{
+		Body->SetMorphTarget(TEXT("AshroadFace"), 1.f);
+	}
+	// His skin: his own picture (Tools/Character/face_paint.py: the face painted from the portrait, the rest re-toned to it) and
+	// eyes (Tools/Character/eye_tint.py: pale grey-blue, duller whites), while the look keeps his skin and eyes; on the shared
+	// body the old skin tinted paler and less ruddy.
+	UTexture2D* OwnSkin = bNamedBody && Look.Skin == GAshroadSkin ? LoadAsset<UTexture2D>(Dir + TEXT("/T_Ashroad_Skin_D")) : nullptr;
+	UTexture2D* OwnRelief = OwnSkin ? LoadAsset<UTexture2D>(Dir + TEXT("/T_Ashroad_Skin_N")) : nullptr;
+	UTexture2D* OwnEyes = bNamedBody && Look.Eyes == GAshroadEyes ? LoadAsset<UTexture2D>(Dir + TEXT("/T_Ashroad_Eye_D")) : nullptr;
+	for (UMaterialInstanceDynamic* MID : SkinMaterials)
+	{
+		if (!MID)
+		{
+			continue;
+		}
+		if (OwnSkin)
+		{
+			MID->SetTextureParameterValue(TEXT("SkinTexture"), OwnSkin);
+			if (OwnRelief) { MID->SetTextureParameterValue(TEXT("SkinNormal"), OwnRelief); }
+			// the tone is in the picture (at 1 his face rendered as bright as his beard; the portrait's lit cheek is 0.68 of it)
+			MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(0.8f * ToneScale, 0.8f * ToneScale, 0.8f * ToneScale));
+		}
+		else if (!bNamedBody && Look.Skin == GAshroadSkin)
+		{
+			MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(0.42f * ToneScale, 0.56f * ToneScale, 0.84f * ToneScale));
+		}
+		if (OwnSkin || (!bNamedBody && Look.Skin == GAshroadSkin))
+		{
+			MID->SetVectorParameterValue(TEXT("SubsurfaceTint"), FLinearColor(0.62f, 0.40f, 0.36f));
+		}
+	}
+	for (UMaterialInstanceDynamic* MID : EyeMaterials)
+	{
+		if (MID && OwnEyes) { MID->SetTextureParameterValue(TEXT("EyeTexture"), OwnEyes); }
+	}
+	if (bNamedBody)
+	{
+		// an old man's lashes are pale and sparse: the stock near-black lashes read as mascara round his pale eyes
+		const TArray<FName> Slots = Body->GetMaterialSlotNames();
+		for (int32 I = 0; I < Slots.Num(); ++I)
+		{
+			if (Slots[I].ToString().Contains(TEXT("Lash")))
+			{
+				if (UMaterialInstanceDynamic* LM = Body->CreateDynamicMaterialInstance(I))
+				{
+					LM->SetVectorParameterValue(TEXT("HairColor"), FLinearColor(0.62f, 0.57f, 0.52f));
+				}
+			}
+		}
+	}
 }
 
 void UWWDresserComponent::BindMaterials()
@@ -311,6 +612,8 @@ void UWWDresserComponent::ApplyLook(const FWWLook& Look)
 	{
 		if (MID)
 		{
+			// (a named wizard's own skin picture, relief and subsurface tint come off with the rest: ApplyNamed puts back his)
+			MID->ClearParameterValues();
 			if (SkinTex) { MID->SetTextureParameterValue(TEXT("SkinTexture"), SkinTex); }
 			MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(ToneScale, ToneScale, ToneScale));
 		}
@@ -341,7 +644,8 @@ void UWWDresserComponent::ApplyLook(const FWWLook& Look)
 	{
 		if (Wanted.IsEmpty())
 		{
-			if (Comp) { Comp->SetSkeletalMeshAsset(nullptr); Comp->SetVisibility(false); }
+			if (Comp) { Comp->SetSkeletalMeshAsset(nullptr); Comp->EmptyOverrideMaterials(); Comp->SetVisibility(false); }
+			MID = nullptr;
 			Current.Reset();
 			return;
 		}
@@ -353,6 +657,8 @@ void UWWDresserComponent::ApplyLook(const FWWLook& Look)
 		{
 			USkeletalMesh* Mesh = LoadAsset<USkeletalMesh>(FString::Printf(TEXT("%s/SKM_%s"), GHumanDir, *Wanted));
 			Comp->SetSkeletalMeshAsset(Mesh);
+			// each style has its own material (its own cards' picture): the last style's dynamic one must not stay on
+			Comp->EmptyOverrideMaterials();
 			Comp->SetLeaderPoseComponent(Body);
 			MID = Mesh ? Comp->CreateDynamicMaterialInstance(0) : nullptr;
 			Current = Wanted;
@@ -364,9 +670,14 @@ void UWWDresserComponent::ApplyLook(const FWWLook& Look)
 			MID->SetScalarParameterValue(TEXT("KeepTextureColour"), 0.f);
 		}
 	};
-	bWantsHair = FWWLook::HairNames().IsValidIndex(Look.Hair);
-	Piece(Hair, HairMaterial, HairName, bWantsHair ? TEXT("Hair_") + FWWLook::HairNames()[Look.Hair] : FString(), HairCol, TEXT("Hair"));
-	Piece(Beard, BeardMaterial, BeardName, FWWLook::BeardNames().IsValidIndex(Look.Beard) ? TEXT("Beard_") + FWWLook::BeardNames()[Look.Beard] : FString(), BeardCol, TEXT("Beard"));
+	// A named wizard whose files are missing: long hair and a full beard (in his look's colours) stand in for his own.
+	const int32 HairStyle = Look.Hair < 0 && !NamedMissing.IsNone() ? 0 : Look.Hair;     // Long
+	const int32 BeardStyle = Look.Beard < 0 && !NamedMissing.IsNone() ? 1 : Look.Beard;  // Full
+	bWantsHair = FWWLook::HairNames().IsValidIndex(HairStyle);
+	bWantsBeard = FWWLook::BeardNames().IsValidIndex(BeardStyle);
+	Piece(Hair, HairMaterial, HairName, bWantsHair ? TEXT("Hair_") + FWWLook::HairNames()[HairStyle] : FString(), HairCol, TEXT("Hair"));
+	Piece(Beard, BeardMaterial, BeardName, bWantsBeard ? TEXT("Beard_") + FWWLook::BeardNames()[BeardStyle] : FString(), BeardCol, TEXT("Beard"));
+	ApplyNamed(Look, ToneScale);
 	UpdateHairVisibility();
 }
 
@@ -384,6 +695,18 @@ void UWWDresserComponent::UpdateHairVisibility()
 	if (Hair)
 	{
 		Hair->SetVisibility(bWantsHair && !bHoodUp && !HairName.IsEmpty());
+	}
+	// A named wizard's own hair while the look chooses none (and no hood is up), his own beard and moustache likewise; his
+	// brows always.
+	const bool bOwnHair = !Named.IsNone() && !bWantsHair && !bHoodUp;
+	const bool bOwnBeard = !Named.IsNone() && !bWantsBeard;
+	for (int32 I = 0; I < NamedGrooms.Num(); ++I)
+	{
+		if (NamedGrooms[I]) { NamedGrooms[I]->SetVisibility(I == 0 ? bOwnHair : I == 3 ? !Named.IsNone() : bOwnBeard); }
+	}
+	for (int32 I = 0; I < NamedParts.Num(); ++I)
+	{
+		if (NamedParts[I]) { NamedParts[I]->SetVisibility(I == NamedHairPart ? bOwnHair : bOwnBeard); }
 	}
 }
 
@@ -524,6 +847,25 @@ void UWWDresserComponent::Wear(int32 Slot, const WWTextiles::FGarment* Garment, 
 	}
 	TObjectPtr<USkeletalMeshComponent>& Comp = Garments[Slot];
 	USkeletalMesh* Mesh = Garment ? GarmentMesh(Garment->Pattern) : nullptr;
+	// A named wizard's own piece whose files are missing (a checkout without Git LFS): the everyday pattern it stands for
+	// (the same knowledge and slot: his robes a travelling robe), made up in its cloth.
+	WWTextiles::FGarment StandIn;
+	if (!Mesh && Garment && WWTextiles::IsOwnPiece(Garment->Pattern))
+	{
+		const WWTextiles::FPatternDef& Own = WWTextiles::GPatterns[Garment->Pattern];
+		for (int32 P = 0; P < WWTextiles::PatternCount; ++P)
+		{
+			const WWTextiles::FPatternDef& Def = WWTextiles::GPatterns[P];
+			if (!WWTextiles::IsOwnPiece(P) && Def.Slot == Own.Slot && FCStringAnsi::Strcmp(Def.Knowledge, Own.Knowledge) == 0)
+			{
+				StandIn = WWTextiles::ReadyMade(P, Garment->Main, Garment->Name.c_str(), Garment->Maker.c_str());
+				StandIn.Wear = Garment->Wear;
+				Garment = &StandIn;
+				Mesh = GarmentMesh(P);
+				break;
+			}
+		}
+	}
 	if (!Mesh)
 	{
 		if (Comp) { Comp->SetVisibility(false); }
@@ -537,6 +879,8 @@ void UWWDresserComponent::Wear(int32 Slot, const WWTextiles::FGarment* Garment, 
 	if (Comp->GetSkeletalMeshAsset() != Mesh)
 	{
 		Comp->SetSkeletalMeshAsset(Mesh);
+		// The last garment's cloth goes with it: a sewn garment gets its cloth anew below, a named wizard's piece keeps its paint.
+		Comp->EmptyOverrideMaterials();
 		Comp->SetLeaderPoseComponent(Body);
 	}
 	Comp->SetVisibility(true);
@@ -544,6 +888,12 @@ void UWWDresserComponent::Wear(int32 Slot, const WWTextiles::FGarment* Garment, 
 	if (Slot == WWTextiles::SlotHead)
 	{
 		FitHeadwear();
+	}
+	if (WWTextiles::IsOwnPiece(Garment->Pattern))
+	{
+		// Made for one wizard and painted from his sheet: no cut to change, no cloth to set.
+		UpdateHairVisibility();
+		return;
 	}
 	const WWTextiles::FPatternDef& P = WWTextiles::GPatterns[Garment->Pattern];
 	for (int32 I = 0; I < WWTextiles::NumParams(Garment->Pattern); ++I)
@@ -596,5 +946,13 @@ void UWWDresserComponent::SetOwnerNoSee(bool bInNoSee)
 	for (USkeletalMeshComponent* G : Garments)
 	{
 		if (G) { G->SetOwnerNoSee(bNoSee); }
+	}
+	for (UGroomComponent* G : NamedGrooms)
+	{
+		if (G) { G->SetOwnerNoSee(bNoSee); }
+	}
+	for (USkeletalMeshComponent* P : NamedParts)
+	{
+		if (P) { P->SetOwnerNoSee(bNoSee); }
 	}
 }

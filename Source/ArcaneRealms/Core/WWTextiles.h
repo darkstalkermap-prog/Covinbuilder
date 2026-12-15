@@ -638,7 +638,9 @@ namespace WWTextiles
 
 	enum EPattern : int32_t
 	{
-		CeremonialRobe, TravelRobe, PointedHat, WideBrimHat, Cloak, Tunic, Trousers, Dress, Waistcoat, Boots, Belt, Satchel, Gloves, Shawl, Undershirt, ElvenGown, PatternCount
+		CeremonialRobe, TravelRobe, PointedHat, WideBrimHat, Cloak, Tunic, Trousers, Dress, Waistcoat, Boots, Belt, Satchel, Gloves, Shawl, Undershirt, ElvenGown,
+		// A named wizard's own pieces (made for him, painted, never sewn or sold): new ones go here, before PatternCount (saves keep the numbers).
+		AshroadRobes, AshroadHat, AshroadBoots, PatternCount
 	};
 
 	struct FPatternDef
@@ -646,7 +648,7 @@ namespace WWTextiles
 		const char* Id;
 		const char* Name;
 		int32_t Slot;
-		/** Unreal mesh: /Game/ArcaneRealms/Characters/Garments/SKM_Garment_<Mesh>. */
+		/** Unreal mesh: /Game/ArcaneRealms/Characters/Garments/SKM_Garment_<Mesh>; a named wizard's own piece: /Game/ArcaneRealms/Characters/Wizards/<Wearer>/SKM_<Mesh>. */
 		const char* Mesh;
 		float Metres;
 		uint32_t Techniques;
@@ -658,6 +660,9 @@ namespace WWTextiles
 		bool bLeather;
 		/** Part of everyone's first wardrobe: a person always knows how their own shirt is made. */
 		bool bCommon;
+		/** Empty for everyone's patterns. Else the named wizard the piece was made for: his own painted mesh, worn and swapped like any
+		 *  garment, but never cut at the sewing table, dyed by the cloth material, sold or put in the boutique. */
+		const char* Wearer;
 	};
 
 	const FPatternDef GPatterns[PatternCount] =
@@ -665,59 +670,73 @@ namespace WWTextiles
 		{ "CeremonialRobe", "Ceremonial robe", SlotOuter, "Robe", 4.5f, Measure | Draft | Cut | Seams | Hem | Sleeves | Collar | Lining, 16.f,
 			{ { "Length", "Length", 1.0f, 1.2f }, { "Sleeve width", "SleeveWidth", 0.6f, 0.9f }, { "Sleeve length", "SleeveLength", 0.5f, 0.4f },
 			  { "Fullness", "Fullness", 0.5f, 1.2f }, { "Open front", "OpenFront", 0.0f, 0.f }, { "Collar", "Collar", 0.4f, 0.1f } },
-			"Textile.Pattern.CeremonialRobe", false, false },
+			"Textile.Pattern.CeremonialRobe", false, false, "" },
 		{ "TravelRobe", "Hooded travelling robe", SlotOuter, "TravelRobe", 3.6f, Measure | Draft | Cut | Seams | Hem | Sleeves | Hood, 12.f,
 			{ { "Length", "Length", 0.4f, 1.0f }, { "Sleeve width", "SleeveWidth", 0.5f, 0.8f }, { "Sleeve length", "SleeveLength", 0.5f, 0.4f },
 			  { "Hood size", "HoodSize", 0.5f, 0.5f }, { "Hood up", "HoodUp", 0.0f, 0.f }, { "Fullness", "Fullness", 0.4f, 0.9f } },
-			"Textile.Pattern.TravelRobe", false, false },
+			"Textile.Pattern.TravelRobe", false, false, "" },
 		{ "PointedHat", "Pointed wizard hat", SlotHead, "PointedHat", 0.9f, Measure | Draft | Cut | Seams | Blocking, 5.f,
 			{ { "Height", "Height", 0.5f, 0.3f }, { "Brim width", "BrimWidth", 0.5f, 0.4f }, { "Droop", "Droop", 0.4f, 0.f },
 			  { "Crumple", "Crumple", 0.4f, 0.f }, { "Brim tilt", "BrimTilt", 0.3f, 0.f }, {} },
-			"Textile.Pattern.PointedHat", false, false },
+			"Textile.Pattern.PointedHat", false, false, "" },
 		{ "WideBrimHat", "Wide-brimmed witch hat", SlotHead, "WideBrimHat", 1.1f, Measure | Draft | Cut | Seams | Blocking, 6.f,
 			{ { "Height", "Height", 0.5f, 0.3f }, { "Brim width", "BrimWidth", 0.7f, 0.6f }, { "Droop", "Droop", 0.2f, 0.f }, { "Crumple", "Crumple", 0.2f, 0.f }, {}, {} },
-			"Textile.Pattern.WideBrimHat", false, false },
+			"Textile.Pattern.WideBrimHat", false, false, "" },
 		{ "Cloak", "Hooded cloak", SlotCloak, "Cloak", 4.0f, Measure | Draft | Cut | Seams | Hem | Hood | Fasteners, 10.f,
 			{ { "Length", "Length", 0.8f, 1.5f }, { "Hood size", "HoodSize", 0.5f, 0.5f }, { "Hood up", "HoodUp", 0.0f, 0.f },
 			  { "Fullness", "Fullness", 0.5f, 1.4f }, { "Capelet", "Capelet", 0.0f, -2.f }, {} },
-			"Textile.Pattern.Cloak", false, false },
+			"Textile.Pattern.Cloak", false, false, "" },
 		{ "Tunic", "Layered tunic", SlotBody, "Tunic", 2.2f, Measure | Draft | Cut | Seams | Hem | Sleeves | Collar, 8.f,
 			{ { "Length", "Length", 0.4f, 0.8f }, { "Sleeve length", "SleeveLength", 0.9f, 0.4f }, { "Neckline", "Neckline", 0.3f, 0.f }, { "Fullness", "Fullness", 0.3f, 0.5f }, {}, {} },
-			"Textile.Pattern.Tunic", false, true },
+			"Textile.Pattern.Tunic", false, true, "" },
 		{ "Trousers", "Trousers", SlotLegs, "Trousers", 1.8f, Measure | Draft | Cut | Seams | Hem, 6.f,
 			{ { "Width", "Width", 0.4f, 0.6f }, { "Gathered cuffs", "Gathered", 0.0f, 0.f }, {}, {}, {}, {} },
-			"Textile.Pattern.Trousers", false, true },
+			"Textile.Pattern.Trousers", false, true, "" },
 		{ "Dress", "Long dress", SlotBody, "Dress", 4.0f, Measure | Draft | Cut | Seams | Hem | Sleeves | Gather | Pleats, 14.f,
 			{ { "Length", "Length", 1.0f, 1.0f }, { "Sleeve length", "SleeveLength", 0.8f, 0.5f }, { "Sleeve width", "SleeveWidth", 0.6f, 0.8f },
 			  { "Waistline", "Waistline", 0.5f, 0.f }, { "Fullness", "Fullness", 0.6f, 1.5f }, { "Neckline", "Neckline", 0.4f, 0.f } },
-			"Textile.Pattern.Dress", false, false },
+			"Textile.Pattern.Dress", false, false, "" },
 		{ "Waistcoat", "Waistcoat or corset", SlotBody, "Waistcoat", 1.2f, Measure | Draft | Cut | Seams | Lining | Fasteners, 9.f,
 			{ { "Length", "Length", 0.4f, 0.3f }, { "Fitted", "Fitted", 0.5f, 0.f }, { "Neckline", "Neckline", 0.4f, 0.f }, {}, {}, {} },
-			"Textile.Pattern.Waistcoat", false, false },
+			"Textile.Pattern.Waistcoat", false, false, "" },
 		{ "Boots", "Leather boots", SlotFeet, "Boots", 0.6f, Measure | Cut | Leatherwork, 10.f,
 			{ { "Height", "Height", 0.5f, 0.3f }, { "Cuff", "Cuff", 0.3f, 0.1f }, {}, {}, {}, {} },
-			"Textile.Pattern.Boots", true, true },
+			"Textile.Pattern.Boots", true, true, "" },
 		{ "Belt", "Leather belt", SlotWaist, "Belt", 0.2f, Cut | Leatherwork | Fasteners, 2.f,
 			{ { "Width", "Width", 0.5f, 0.1f }, { "Pouches", "Pouches", 0.5f, 0.1f }, {}, {}, {}, {} },
-			"Textile.Pattern.Belt", true, true },
+			"Textile.Pattern.Belt", true, true, "" },
 		{ "Satchel", "Spellbook satchel", SlotBag, "Satchel", 0.5f, Cut | Leatherwork | Fasteners, 6.f,
-			{ { "Size", "Size", 0.5f, 0.3f }, {}, {}, {}, {}, {} }, "Textile.Pattern.Satchel", true, false },
+			{ { "Size", "Size", 0.5f, 0.3f }, {}, {}, {}, {}, {} }, "Textile.Pattern.Satchel", true, false, "" },
 		{ "Gloves", "Gloves", SlotHands, "Gloves", 0.2f, Measure | Cut | Seams | Leatherwork, 5.f,
-			{ { "Cuff length", "CuffLength", 0.3f, 0.1f }, {}, {}, {}, {}, {} }, "Textile.Pattern.Gloves", true, false },
+			{ { "Cuff length", "CuffLength", 0.3f, 0.1f }, {}, {}, {}, {}, {} }, "Textile.Pattern.Gloves", true, false, "" },
 		{ "Shawl", "Shawl or scarf", SlotNeck, "Shawl", 1.2f, Cut | Hem, 3.f,
-			{ { "Length", "Length", 0.5f, 0.6f }, { "Wrapped", "Wrapped", 0.5f, 0.f }, {}, {}, {}, {} }, "Textile.Pattern.Shawl", false, false },
+			{ { "Length", "Length", 0.5f, 0.6f }, { "Wrapped", "Wrapped", 0.5f, 0.f }, {}, {}, {}, {} }, "Textile.Pattern.Shawl", false, false, "" },
 		{ "Undershirt", "Linen undershirt", SlotUnder, "Undershirt", 1.6f, Measure | Cut | Seams | Hem | Sleeves, 5.f,
-			{ { "Sleeve length", "SleeveLength", 0.9f, 0.3f }, {}, {}, {}, {}, {} }, "Textile.Pattern.Undershirt", false, true },
+			{ { "Sleeve length", "SleeveLength", 0.9f, 0.3f }, {}, {}, {}, {}, {} }, "Textile.Pattern.Undershirt", false, true, "" },
 		{ "ElvenGown", "Elven gown", SlotBody, "ElvenGown", 5.0f, Measure | Draft | Cut | Seams | Hem | Sleeves | Gather, 18.f,
 			{ { "Length", "Length", 1.0f, 1.0f }, { "Sleeve length", "SleeveLength", 1.0f, 0.4f }, { "Trailing sleeves", "Trail", 0.7f, 0.8f },
 			  { "Sleeve width", "SleeveWidth", 0.4f, 0.5f }, { "Fullness", "Fullness", 0.5f, 1.5f }, {} },
-			"Textile.Pattern.ElvenGown", false, false },
+			"Textile.Pattern.ElvenGown", false, false, "" },
+		// Ashroad's own, generated from his sheet (docs/TEXTILES.md): one size, no cut to change; the knowledge a study of them gives is the
+		// nearest everyday pattern's.
+		{ "AshroadRobes", "Ashroad's mantle and robes", SlotOuter, "Ashroad_Robes", 6.0f, Measure | Draft | Cut | Seams | Hem | Sleeves | Lining, 20.f,
+			{ { "Fit", "", 0.5f, 0.f }, {}, {}, {}, {}, {} }, "Textile.Pattern.TravelRobe", false, false, "Ashroad" },
+		{ "AshroadHat", "Ashroad's hat", SlotHead, "Ashroad_OHat", 0.9f, Measure | Draft | Cut | Seams | Blocking, 5.f,
+			{ { "Fit", "", 0.5f, 0.f }, {}, {}, {}, {}, {} }, "Textile.Pattern.PointedHat", false, false, "Ashroad" },
+		{ "AshroadBoots", "Ashroad's boots", SlotFeet, "Ashroad_OBoots", 0.6f, Measure | Cut | Leatherwork, 10.f,
+			{ { "Fit", "", 0.5f, 0.f }, {}, {}, {}, {}, {} }, "Textile.Pattern.Boots", true, true, "Ashroad" },
 	};
 
 	inline int32_t FindPattern(const char* Id)
 	{
 		for (int32_t I = 0; I < PatternCount; ++I) { if (std::strcmp(GPatterns[I].Id, Id) == 0) { return I; } }
 		return -1;
+	}
+
+	/** A named wizard's own piece (made for him; not sewn, dyed or sold). */
+	inline bool IsOwnPiece(int32_t Pattern)
+	{
+		return Pattern >= 0 && Pattern < PatternCount && GPatterns[Pattern].Wearer && GPatterns[Pattern].Wearer[0] != 0;
 	}
 
 	inline int32_t NumParams(int32_t Pattern)
@@ -1020,6 +1039,8 @@ namespace WWTextiles
 	/** The player sells a garment they made to the shop. Adds or extends a line. Returns the price paid (0 if refused). */
 	inline int32_t SellGarment(FShop& S, const FGarment& G, int64_t& Purse)
 	{
+		// A named wizard's own clothes were made for him: no shop wants them.
+		if (IsOwnPiece(G.Pattern)) { return 0; }
 		int32_t Line = -1;
 		for (int32_t I = 0; I < static_cast<int32_t>(S.Lines.size()); ++I)
 		{
@@ -1234,7 +1255,7 @@ namespace WWTextiles
 	inline bool SewFromInventory(FInventory& Inv, const FGarment& Design, int32_t Fabric, int32_t Lining, float Care)
 	{
 		const int32_t Pattern = Design.Pattern;
-		if (Pattern < 0 || Pattern >= PatternCount) { return false; }
+		if (Pattern < 0 || Pattern >= PatternCount || IsOwnPiece(Pattern)) { return false; }
 		const FPatternDef& P = GPatterns[Pattern];
 		const float Need = MetresNeeded(Pattern, Design.Params);
 		FGarment G;

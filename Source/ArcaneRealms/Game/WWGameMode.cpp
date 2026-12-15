@@ -92,7 +92,7 @@ void AWWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	const bool bFreshForTest = !AWWCaptureDirector::RequestedFolder().IsEmpty()
 		|| (!PlaytestSet.IsEmpty() && PlaytestSet != TEXT("reload") && PlaytestSet != TEXT("craftload")
 			&& PlaytestSet != TEXT("grimoireload") && PlaytestSet != TEXT("newworldload") && PlaytestSet != TEXT("mechanismsload")
-			&& PlaytestSet != TEXT("undergroundload") && PlaytestSet != TEXT("sculptload")
+			&& PlaytestSet != TEXT("undergroundload") && PlaytestSet != TEXT("sculptload") && PlaytestSet != TEXT("ashroadload")
 			&& PlaytestSet != TEXT("manual"));
 	UWWSaveGame* Save = (bAutoLoadOnStart && !bFreshForTest) ? ReadSaveSlot() : nullptr;
 	if (Save)

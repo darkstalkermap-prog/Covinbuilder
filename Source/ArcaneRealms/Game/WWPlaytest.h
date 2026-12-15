@@ -23,6 +23,7 @@ class UWidget;
  *   -WWPlaytestSet=grimoire / grimoireload      the grimoire screen with the mouse: notes, own chapter, drawing, order
  *   -WWPlaytestSet=newworld / newworldload      F7 menu: a new wizard with chosen starting knowledge and seed
  *   -WWPlaytestSet=mechanisms / mechanismsload  build menu, doors, levers, lectern, plate, dial, chest, circles, Enchant
+ *   -WWPlaytestSet=ashroad / ashroadload        New world as Ashroad: his body, hair and clothes, wardrobe, mirror, first person; saved and loaded
  *   -WWPlaytestSet=manual                       no script, only the playtest save slot (for hand checks)
  * Options: -WWPlaytestHour=<h> (walk), -WWPlaytestFrames=0 (no pictures: clean frame timings).
  * Frames go to <folder>/frames/f_00000.png with their times in frames.csv; results in result.txt.
@@ -79,6 +80,8 @@ private:
 	void TickNewWorldLoad(float DeltaSeconds);
 	/** Moves the pointer onto a widget (At: shares of its size) and clicks the left button there. False if it has no place yet. */
 	bool UiClick(UWidget* Widget, const FVector2D& At = FVector2D(0.5, 0.5));
+	/** True once a widget has been laid out (has a place on the screen to click). */
+	static bool UiPlaced(UWidget* Widget);
 	/** Presses the left button at the first point, drags through the rest and lets go, all in this frame. */
 	bool UiDrag(UWidget* Widget, const TArray<FVector2D>& Points);
 	void UiKey(const FKey& Key, bool bControl = false);
@@ -99,6 +102,9 @@ private:
 	void TickSculptLoad(float DeltaSeconds);
 	void TickDoors(float DeltaSeconds);
 	void TickMenus(float DeltaSeconds);
+	// Ashroad (WWPlaytestAshroad.cpp): chosen on the New world page, walked, re-dressed, saved; the load set checks he came back.
+	void TickAshroad(float DeltaSeconds);
+	void TickAshroadLoad(float DeltaSeconds);
 	/** Levels a dry yard of this radius away from anything built (flattest of three rings of spots round the wizard)
 	 *  and clears its plants; OutCentre is its middle at the levelled height, OutSpread how much the ground varied.
 	 *  With MinAbove, only ground at least that high above the water will do (looked for further out). */

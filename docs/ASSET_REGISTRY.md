@@ -141,6 +141,18 @@ The built sounds are cut, levelled, filtered, layered and looped from real recor
 | `Music.Explore.Day` | Sparse medieval-fantasy exploration score, daytime | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Music/ExploreDay/` | Built by script |
 | `Music.Explore.Night` | Sparse medieval-fantasy exploration score, night | 1 recording(s) (CC0), see `docs/AUDIO_CREDITS.md` | `Audio/Music/ExploreNight/` | Built by script |
 
+## Characters made for the game
+
+### Ashroad (playable named wizard)
+
+- Files: `Content/ArcaneRealms/Characters/Wizards/Ashroad, Wizards/Poses, Wizards/Textures, Materials/Character/MI_Ashroad_* and the shared M_WW_HairCard, M_WW_ClothWorn, M_WW_Painted, M_WW_HairStrands (45 files)`
+- In the repository: Yes, through Git LFS (.gitattributes), the one exception to 'imported Content is never committed'
+- Body, face targets, skin and eyes: MakeHuman / MPFB (CC0), his face painted from the owner's portrait (Tools/Character/build_ashroad_body.py, face_paint.py, eye_tint.py); on Epic's SK_Mannequin skeleton (Third Person content pack, Unreal Engine EULA; not in the repository)
+- Hair, beard, brows, moustache (strand grooms) and braid: grown in Blender by Tools/Character/build_ashroad.py and groom_export.py
+- Mantle, robes, hat and boots: MACHINE-GENERATED with Tencent Hunyuan3D-2 (Tencent Hunyuan 3D 2.0 Community License) from the owner's character sheet, painted with the sheet and fitted by Tools/Character/fit_outfit.py
+- Licence notes: Hunyuan3D-2 outputs: may not be used or distributed in the EU, the UK or South Korea; must be marked as machine-generated where shown in public (the Credits screen does); may not train other AI models; over 1 million monthly users needs a licence from Tencent.
+- Details: docs/TEXTILES.md, 'Named wizards'
+
 ## Needs manual installation
 
 ### Animated human wizard body

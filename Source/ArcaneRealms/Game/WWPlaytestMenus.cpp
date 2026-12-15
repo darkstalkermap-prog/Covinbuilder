@@ -6,8 +6,8 @@
 //                          Settings: dragging the master and music sliders sets the mixer, the mouse speed slider and
 //                          the inverted-mouse tick change how the mouse looks round, the field-of-view slider changes
 //                          the camera, a graphics level button changes the level; Esc goes back a page; Credits;
-//                          New world: "A woman" puts a woman's look on the wizard, "A man" a man's, Back puts the old
-//                          look back; weaving a world as a woman makes a new world with a woman in it;
+//                          New world: "A woman" puts a woman's look on the wizard, "A man" a man's, "Ashroad" him, Back
+//                          puts the old look back; weaving a world as a woman makes a new world with a woman in it;
 //                          Esc in the world opens the pause menu and stops the world; Save saves; "Save and go to the
 //                          title" shows the title with Continue; Continue goes back; every setting is put back as it
 //                          was; Esc + Enter saves and quits.
@@ -18,7 +18,9 @@
 #include "Camera/CameraComponent.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/Slider.h"
+#include "Engine/SkeletalMesh.h"
 #include "Game/WWGameMode.h"
 #include "Game/WWGraphics.h"
 #include "Game/WWSettings.h"
@@ -61,6 +63,12 @@ void AWWPlaytest::TickMenus(float DeltaSeconds)
 	auto Click = [&](FName Id) -> bool
 	{
 		UButton* B = M ? M->GetButton(Id) : nullptr;
+		// A page just opened gets its place on the screen at its first paint, which can come late with the game window in
+		// the background (seen once in a battery): wait for it, up to 3 s, before calling the click failed.
+		if (B && SubClock < 3.0 && !UiPlaced(B))
+		{
+			return false;
+		}
 		if (!B || !UiClick(B)) { Fail(FString::Printf(TEXT("could not click \"%s\""), *Id.ToString())); return false; }
 		return true;
 	};
@@ -248,12 +256,26 @@ void AWWPlaytest::TickMenus(float DeltaSeconds)
 		{
 			Note(FString::Printf(TEXT("\"A man\": %s"), *Who()));
 			if (UWWWardrobeComponent::IsWomanLook(Look) || Look.Beard < 0) { Fail(TEXT("\"A man\" did not put a man's look back on")); break; }
+			// Ashroad too, when his files are installed (his own playtest looks at him closely).
+			if (M->GetButton(TEXT("Ashroad"))) { if (Click(TEXT("Ashroad"))) { Step(5); } }
+			else if (Click(TEXT("NewWorldBack"))) { Step(4); }
+		}
+		else if (SubStep == 5 && SubClock > 3.0)
+		{
+			const UWWDresserComponent* Dresser = W->GetDresser();
+			const USkeletalMeshComponent* Body = Dresser ? Dresser->GetBody() : nullptr;
+			const FString Mesh = Body && Body->GetSkeletalMeshAsset() ? Body->GetSkeletalMeshAsset()->GetName() : FString();
+			Note(FString::Printf(TEXT("\"Ashroad\": %s, body %s"), Dresser ? *Dresser->GetNamed().ToString() : TEXT("-"), *Mesh));
+			if (!Dresser || Dresser->GetNamed() != FName(TEXT("Ashroad")) || Mesh != TEXT("SKM_Ashroad_Body")) { Fail(TEXT("\"Ashroad\" did not put him on the wizard")); break; }
 			if (Click(TEXT("NewWorldBack"))) { Step(4); }
 		}
 		else if (SubStep == 4 && SubClock > 0.8)
 		{
-			Check(M->GetPage() == UWWMenuWidget::EPage::Main && Look.ToText() == GMnLook,
-				TEXT("on the new-world page \"A woman\" shows a woman, \"A man\" a man, and Back puts the wizard's own look back"));
+			const UWWDresserComponent* Dresser = W->GetDresser();
+			const USkeletalMeshComponent* Body = Dresser ? Dresser->GetBody() : nullptr;
+			const bool bShared = Dresser && Dresser->GetNamed().IsNone() && Body && Body->GetSkeletalMeshAsset() && Body->GetSkeletalMeshAsset()->GetName() == TEXT("SKM_Human_Body");
+			Check(M->GetPage() == UWWMenuWidget::EPage::Main && Look.ToText() == GMnLook && bShared,
+				TEXT("on the new-world page \"A woman\" shows a woman, \"A man\" a man, \"Ashroad\" Ashroad, and Back puts the wizard's own look and body back"));
 		}
 		break;
 	case 8:

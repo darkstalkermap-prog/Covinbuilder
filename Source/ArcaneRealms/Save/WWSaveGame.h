@@ -104,6 +104,8 @@ public:
 	UPROPERTY() TArray<double> TextileCommissionReady;
 	UPROPERTY() FString Inventory;
 	UPROPERTY() FString Look;
+	/** A named wizard's name ("Ashroad"): he comes back with his own body, hair and clothes. Empty: one of the player's own making. */
+	UPROPERTY() FString Wizard;
 	UPROPERTY() TArray<int32> Worn;
 	UPROPERTY() TArray<FString> Designs;
 	UPROPERTY() TArray<FString> Motifs;

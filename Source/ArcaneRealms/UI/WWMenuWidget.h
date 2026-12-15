@@ -10,6 +10,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/Slider.h"
+#include "Game/WWTypes.h"
 #include "WWMenuWidget.generated.h"
 
 class UButton;
@@ -45,9 +46,9 @@ public:
 	TFunction<void()> OnSave;
 	TFunction<void()> OnToTitle;
 	TFunction<void(bool bSave)> OnQuit;
-	TFunction<void(int32 Seed, bool bWoman)> OnWeave;
-	/** Shows a man or a woman on the wizard while the new-world page is open (the camera faces him or her). */
-	TFunction<void(bool bWoman)> OnPreviewLook;
+	TFunction<void(int32 Seed, EWWWho Who)> OnWeave;
+	/** Shows a man, a woman or Ashroad on the wizard while the new-world page is open (the camera faces him or her). */
+	TFunction<void(EWWWho Who)> OnPreviewLook;
 	/** Back to the look the wizard had before the new-world page (Back pressed). */
 	TFunction<void()> OnCancelLook;
 
@@ -62,7 +63,8 @@ public:
 	bool HandleKey(const FKey& Key);
 
 	// For the playtests: buttons by name (title: "Continue", "NewWorld", "Settings", "Credits", "Quit"; pause: "Resume",
-	// "Save", "PauseSettings", "ToTitle", "SaveQuit", "QuitNoSave"; new world: "Man", "Woman", "Another", "Weave",
+	// "Save", "PauseSettings", "ToTitle", "SaveQuit", "QuitNoSave"; new world: "Man", "Woman", "Ashroad" (when his files are
+	// installed), "Another", "Weave",
 	// "NewWorldBack"; settings: "SettingsBack", "Display", "Sound", "Controls", "Low" ..
 	// "Cinematic", "Fullscreen", "Borderless", "Windowed", "ResPrev", "ResNext", "FpsPrev", "FpsNext"), sliders ("Master",
 	// "Environment", "Dialogue", "Combat", "Magic", "Weather", "Music", "MouseSpeed", "FieldOfView"), ticks ("VSync",
@@ -71,7 +73,8 @@ public:
 	USlider* GetSlider(FName Id) const;
 	UCheckBox* GetTick(FName Id) const;
 	FString GetShown(FName Id) const;
-	bool IsWoman() const { return bWoman; }
+	bool IsWoman() const { return Who == EWWWho::Woman; }
+	EWWWho GetWho() const { return Who; }
 	/** A line under the buttons of the title and the pause menu ("The world is saved."); empty hides it. */
 	void SetStatus(const FString& Status);
 	FString GetStatus() const { return StatusText; }
@@ -102,7 +105,7 @@ private:
 	EPage Page = EPage::Main;
 	ETab Tab = ETab::Display;
 	bool bHasSave = false;
-	bool bWoman = false;
+	EWWWho Who = EWWWho::Man;
 	bool bLookPreviewed = false;
 
 	UPROPERTY() TArray<TObjectPtr<UWWUIRelay>> Relays;

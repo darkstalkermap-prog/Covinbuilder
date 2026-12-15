@@ -87,7 +87,7 @@ void AWWPlaytest::Begin(const FString& InFolder, const FString& InSet)
 	static const TCHAR* Known[] = { TEXT("walk"), TEXT("edit"), TEXT("reload"), TEXT("tour"), TEXT("craft"), TEXT("craftload"),
 		TEXT("grimoire"), TEXT("grimoireload"), TEXT("newworld"), TEXT("newworldload"), TEXT("mechanisms"), TEXT("mechanismsload"),
 		TEXT("puzzles"), TEXT("interiors"), TEXT("underground"), TEXT("undergroundload"),
-		TEXT("sculpt"), TEXT("sculptload"), TEXT("doors"), TEXT("menus") };
+		TEXT("sculpt"), TEXT("sculptload"), TEXT("doors"), TEXT("menus"), TEXT("ashroad"), TEXT("ashroadload") };
 	bool bKnown = false;
 	for (const TCHAR* K : Known) { bKnown = bKnown || Set == K; }
 	if (!bKnown)
@@ -365,7 +365,7 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	if (bDone)
 	{
 		// Leave a moment for the last picture and the log, then quit (the edit set quits through the game).
-		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft") || Set == TEXT("grimoire") || Set == TEXT("newworld") || Set == TEXT("mechanisms") || Set == TEXT("puzzles") || Set == TEXT("interiors") || Set == TEXT("underground") || Set == TEXT("sculpt") || Set == TEXT("menus");
+		const bool bQuitsItself = Set == TEXT("edit") || Set == TEXT("craft") || Set == TEXT("grimoire") || Set == TEXT("newworld") || Set == TEXT("mechanisms") || Set == TEXT("puzzles") || Set == TEXT("interiors") || Set == TEXT("underground") || Set == TEXT("sculpt") || Set == TEXT("menus") || Set == TEXT("ashroad");
 		if (PhaseClock > 1.5 && !bQuitsItself)
 		{
 			Folder.Empty();
@@ -401,6 +401,8 @@ void AWWPlaytest::Tick(float DeltaSeconds)
 	else if (Set == TEXT("sculptload")) { TickSculptLoad(DeltaSeconds); }
 	else if (Set == TEXT("doors")) { TickDoors(DeltaSeconds); }
 	else if (Set == TEXT("menus")) { TickMenus(DeltaSeconds); }
+	else if (Set == TEXT("ashroad")) { TickAshroad(DeltaSeconds); }
+	else if (Set == TEXT("ashroadload")) { TickAshroadLoad(DeltaSeconds); }
 	if (Clock > (Set == TEXT("doors") ? 600.0 : 240.0))
 	{
 		Finish(false, TEXT("timed out"));

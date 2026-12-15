@@ -132,3 +132,6 @@ namespace WWNames
 		}
 	}
 }
+
+/** Who a new wizard is: a man or a woman of the player's own making, or a named wizard with his own body, face, hair and clothes. */
+enum class EWWWho : uint8 { Man, Woman, Ashroad };

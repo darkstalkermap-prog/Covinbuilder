@@ -22,6 +22,7 @@
 #include "Game/WWGraphics.h"
 #include "Game/WWSettings.h"
 #include "Game/WWTypes.h"
+#include "Textiles/WWDresser.h"
 #include "UI/WWUIKit.h"
 
 using namespace WWUI;
@@ -354,10 +355,17 @@ UWidget* UWWMenuWidget::BuildNewWorld()
 	AddTo(Body, Text(T, TEXT("A new world"), 44, Gold, false, TEXT("Bold")));
 	AddTo(Body, Text(T, TEXT("The land is woven afresh from a seed: new hills, rivers, woods and mysteries. The world you have now stays in its save until you save over it."), 17, Parchment, true, TEXT("Italic")), FMargin(0.f, 4.f, 0.f, 22.f));
 	AddTo(Body, Text(T, TEXT("Who walks into it?"), 24, Parchment, false, TEXT("Bold")), FMargin(0.f, 0.f, 0.f, 10.f));
-	UHorizontalBox* Who = T->ConstructWidget<UHorizontalBox>();
-	AddTo(Body, Who, FMargin(0.f, 0.f, 0.f, 8.f));
-	AddButton(Who, TEXT("Man"), TEXT("A man"), 24, true, false, [this]() { bWoman = false; bLookPreviewed = true; if (OnPreviewLook) { OnPreviewLook(false); } Refresh(); }, FMargin(0.f, 0.f, 10.f, 0.f), true);
-	AddButton(Who, TEXT("Woman"), TEXT("A woman"), 24, true, false, [this]() { bWoman = true; bLookPreviewed = true; if (OnPreviewLook) { OnPreviewLook(true); } Refresh(); }, FMargin(0.f), true);
+	UHorizontalBox* WhoRow = T->ConstructWidget<UHorizontalBox>();
+	AddTo(Body, WhoRow, FMargin(0.f, 0.f, 0.f, 8.f));
+	auto Choose = [this](EWWWho Chosen) { Who = Chosen; bLookPreviewed = true; if (OnPreviewLook) { OnPreviewLook(Chosen); } Refresh(); };
+	// Ashroad, the first of the named wizards, when his files are installed.
+	const bool bAshroad = UWWDresserComponent::HasNamedFiles(TEXT("Ashroad"));
+	AddButton(WhoRow, TEXT("Man"), TEXT("A man"), 24, true, false, [Choose]() { Choose(EWWWho::Man); }, FMargin(0.f, 0.f, 10.f, 0.f), true);
+	AddButton(WhoRow, TEXT("Woman"), TEXT("A woman"), 24, true, false, [Choose]() { Choose(EWWWho::Woman); }, FMargin(0.f, 0.f, bAshroad ? 10.f : 0.f, 0.f), true);
+	if (bAshroad)
+	{
+		AddButton(WhoRow, TEXT("Ashroad"), TEXT("Ashroad"), 24, true, false, [Choose]() { Choose(EWWWho::Ashroad); }, FMargin(0.f), true);
+	}
 	WhoLine = Text(T, TEXT(""), 17, Parchment * FLinearColor(1.f, 1.f, 1.f, 0.8f), true, TEXT("Italic"));
 	AddTo(Body, WhoLine, FMargin(0.f, 0.f, 0.f, 22.f));
 
@@ -380,7 +388,7 @@ UWidget* UWWMenuWidget::BuildNewWorld()
 		const FString Typed = SeedBox->GetText().ToString().TrimStartAndEnd();
 		if (!Typed.IsNumeric() || !LexTryParseString(Seed, *Typed) || Seed <= 0) { Seed = FMath::RandRange(1, 999999); }
 		bLookPreviewed = false;
-		if (OnWeave) { OnWeave(Seed, bWoman); }
+		if (OnWeave) { OnWeave(Seed, Who); }
 	});
 	AddButton(Body, TEXT("NewWorldBack"), TEXT("Back"), 20, true, false, [this]() { Back(); }, FMargin(0.f));
 	USpacer* Push = T->ConstructWidget<USpacer>();
@@ -405,6 +413,7 @@ UWidget* UWWMenuWidget::BuildCredits()
 	static const TCHAR* Lines[][2] = {
 		{ TEXT("Arcane Realms: The Worldweaver"), TEXT("A wizard's sandbox, made with Unreal Engine 5.") },
 		{ TEXT("The wizard"), TEXT("A MakeHuman body (CC0), shaped and fitted with MPFB in Blender; clothes cut by the game's own tailoring.") },
+		{ TEXT("Ashroad"), TEXT("His body and face: the MakeHuman body with MakeHuman face targets (CC0), his face painted from his portrait; hair, beard and moustache grown as strands in Blender. His mantle, robes, hat and boots are MACHINE-GENERATED: made with Tencent Hunyuan3D-2 (Tencent Hunyuan 3D 2.0 Community License) from his character sheet, painted with the sheet and fitted in Blender.") },
 		{ TEXT("Ground, stone, wood and plants"), TEXT("Scanned surfaces and models from Poly Haven and ambientCG, all CC0.") },
 		{ TEXT("Music"), TEXT("Medieval Exploration and Fantasy Rising Moon by RandomMind (CC0), from OpenGameArt.") },
 		{ TEXT("Sounds"), TEXT("Recordings by OpenGameArt contributors, all CC0: rubberduck, qubodup, Corsica_S, pyranostudios, isaiah658, TinyWorlds, BMacZero, StarNinjas, Wolfgang_, mieki256, PagDev, JaggedStone, Bashar3A, themightyglider, Thimras, bonebrah, pauliuw, LokiF, artisticdude, Ogrebane, AntumDeluge, SketchMan3 and others. Trimmed, levelled and layered for the game.") },
@@ -432,7 +441,7 @@ void UWWMenuWidget::Open(EKind InKind, bool bInHasSave)
 	}
 	Kind = InKind;
 	bHasSave = bInHasSave;
-	bWoman = false;
+	Who = EWWWho::Man;
 	bLookPreviewed = false;
 	SetStatus(FString());
 	SeedBox->SetText(FText::AsNumber(FMath::RandRange(1, 999999), &FNumberFormattingOptions::DefaultNoGrouping()));
@@ -452,7 +461,7 @@ void UWWMenuWidget::ShowPage(EPage InPage)
 	if (Page == EPage::NewWorld && !bLookPreviewed && OnPreviewLook)
 	{
 		bLookPreviewed = true;
-		OnPreviewLook(bWoman);
+		OnPreviewLook(Who);
 	}
 	Refresh();
 }
@@ -537,12 +546,15 @@ void UWWMenuWidget::Refresh()
 			SetSlider(GChannelIds[C], V, Percent(V));
 		}
 	}
-	if (UButton* B = GetButton(TEXT("Man"))) { StyleButton(B, true, !bWoman); }
-	if (UButton* B = GetButton(TEXT("Woman"))) { StyleButton(B, true, bWoman); }
+	if (UButton* B = GetButton(TEXT("Man"))) { StyleButton(B, true, Who == EWWWho::Man); }
+	if (UButton* B = GetButton(TEXT("Woman"))) { StyleButton(B, true, Who == EWWWho::Woman); }
+	if (UButton* B = GetButton(TEXT("Ashroad"))) { StyleButton(B, true, Who == EWWWho::Ashroad); }
 	if (WhoLine)
 	{
-		WhoLine->SetText(FText::FromString(bWoman
+		WhoLine->SetText(FText::FromString(Who == EWWWho::Woman
 			? TEXT("A young witch with long copper hair, in a midnight travelling robe and a wide-brimmed hat.")
+			: Who == EWWWho::Ashroad
+			? TEXT("Ashroad, an old wandering wizard: long grey hair and a braided beard, a patched charcoal mantle over grey robes, a crooked felt hat.")
 			: TEXT("A bearded wizard with his hair cut short, in a midnight travelling robe and a pointed hat.")));
 	}
 }

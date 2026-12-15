@@ -39,6 +39,18 @@ static void TestTables()
 	bool Used[SlotCount] = {};
 	for (int32_t P = 0; P < PatternCount; ++P) { Used[GPatterns[P].Slot] = true; }
 	for (int32_t S = 0; S < SlotCount; ++S) { CHECK(Used[S]); }
+	// A named wizard's own pieces: whose they are is written on them, and everyone else's patterns name no one.
+	int32_t Own = 0;
+	for (int32_t P = 0; P < PatternCount; ++P)
+	{
+		CHECK(GPatterns[P].Wearer != nullptr);
+		if (IsOwnPiece(P))
+		{
+			++Own;
+			CHECK(std::strcmp(GPatterns[P].Wearer, "Ashroad") == 0);
+		}
+	}
+	CHECK(Own == 3 && IsOwnPiece(AshroadRobes) && IsOwnPiece(AshroadHat) && IsOwnPiece(AshroadBoots) && !IsOwnPiece(Boots) && !IsOwnPiece(-1));
 }
 
 static void TestPreparation()
@@ -302,6 +314,13 @@ static void TestShop()
 	CHECK(Shop.Lines.back().bPlayerMade);
 	for (int32_t I = 0; I < 10; ++I) { SellGarment(Shop, Mine, Wallet); }
 	CHECK(SellGarment(Shop, Mine, Wallet) == 0);
+	// No shop buys a named wizard's own clothes.
+	{
+		FShop Fresh;
+		int64_t Coins = 0;
+		const FGarment His = ReadyMade(AshroadRobes, Cloth, "Ashroad's mantle and robes", "Ashroad");
+		CHECK(SellGarment(Fresh, His, Coins) == 0 && Coins == 0 && Fresh.Lines.empty());
+	}
 	// Days pass: customers buy, tailors restock, money stays accounted for (money leaves only to suppliers).
 	for (int32_t D = 0; D < 30; ++D)
 	{
@@ -374,6 +393,13 @@ static void TestInventoryFlow()
 	Inv.Hides = 3;
 	CHECK(SewFromInventory(Inv, BeltDesign, -1, -1, 1.f));
 	CHECK(Inv.Hides < 3);
+	// A named wizard's own pieces cannot be cut at the table.
+	FGarment HisBoots;
+	HisBoots.Pattern = AshroadBoots;
+	DefaultParams(AshroadBoots, HisBoots.Params);
+	const size_t Owned = Inv.Garments.size();
+	Inv.Hides = 9;
+	CHECK(!SewFromInventory(Inv, HisBoots, -1, -1, 1.f) && Inv.Garments.size() == Owned && Inv.Hides == 9);
 }
 
 static void TestText()
