@@ -14,9 +14,10 @@ follows from what they understand. See [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 > **Build status.** The project targets **Unreal Engine 5.8** and builds with **Visual Studio 2022** (17.14,
-> MSVC 19.44) with no errors or warnings. The game starts and draws the world. That is as far as engine
-> verification goes: the individual features (spells, building, puzzles, grimoire, audio, saving) have been
-> compiled but not yet played through one by one. The engine-independent core (world generation, terrain
+> MSVC 19.44) with no errors or warnings. The features are played through by scripted playtests that drive the
+> packaged game with real input: walking, the spells, building, player-made puzzles, interiors, underground rooms,
+> sculpting, crafting, the grimoire, doors, the menus, saving and loading ([`docs/PLAYTEST.md`](docs/PLAYTEST.md)).
+> The engine-independent core (world generation, terrain
 > sculpting, puzzle generation and solving, the knowledge rules and the economy simulation) is covered by
 > automated tests, which pass with both g++ and MSVC (see [Tests](#tests)).
 
@@ -58,7 +59,8 @@ that supports DirectX 12.
    Click the viewport once to capture the mouse.
 
 Plugins used (all ship with the engine, already enabled in the `.uproject`): Procedural Mesh Component,
-Python Editor Script Plugin, Editor Scripting Utilities.
+Python Editor Script Plugin, Editor Scripting Utilities, Hair Strands and Alembic Hair Importer (strand hair for
+the named-wizard test scene, `docs/TEXTILES.md`).
 
 ## Controls
 
@@ -180,7 +182,7 @@ geometry and engine basic shapes. With them, the rows marked *fetched* are repla
 | Building pieces as flat-shaded coloured prisms | *Fetched*: scanned plaster, timber, plank, stone, slate and iron surfaces on the generated geometry. Sculpted kit meshes by hand |
 | Puzzle parts (pillars, pedestals, mirrors, standing stones) built from basic shapes | Scanned stone surface is *fetched*; sculpted meshes by hand |
 | Brush rings and box outlines drawn with debug lines (hidden in Shipping builds) | Niagara spell effects and decals |
-| Canvas text HUD | UMG widgets, spell wheel, inventory and build menus |
+| Canvas text HUD and satchel (the title, settings, build menu, grimoire, enchantment and puzzle-map screens are already UMG) | UMG for the HUD and satchel, a spell wheel |
 | Sound files for 6 of 51 events | See `docs/AUDIO_ASSETS.md` and `docs/ASSET_REGISTRY.md` |
 
 Other known limits: one fixed-size world on the engine's empty map (no World Partition yet); the water is a

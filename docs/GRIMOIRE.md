@@ -47,8 +47,8 @@ F7 opens a menu instead of weaving a new world at once:
 A new wizard's choice survives saving: the usual starting ideas a new wizard did not tick do not come back on
 loading (the save records which starting ideas were offered).
 
-Not done: a title screen at launch. The game still opens straight into the last saved world (or a fresh one), and
-a new world with a new wizard is chosen from inside the game with F7.
+Since 2026-12-12 the game opens on a title screen (`README.md`), whose New world page chooses a man or a woman and
+a seed; F7 still opens this menu from inside the game.
 
 ## Checked
 

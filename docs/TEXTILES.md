@@ -27,7 +27,12 @@
   even and faded his brows, which are strands of the beard's groom), `-WWMoustacheScatter=s` how much light passes through the moustache's hairs (0.85;
   the material's 0.65 left the hairs under the nose dark).
 - **His outfit from the sheet** (second pass, replaces the game's patterns for him; `-WWOldOutfit` brings them back): Hunyuan3D-2mv made one
-  outfit from the four panels of `ashroad_turnaround.png` (MACHINE-GENERATED, painted from the user's sheet; licence notes in `G:/GameDev/CLAUDE.md`),
+  outfit from the four panels of `ashroad_turnaround.png` (MACHINE-GENERATED, painted from the user's sheet; Tencent Hunyuan 3D 2.0 Community License: outputs shown in public must be
+  marked as machine-generated, may not be used or distributed in the EU, the UK or South Korea, and may not train other AI models;
+  the generated pieces are not in this repository. When he goes into the game, the Credits screen (`UI/WWMenuWidget.cpp`) needs a line for them.
+  A package cooked on a PC that has imported him DOES carry his pieces: `/Game/ArcaneRealms` is always cooked, and the shared character
+  materials (`M_WW_Painted`, `M_WW_ClothWorn`, `M_WW_HairCard`, `MI_Ashroad_*`) reference his textures, so a never-cook rule on
+  `Characters/Wizards` alone fails the cook),
   in `G:/GameDev/assets/generated/characters/ashroad_outfit_v01` with `albedo_from_reference.png` (the sheet's paint laid back onto it).
   `blender -b SourceAssets/Character/human_build.blend -P Tools/Character/fit_outfit.py -- --outfit <glb> --albedo <albedo png> --out <dir> --pose-out <dir> --albedo-out <dir>/T_Ashroad_Outfit_D.png`
   (about 5 minutes) cuts it into SKM_Ashroad_OHat (rigid on the head), SKM_Ashroad_Robes, SKM_Ashroad_OBoots and writes his standing pose

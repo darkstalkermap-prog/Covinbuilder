@@ -177,7 +177,7 @@ first of these.
 
 Forgotten spells, rare ingredients, artifacts, staffs and wands, building blueprints, enchanted furniture,
 creature eggs, seeds, knowledge, hidden realms, new techniques. In the prototype a solved mystery gives lore,
-sometimes the numerals or an element, and a named keepsake held in the grimoire until the inventory exists.
+sometimes the numerals or an element, and a named keepsake, a real item in the satchel (`docs/ITEMS.md`).
 
 ### Player-made puzzles
 
@@ -192,8 +192,9 @@ teleport chambers with no programming. In the game since phase 4 (`docs/PUZZLES.
   the builder says when it opens (any one, all, all in order), what then (stays open, or closes again after so many
   seconds) and whether it works the other way round.
 
-Still planned: traps, labyrinths, underground rooms, ready-made puzzle structures, and a diagram view of a whole
-puzzle. Rune blocks are a buildable piece and press plates.
+Added in the second part of phase 4: harmless traps (portcullis, gust vent, snare rune), underground rooms, four
+ready-made puzzle buildings and the puzzle map, a plan of every puzzle and its threads. Still planned: labyrinths.
+Rune blocks are a buildable piece and press plates.
 
 ## 6. World building, life simulation and the rest
 
